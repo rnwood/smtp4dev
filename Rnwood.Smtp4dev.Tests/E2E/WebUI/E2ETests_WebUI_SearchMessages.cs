@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Playwright;
 using Rnwood.Smtp4dev.Tests.E2E.WebUI.PageModel;
@@ -29,15 +28,20 @@ namespace Rnwood.Smtp4dev.Tests.E2E.WebUI
                 await HomePage.SendTestEmailAsync(smtpPortNumber, searchSubject);
                 await HomePage.SendTestEmailAsync(smtpPortNumber, otherSubject);
 
-                var grid = messageList.GetGrid();
-                await WaitForAsync(async () => (await grid.GetRowsAsync()).FirstOrDefault());
+                var olderMessageRow = page.Locator(".messagelist table.el-table__body tr").Filter(new() { HasText = searchSubject });
+                var newerMessageRow = page.Locator(".messagelist table.el-table__body tr").Filter(new() { HasText = otherSubject });
+                await olderMessageRow.WaitForAsync();
+                await newerMessageRow.WaitForAsync();
 
                 var pageSizeInput = page.Locator(".messagelist input[placeholder='Page size']");
                 await pageSizeInput.FillAsync("1");
                 await pageSizeInput.PressAsync("Enter");
-                await page.Locator(".messagelist button.btn-next").ClickAsync();
-                var otherMessageRow = page.Locator(".messagelist table.el-table__body tr").Filter(new() { HasText = otherSubject });
-                await otherMessageRow.WaitForAsync();
+                await pageSizeInput.BlurAsync();
+                var secondPageButton = page.Locator(".messagelist .el-pagination .el-pager li[aria-label='page 2']");
+                await secondPageButton.ClickAsync();
+                await page.Locator(".messagelist .el-pagination .el-pager li[aria-label='page 2'].is-active").WaitForAsync();
+                await newerMessageRow.WaitForAsync(new() { State = WaitForSelectorState.Detached });
+                await olderMessageRow.WaitForAsync();
 
                 await page.Locator(".messagelist input[placeholder='Search']").FillAsync(searchSubject);
                 var matchingRow = page.Locator(".messagelist table.el-table__body tr").Filter(new() { HasText = searchSubject });
