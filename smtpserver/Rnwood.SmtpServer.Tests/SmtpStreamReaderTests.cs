@@ -30,6 +30,18 @@ public class SmtpStreamReaderTests
     public async Task ReadLine_MutipleLinesInBuffer() =>
         await Test("aaa\r\nbbb\r\nccc\r\n", Encoding.UTF8, new[] { "aaa", "bbb", "ccc" });
 
+    [Fact]
+    public async Task ReadLine_ExceedingMaximumLength_ThrowsInvalidDataException()
+    {
+        string line = new string('x', 64 * 1024 + 1);
+        using Stream stream = new MemoryStream(Encoding.ASCII.GetBytes(line + "\r\n"));
+        using SmtpStreamReader reader = new SmtpStreamReader(stream, Encoding.UTF8, false);
+        using CancellationTokenSource cancellationTokenSource = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            reader.ReadLineBytesAsync(cancellationTokenSource.Token));
+    }
+
     private async Task Test(string data, Encoding encoding, string[] expectedLines)
     {
         byte[] dataBytes = encoding.GetBytes(data);

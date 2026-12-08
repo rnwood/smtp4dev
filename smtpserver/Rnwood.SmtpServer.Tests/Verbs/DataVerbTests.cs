@@ -53,6 +53,8 @@ public class DataVerbTests
         mocks.VerifyWriteResponse(StandardSmtpResponseCode.ExceededStorageAllocation);
 
         mocks.Connection.Verify(c=>c.AbortMessage());
+        mocks.Connection.Verify(c => c.CloseConnection(), Times.Once);
+        mocks.Connection.Verify(c => c.ReadLineBytes(), Times.Once);
     }
 
     /// <summary>
