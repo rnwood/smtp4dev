@@ -46,6 +46,8 @@ services:
       - '127.0.0.1:25:25'      # Localhost only
       - '127.0.0.1:143:143'    # Localhost only
       - '127.0.0.1:110:110'    # POP3 plain (localhost only)
+    environment:
+      - ServerOptions__AllowRemoteConnections=true
 ```
 
 ## How It Works
@@ -80,6 +82,7 @@ services:
       - smtp4dev-data:/smtp4dev
     environment:
       # Container configuration (this binds within the container)
+      - ServerOptions__AllowRemoteConnections=true
       - ServerOptions__Urls=http://*:80
       - ServerOptions__HostName=smtp4dev
 
