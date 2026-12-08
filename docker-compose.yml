@@ -1,12 +1,7 @@
 version: '3'
 
-# ⚠️  SECURITY WARNING: The port configuration below publishes smtp4dev to ALL network interfaces.
-# This means it may be accessible from outside your machine. For security, consider using:
-#   - '127.0.0.1:5000:80'   # Web interface (localhost only)
-#   - '127.0.0.1:25:25'     # SMTP server (localhost only)  
-#   - '127.0.0.1:143:143'   # IMAP server (localhost only)
-#   - '127.0.0.1:110:110'   # POP3 server (localhost only)
-# See docs/Docker-Security.md for detailed security guidelines.
+# Ports are published to localhost only. Change the host IP binding only when
+# external access is required and the services are appropriately protected.
 
 services:
   smtp4dev:
@@ -14,17 +9,13 @@ services:
     restart: on-failure
     ports:
       # Change the number before : to the port the web interface should be accessible on
-      # Add 127.0.0.1: prefix for localhost-only access (recommended for security)
-      - '5000:80'
+      - '127.0.0.1:5000:80'
       # Change the number before : to the port the SMTP server should be accessible on
-      # Add 127.0.0.1: prefix for localhost-only access (recommended for security)
-      - '25:25'
+      - '127.0.0.1:25:25'
       # Change the number before : to the port the IMAP server should be accessible on
-      # Add 127.0.0.1: prefix for localhost-only access (recommended for security)
-      - '143:143'
+      - '127.0.0.1:143:143'
       # Change the number before : to the port the POP3 server should be accessible on
-      # Add 127.0.0.1: prefix for localhost-only access (recommended for security)
-      - '110:110'
+      - '127.0.0.1:110:110'
     volumes:
       # This is where smtp4dev stores the database..
         - smtp4dev-data:/smtp4dev
@@ -38,6 +29,10 @@ services:
 
       #Specifies the URLs the web UI will use inside the container.
       - ServerOptions__Urls=http://*:80
+
+      #Allow the container's SMTP/IMAP/POP3 listeners to accept connections through Docker networking.
+      #Published host ports above remain bound to localhost only.
+      - ServerOptions__AllowRemoteConnections=true
 
       #Specifies the server hostname. Used in auto-generated TLS certificate if enabled.
       - ServerOptions__HostName=smtp4dev
