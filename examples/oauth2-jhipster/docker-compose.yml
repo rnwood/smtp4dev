@@ -33,9 +33,9 @@ services:
     image: rnwood/smtp4dev:v3
     container_name: smtp4dev-oauth2
     ports:
-      - "5000:80"      # Web UI
-      - "2525:25"      # SMTP server
-      - "1143:143"     # IMAP server
+      - "127.0.0.1:5000:80"      # Web UI, localhost only
+      - "127.0.0.1:2525:25"      # SMTP server, localhost only
+      - "127.0.0.1:1143:143"     # IMAP server, localhost only
     environment:
       # Server configuration
       - ServerOptions__Urls=http://*:80

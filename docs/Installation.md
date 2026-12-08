@@ -82,10 +82,10 @@ smtp4dev
 ```
 
 ## How to run smtp4dev in Docker
-Docker images for both Windows and Linux are available. To run with the web interface on port 5000 and SMTP on port 2525:
+Docker images for both Windows and Linux are available. To run with the web interface on port 5000 and SMTP on port 2525, published ports are bound to localhost so the unauthenticated development services are not exposed to other machines:
 
 ```
-docker run --rm -it -e ServerOptions__AllowRemoteConnections=true -p 5000:80 -p 2525:25 -p 110:110 rnwood/smtp4dev
+docker run --rm -it -e ServerOptions__AllowRemoteConnections=true -p 127.0.0.1:5000:80 -p 127.0.0.1:2525:25 -p 127.0.0.1:110:110 rnwood/smtp4dev
 ```
 Remove `--rm -it` if you want to leave smtp4dev running in the background, otherwise it will run until you hit CTRL+C.
 
