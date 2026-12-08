@@ -15,7 +15,17 @@ services:
       - "8025:8025"
 ```
 
-The `mailhog` tag is a Linux image for amd64 and arm64. If your existing Compose file uses other MailHog settings such as `MH_STORAGE`, remove or translate them: smtp4dev uses its own settings and does not interpret MailHog environment variables. Add a volume at `/smtp4dev` if you want to persist smtp4dev's database across container recreation.
+The `mailhog` tag is a Linux image for amd64 and arm64. Its entrypoint translates common MailHog environment variables:
+
+| MailHog variable | smtp4dev behavior |
+|---|---|
+| `MH_HOSTNAME` | Sets smtp4dev's server hostname. |
+| `MH_SMTP_BIND_ADDR` | Sets the SMTP port and, for a specific IP, the bind address. A specific bind address also applies to smtp4dev's IMAP and POP3 listeners. |
+| `MH_UI_BIND_ADDR`, `MH_API_BIND_ADDR` | Set the shared web/API listener address. If both are set, they must match. |
+| `MH_UI_WEB_PATH` | Sets smtp4dev's web base path. |
+| `MH_STORAGE=memory` | Uses an in-memory SQLite database. |
+
+Equivalent `SERVEROPTIONS__...` variables take precedence. MailHog's `maildir`/MongoDB storage, CORS, outgoing SMTP, and auth-file settings do not have direct equivalents; the entrypoint prints a warning when those variables are set. smtp4dev uses SQLite, and you can persist it by mounting a volume at `/smtp4dev` and setting `SERVEROPTIONS__DATABASE` to a database filename in that volume.
 
 The service is still called `mailhog`, so other containers can keep using `mailhog:1025`. The web UI is at [http://localhost:8025](http://localhost:8025). The compatibility image exposes SMTP on `1025` and HTTP on `8025` inside the container. It also includes smtp4dev's REST API and MCP endpoint on the HTTP port.
 
