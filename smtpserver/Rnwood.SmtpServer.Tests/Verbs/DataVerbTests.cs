@@ -67,6 +67,30 @@ public class DataVerbTests
         Assert.True(rejectionResponseIndex < closeIndex);
     }
 
+    [Fact]
+    public async Task Data_AboveSizeLimit_ClosesConnection_WhenRejectionResponseFails()
+    {
+        TestMocks mocks = new TestMocks();
+
+        MemoryMessageBuilder messageBuilder = new MemoryMessageBuilder();
+        mocks.Connection.SetupGet(c => c.CurrentMessage).Returns(messageBuilder);
+        mocks.ServerOptions.Setup(b => b.GetMaximumMessageSize(It.IsAny<IConnection>())).ReturnsAsync(10);
+
+        string[] messageData = { "x", new('y', 8), "." };
+        int messageLine = 0;
+        mocks.Connection.Setup(c => c.ReadLineBytes()).Returns(() =>
+            Task.FromResult(Encoding.ASCII.GetBytes(messageData[messageLine++])));
+        mocks.Connection.Setup(c => c.WriteResponse(It.Is<SmtpResponse>(
+            response => response.Code == (int)StandardSmtpResponseCode.ExceededStorageAllocation)))
+            .ThrowsAsync(new IOException("Connection closed"));
+
+        DataVerb verb = new DataVerb();
+        await Assert.ThrowsAsync<IOException>(() => verb.Process(mocks.Connection.Object, new SmtpCommand("DATA")));
+
+        mocks.Connection.Verify(c => c.AbortMessage(), Times.Once);
+        mocks.Connection.Verify(c => c.CloseConnection(), Times.Once);
+    }
+
     /// <summary>
     ///     The Data_DoubleDots_Unescaped
     /// </summary>
