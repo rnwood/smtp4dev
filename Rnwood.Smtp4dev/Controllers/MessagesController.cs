@@ -22,6 +22,7 @@ using MimeKit;
 using HtmlAgilityPack;
 using Serilog;
 using Microsoft.Extensions.Options;
+using AppServerOptions = Rnwood.Smtp4dev.Server.Settings.ServerOptions;
 
 namespace Rnwood.Smtp4dev.Controllers
 {
@@ -36,7 +37,7 @@ namespace Rnwood.Smtp4dev.Controllers
             IMessagesRepository messagesRepository,
             ISmtp4devServer server,
             MimeProcessingService mimeProcessingService,
-            IOptionsMonitor<ServerOptions> serverOptions = null)
+            IOptionsMonitor<AppServerOptions> serverOptions = null)
         {
             this.messagesRepository = messagesRepository;
             this.server = server;
@@ -48,7 +49,7 @@ namespace Rnwood.Smtp4dev.Controllers
         private readonly IMessagesRepository messagesRepository;
         private readonly ISmtp4devServer server;
         private readonly MimeProcessingService mimeProcessingService;
-        private readonly IOptionsMonitor<ServerOptions> serverOptions;
+        private readonly IOptionsMonitor<AppServerOptions> serverOptions;
 
         private bool IsSameOriginRequest()
         {
