@@ -56,7 +56,7 @@ namespace Rnwood.Smtp4dev.Tests.E2E.WebUI
             {
                 EnvironmentVariables = new System.Collections.Generic.Dictionary<string, string>
                 {
-                    ["SERVEROPTIONS__RELAYOPTIONS__SMTPSERVER"] = "localhost"
+                    ["RELAYOPTIONS__SMTPSERVER"] = "localhost"
                 }
             });
         }
