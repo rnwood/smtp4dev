@@ -90,6 +90,39 @@ namespace Rnwood.Smtp4dev.Tests.Controllers
         }
 
         [Fact]
+        public async Task Send_SameOriginOriginWithCrossOriginReferer_IsRejected()
+        {
+            var server = Substitute.For<ISmtp4devServer>();
+            var controller = new MessagesController(
+                Substitute.For<IMessagesRepository>(),
+                server,
+                new MimeProcessingService())
+            {
+                ControllerContext = new ControllerContext
+                {
+                    HttpContext = new DefaultHttpContext()
+                }
+            };
+            controller.Request.Scheme = "https";
+            controller.Request.Host = new HostString("smtp4dev.example");
+            controller.Request.Headers["Origin"] = "https://smtp4dev.example";
+            controller.Request.Headers["Referer"] = "https://attacker.example/";
+
+            var result = await controller.Send(
+                "recipient@example.test",
+                null,
+                null,
+                "sender@example.test",
+                false,
+                "subject",
+                "message");
+
+            var statusResult = Assert.IsType<StatusCodeResult>(result);
+            Assert.Equal(StatusCodes.Status403Forbidden, statusResult.StatusCode);
+            Assert.Empty(server.ReceivedCalls());
+        }
+
+        [Fact]
         public async Task Send_ConfiguredPublicOrigin_AllowsReverseProxyRequest()
         {
             var server = Substitute.For<ISmtp4devServer>();

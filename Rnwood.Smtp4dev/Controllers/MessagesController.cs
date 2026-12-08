@@ -53,10 +53,12 @@ namespace Rnwood.Smtp4dev.Controllers
 
         private bool IsSameOriginRequest()
         {
-            string origin = Request.Headers["Origin"].ToString();
+            string originHeader = Request.Headers["Origin"].ToString();
+            string refererHeader = Request.Headers["Referer"].ToString();
+            string origin = originHeader;
             if (string.IsNullOrEmpty(origin))
             {
-                origin = Request.Headers["Referer"].ToString();
+                origin = refererHeader;
             }
 
             if (string.IsNullOrEmpty(origin))
@@ -90,9 +92,27 @@ namespace Rnwood.Smtp4dev.Controllers
                 return false;
             }
 
-            return originUri.Scheme.Equals(requestUri.Scheme, StringComparison.OrdinalIgnoreCase)
+            bool originMatchesRequest = originUri.Scheme.Equals(requestUri.Scheme, StringComparison.OrdinalIgnoreCase)
                 && originUri.IdnHost.Equals(requestUri.IdnHost, StringComparison.OrdinalIgnoreCase)
                 && originUri.Port == requestUri.Port;
+            if (!originMatchesRequest)
+            {
+                return false;
+            }
+
+            if (!string.IsNullOrEmpty(originHeader) && !string.IsNullOrEmpty(refererHeader))
+            {
+                if (!Uri.TryCreate(refererHeader, UriKind.Absolute, out var refererUri))
+                {
+                    return false;
+                }
+
+                return refererUri.Scheme.Equals(requestUri.Scheme, StringComparison.OrdinalIgnoreCase)
+                    && refererUri.IdnHost.Equals(requestUri.IdnHost, StringComparison.OrdinalIgnoreCase)
+                    && refererUri.Port == requestUri.Port;
+            }
+
+            return true;
         }
 
         /// <summary>
