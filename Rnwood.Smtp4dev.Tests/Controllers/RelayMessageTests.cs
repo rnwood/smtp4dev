@@ -44,6 +44,11 @@ namespace Rnwood.Smtp4dev.Tests.Controllers
         [Fact]
         public async Task CanRelayMessageAndPersistResult()
         {
+            controller.ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext()
+            };
+
             // setup
             var messageId = GetData().First().Id;
 
