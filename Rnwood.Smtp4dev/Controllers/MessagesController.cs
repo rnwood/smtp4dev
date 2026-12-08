@@ -21,6 +21,7 @@ using Microsoft.AspNetCore.Http;
 using MimeKit;
 using HtmlAgilityPack;
 using Serilog;
+using Microsoft.Extensions.Options;
 
 namespace Rnwood.Smtp4dev.Controllers
 {
@@ -31,17 +32,23 @@ namespace Rnwood.Smtp4dev.Controllers
     {
         private readonly ILogger log = Log.ForContext<MessagesController>();
         
-        public MessagesController(IMessagesRepository messagesRepository, ISmtp4devServer server, MimeProcessingService mimeProcessingService)
+        public MessagesController(
+            IMessagesRepository messagesRepository,
+            ISmtp4devServer server,
+            MimeProcessingService mimeProcessingService,
+            IOptionsMonitor<ServerOptions> serverOptions = null)
         {
             this.messagesRepository = messagesRepository;
             this.server = server;
             this.mimeProcessingService = mimeProcessingService;
+            this.serverOptions = serverOptions;
         }
 
         private const int CACHE_DURATION = 31556926;
         private readonly IMessagesRepository messagesRepository;
         private readonly ISmtp4devServer server;
         private readonly MimeProcessingService mimeProcessingService;
+        private readonly IOptionsMonitor<ServerOptions> serverOptions;
 
         private bool IsSameOriginRequest()
         {
@@ -57,8 +64,27 @@ namespace Rnwood.Smtp4dev.Controllers
                 return true;
             }
 
-            if (!Uri.TryCreate(origin, UriKind.Absolute, out var originUri)
-                || !Uri.TryCreate($"{Request.Scheme}://{Request.Host}", UriKind.Absolute, out var requestUri))
+            if (!Uri.TryCreate(origin, UriKind.Absolute, out var originUri))
+            {
+                return false;
+            }
+
+            Uri requestUri;
+            string publicOrigin = serverOptions?.CurrentValue.PublicOrigin;
+            if (!string.IsNullOrWhiteSpace(publicOrigin))
+            {
+                if (!Uri.TryCreate(publicOrigin, UriKind.Absolute, out requestUri)
+                    || (requestUri.Scheme != Uri.UriSchemeHttp && requestUri.Scheme != Uri.UriSchemeHttps)
+                    || !string.IsNullOrEmpty(requestUri.UserInfo)
+                    || requestUri.AbsolutePath != "/"
+                    || !string.IsNullOrEmpty(requestUri.Query)
+                    || !string.IsNullOrEmpty(requestUri.Fragment))
+                {
+                    log.Error("ServerOptions:PublicOrigin must be an absolute HTTP(S) origin without a path, query or fragment.");
+                    return false;
+                }
+            }
+            else if (!Uri.TryCreate($"{Request.Scheme}://{Request.Host}", UriKind.Absolute, out requestUri))
             {
                 return false;
             }
@@ -226,6 +252,11 @@ namespace Rnwood.Smtp4dev.Controllers
             [FromForm] string bodyHtml = null,
             [FromForm] List<IFormFile> attachments = null)
         {
+            if (!IsSameOriginRequest())
+            {
+                return StatusCode(StatusCodes.Status403Forbidden);
+            }
+
             // Handle different content types
             if (HttpContext.Request.ContentType?.StartsWith("text/html") == true)
             {
