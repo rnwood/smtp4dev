@@ -95,7 +95,9 @@ namespace Rnwood.Smtp4dev.Controllers
                 RelayTlsMode = relayOptionsCurrentValue.TlsMode.ToString(),
                 RelaySmtpPort = relayOptionsCurrentValue.SmtpPort,
                 RelayLogin = relayOptionsCurrentValue.Login,
-                RelayPassword = relayOptionsCurrentValue.Password,
+                RelayPassword = lockedSettings.ContainsKey(ConvertPropertyNameToJsonCasing(nameof(ApiModel.Server.RelayPassword)))
+                    ? null
+                    : relayOptionsCurrentValue.Password,
                 RelayAutomaticEmails = relayOptionsCurrentValue.AutomaticEmails.Where(s => !string.IsNullOrWhiteSpace(s)).ToArray(),
                 RelaySenderAddress = relayOptionsCurrentValue.SenderAddress,
                 RelayAutomaticRelayExpression = relayOptionsCurrentValue.AutomaticRelayExpression,

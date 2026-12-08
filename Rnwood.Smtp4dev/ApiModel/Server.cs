@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using System.Text.Json.Serialization;
 
 namespace Rnwood.Smtp4dev.ApiModel
 {
@@ -56,6 +57,7 @@ namespace Rnwood.Smtp4dev.ApiModel
 
         public string RelayLogin { get; set; }
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string RelayPassword { get; set; }
 
         public string RelayTlsMode { get; set; }

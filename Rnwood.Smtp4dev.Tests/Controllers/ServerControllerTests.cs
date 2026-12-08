@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -17,6 +18,42 @@ namespace Rnwood.Smtp4dev.Tests.Controllers
 {
     public class ServerControllerTests
     {
+        [Fact]
+        public void GetServer_WhenSettingsAreLocked_OmitsRelayPassword()
+        {
+            var serverOptions = Substitute.For<IOptionsMonitor<ServerOptions>>();
+            serverOptions.CurrentValue.Returns(new ServerOptions());
+            var relayOptions = Substitute.For<IOptionsMonitor<RelayOptions>>();
+            relayOptions.CurrentValue.Returns(new RelayOptions { Password = "secret" });
+            var desktopOptions = Substitute.For<IOptionsMonitor<DesktopOptions>>();
+            desktopOptions.CurrentValue.Returns(new DesktopOptions());
+            var hostingEnvironmentHelper = Substitute.For<IHostingEnvironmentHelper>();
+            hostingEnvironmentHelper.SettingsAreEditable.Returns(false);
+
+            var controller = new ServerController(
+                Substitute.For<ISmtp4devServer>(),
+                null,
+                null,
+                serverOptions,
+                relayOptions,
+                desktopOptions,
+                null,
+                new CommandLineOptions(),
+                hostingEnvironmentHelper)
+            {
+                ControllerContext = new ControllerContext
+                {
+                    HttpContext = new DefaultHttpContext()
+                }
+            };
+
+            var result = controller.GetServer();
+            var json = JsonSerializer.Serialize(result, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+
+            Assert.Null(result.RelayPassword);
+            Assert.DoesNotContain("relayPassword", json);
+        }
+
         // TODO: Add tests for hostname preservation logic when mocking infrastructure is improved
         // The fix in ServerController.cs line 256 removes the problematic condition that caused
         // hostname to be reset when saving from other tabs.
