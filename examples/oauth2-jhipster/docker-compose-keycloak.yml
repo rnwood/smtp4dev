@@ -37,6 +37,7 @@ services:
       - "2525:25"
     environment:
       - ServerOptions__Urls=http://*:80
+      - ServerOptions__AllowRemoteConnections=true
       - ServerOptions__HostName=smtp4dev
       - ServerOptions__Port=25
       - ServerOptions__AuthenticationRequired=true

@@ -14,12 +14,12 @@ By default, Docker's port publishing mechanism (`-p` flag or `ports:` in docker-
 
 ❌ **INSECURE** (exposes to all interfaces):
 ```bash
-docker run -p 5000:80 -p 25:25 -p 143:143 -p 110:110 rnwood/smtp4dev:v3
+docker run -e ServerOptions__AllowRemoteConnections=true -p 5000:80 -p 25:25 -p 143:143 -p 110:110 rnwood/smtp4dev:v3
 ```
 
 ✅ **SECURE** (localhost only):
 ```bash
-docker run -p 127.0.0.1:5000:80 -p 127.0.0.1:25:25 -p 127.0.0.1:143:143 -p 127.0.0.1:110:110 rnwood/smtp4dev:v3
+docker run -e ServerOptions__AllowRemoteConnections=true -p 127.0.0.1:5000:80 -p 127.0.0.1:25:25 -p 127.0.0.1:143:143 -p 127.0.0.1:110:110 rnwood/smtp4dev:v3
 ```
 
 ### Docker Compose
@@ -34,6 +34,8 @@ services:
       - '25:25'      # Exposed to all interfaces  
       - '143:143'    # Exposed to all interfaces
       - '110:110'    # POP3 plain (exposed to all interfaces)
+    environment:
+      - ServerOptions__AllowRemoteConnections=true
 ```
 
 ✅ **SECURE** docker-compose.yml:

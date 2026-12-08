@@ -39,6 +39,7 @@ services:
     environment:
       # Server configuration
       - ServerOptions__Urls=http://*:80
+      - ServerOptions__AllowRemoteConnections=true
       - ServerOptions__HostName=smtp4dev
       
       # SMTP port configuration

@@ -365,6 +365,7 @@ public class SmtpTestcontainersTests : IAsyncLifetime
             .WithPortBinding(25, true)
             .WithPortBinding(143, true)
             .WithEnvironment("ServerOptions__Urls", "http://*:80")
+            .WithEnvironment("ServerOptions__AllowRemoteConnections", "true")
             .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(r => r.ForPort(80)))
             .Build();
 
@@ -569,6 +570,7 @@ public class SmtpTestcontainersTest {
         smtp4dev = new GenericContainer<>("rnwood/smtp4dev:v3")
                 .withExposedPorts(80, 25, 143)
                 .withEnv("ServerOptions__Urls", "http://*:80")
+                .withEnv("ServerOptions__AllowRemoteConnections", "true")
                 .waitingFor(Wait.forHttp("/").forPort(80));
         
         smtp4dev.start();
@@ -636,7 +638,8 @@ class SmtpTestcontainersTests(unittest.TestCase):
     def setUp(self):
         self.smtp4dev = GenericContainer("rnwood/smtp4dev:v3") \
             .with_exposed_ports(80, 25, 143) \
-            .with_env("ServerOptions__Urls", "http://*:80")
+            .with_env("ServerOptions__Urls", "http://*:80") \
+            .with_env("ServerOptions__AllowRemoteConnections", "true")
         
         self.smtp4dev.start()
         
@@ -688,6 +691,7 @@ func TestSmtpWithTestcontainers(t *testing.T) {
         ExposedPorts: []string{"80/tcp", "25/tcp", "143/tcp"},
         Env: map[string]string{
             "ServerOptions__Urls": "http://*:80",
+            "ServerOptions__AllowRemoteConnections": "true",
         },
         WaitingFor: wait.ForHTTP("/").WithPort("80/tcp"),
     }
