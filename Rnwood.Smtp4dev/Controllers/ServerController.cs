@@ -131,6 +131,20 @@ namespace Rnwood.Smtp4dev.Controllers
             };
         }
 
+        internal static void UpdateRelayPasswordSetting(
+            RelayOptionsSource newRelaySettings,
+            ApiModel.Server serverUpdate,
+            RelayOptions defaultRelayOptions,
+            bool isLocked)
+        {
+            if (!isLocked)
+            {
+                newRelaySettings.Password = serverUpdate.RelayPassword != defaultRelayOptions.Password
+                    ? serverUpdate.RelayPassword
+                    : null;
+            }
+        }
+
         private IDictionary<string, string> GetLockedSettings(bool toJsonCasing)
         {
             Dictionary<string, string> lockedSettings = new Dictionary<string, string>();
@@ -303,7 +317,11 @@ namespace Rnwood.Smtp4dev.Controllers
             newRelaySettings.TlsMode = Enum.Parse<SecureSocketOptions>(serverUpdate.RelayTlsMode) != defaultSettingsFile.RelayOptions.TlsMode ? Enum.Parse<SecureSocketOptions>(serverUpdate.RelayTlsMode) : null;
             newRelaySettings.SenderAddress = serverUpdate.RelaySenderAddress != defaultSettingsFile.RelayOptions.SenderAddress ? serverUpdate.RelaySenderAddress : null;
             newRelaySettings.Login = serverUpdate.RelayLogin != defaultSettingsFile.RelayOptions.Login ? serverUpdate.RelayLogin : null;
-            newRelaySettings.Password = serverUpdate.RelayPassword != defaultSettingsFile.RelayOptions.Password ? serverUpdate.RelayPassword : null;
+            UpdateRelayPasswordSetting(
+                newRelaySettings,
+                serverUpdate,
+                defaultSettingsFile.RelayOptions,
+                lockedSettings.ContainsKey(nameof(ApiModel.Server.RelayPassword)));
             newRelaySettings.AutomaticEmails = serverUpdate.RelayAutomaticEmails.Where(s => !String.IsNullOrWhiteSpace(s)).ToArray() != defaultSettingsFile.RelayOptions.AutomaticEmails.Where(s => !String.IsNullOrWhiteSpace(s)).ToArray() ? serverUpdate.RelayAutomaticEmails.Where(s => !String.IsNullOrWhiteSpace(s)).ToArray() : null;
             newRelaySettings.AutomaticRelayExpression = serverUpdate.RelayAutomaticRelayExpression != defaultSettingsFile.RelayOptions.AutomaticRelayExpression ? serverUpdate.RelayAutomaticRelayExpression : null;
 

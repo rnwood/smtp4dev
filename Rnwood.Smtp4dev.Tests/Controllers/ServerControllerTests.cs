@@ -54,6 +54,21 @@ namespace Rnwood.Smtp4dev.Tests.Controllers
             Assert.DoesNotContain("relayPassword", json);
         }
 
+        [Fact]
+        public void UpdateRelayPasswordSetting_WhenLocked_PreservesEditablePassword()
+        {
+            var editableSettings = new RelayOptionsSource { Password = "stored-password" };
+            var serverUpdate = new Rnwood.Smtp4dev.ApiModel.Server { RelayPassword = null };
+
+            ServerController.UpdateRelayPasswordSetting(
+                editableSettings,
+                serverUpdate,
+                new RelayOptions(),
+                isLocked: true);
+
+            Assert.Equal("stored-password", editableSettings.Password);
+        }
+
         // TODO: Add tests for hostname preservation logic when mocking infrastructure is improved
         // The fix in ServerController.cs line 256 removes the problematic condition that caused
         // hostname to be reset when saving from other tabs.
