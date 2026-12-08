@@ -49,7 +49,7 @@ namespace Rnwood.Smtp4dev.Tests.E2E.WebUI.PageModel
 
         public ILocator GetSaveButton()
         {
-            return page.Locator("span:has-text('OK')").Locator("..");
+            return page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Save" });
         }
 
         public async Task ToggleDisableMessageSanitisationAsync()
@@ -59,6 +59,14 @@ namespace Rnwood.Smtp4dev.Tests.E2E.WebUI.PageModel
             {
                 throw new PlaywrightException("Could not find the sanitization switch element to toggle");
             }
+            await switchElement.ClickAsync();
+        }
+
+        public async Task DisableEmailColorInversionAsync()
+        {
+            await page.GetByRole(AriaRole.Tab, new PageGetByRoleOptions { Name = "User Settings" }).ClickAsync();
+            var switchElement = page.Locator(".el-form-item:has(label:has-text('Automatically invert email preview colors in dark mode')) .el-switch");
+            await switchElement.WaitForAsync();
             await switchElement.ClickAsync();
         }
 

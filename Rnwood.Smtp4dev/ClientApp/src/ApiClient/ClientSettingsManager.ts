@@ -5,6 +5,7 @@ export interface ClientSettingsData {
     pageSize: number;
     autoViewNewMessages: boolean;
     darkMode: string;
+    invertEmailColors: boolean;
 }
 
 type SettingsChangeCallback = (oldSettings: ClientSettingsData | null, newSettings: ClientSettingsData) => void;
@@ -40,7 +41,8 @@ export default class ClientSettingsManager {
         return new ClientSettings(
             storedSettings?.pageSize ?? serverSettings.pageSize,
             storedSettings?.autoViewNewMessages ?? serverSettings.autoViewNewMessages,
-            storedSettings?.darkMode ?? serverSettings.darkMode
+            storedSettings?.darkMode ?? serverSettings.darkMode,
+            storedSettings?.invertEmailColors ?? serverSettings.invertEmailColors ?? true
         );
     }
 
@@ -52,7 +54,8 @@ export default class ClientSettingsManager {
         const settingsToStore: ClientSettingsData = {
             pageSize: settings.pageSize,
             autoViewNewMessages: settings.autoViewNewMessages,
-            darkMode: settings.darkMode
+            darkMode: settings.darkMode,
+            invertEmailColors: settings.invertEmailColors
         };
         localStorage.setItem(this.STORAGE_KEY, JSON.stringify(settingsToStore));
         this.emitSettingsChange(oldSettings, settingsToStore);
@@ -63,7 +66,7 @@ export default class ClientSettingsManager {
      */
     public static updateClientSettings(updates: Partial<ClientSettingsData>): void {
         const oldSettings = this.getStoredSettings();
-        const currentSettings = oldSettings || { pageSize: 30, autoViewNewMessages: false, darkMode: "follow" };
+        const currentSettings = oldSettings || { pageSize: 30, autoViewNewMessages: false, darkMode: "follow", invertEmailColors: true };
         const updatedSettings: ClientSettingsData = { ...currentSettings, ...updates };
         localStorage.setItem(this.STORAGE_KEY, JSON.stringify(updatedSettings));
         this.emitSettingsChange(oldSettings, updatedSettings);

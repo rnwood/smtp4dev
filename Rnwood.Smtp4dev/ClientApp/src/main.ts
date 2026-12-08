@@ -48,12 +48,17 @@ function applyDarkMode(mode: string | null) {
     }
 }
 
+function applyEmailColorInversion(enabled: boolean | null | undefined) {
+    document.documentElement.classList.toggle('preserve-email-colors', enabled === false);
+}
+
 // Apply any locally stored setting immediately to avoid flicker on load
 try {
     const stored = ClientSettingsManager.getStoredSettings();
     if (stored && stored.darkMode) {
         applyDarkMode(stored.darkMode);
     }
+    applyEmailColorInversion(stored?.invertEmailColors);
 } catch (e) {
     console.warn('Failed to read stored client settings for dark mode:', e);
 }
@@ -61,12 +66,14 @@ try {
 // When the merged server+stored settings become available, apply them
 ClientSettingsManager.getClientSettings().then(s => {
     if (s && s.darkMode) applyDarkMode(s.darkMode);
+    if (s) applyEmailColorInversion(s.invertEmailColors);
 }).catch(e => console.warn('Failed to load client settings for dark mode:', e));
 
 // Listen for live changes to client settings (e.g., via settings dialog save)
 ClientSettingsManager.onSettingsChanged((oldSettings, newSettings) => {
     try {
         applyDarkMode(newSettings.darkMode);
+        applyEmailColorInversion(newSettings.invertEmailColors);
     } catch (e) {
         console.error('Error applying dark mode from client settings change:', e);
     }
@@ -120,7 +127,6 @@ function fixDates(data: any) {
         }
     }
 }
-
 
 
 

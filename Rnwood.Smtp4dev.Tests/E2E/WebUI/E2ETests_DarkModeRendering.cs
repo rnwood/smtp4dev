@@ -24,13 +24,14 @@ namespace Rnwood.Smtp4dev.Tests.E2E.WebUI
         }
 
         [Theory]
-        [InlineData(false, false)] // Light UI, Email without dark mode support
-        [InlineData(false, true)]  // Light UI, Email with dark mode support  
-        [InlineData(true, false)]  // Dark UI, Email without dark mode support
-        [InlineData(true, true)]   // Dark UI, Email with dark mode support
-        public void CheckDarkModeEmailRendering(bool isDarkMode, bool emailSupportsDarkMode)
+        [InlineData(false, false, true)] // Light UI, Email without dark mode support
+        [InlineData(false, true, true)]  // Light UI, Email with dark mode support
+        [InlineData(true, false, true)]  // Dark UI, Email without dark mode support
+        [InlineData(true, true, true)]   // Dark UI, Email with dark mode support
+        [InlineData(true, false, false)] // Dark UI, Email without dark mode support, inversion disabled
+        public void CheckDarkModeEmailRendering(bool isDarkMode, bool emailSupportsDarkMode, bool invertEmailColors)
         {
-            string testName = $"DarkModeRendering_UI{(isDarkMode ? "Dark" : "Light")}_Email{(emailSupportsDarkMode ? "WithDark" : "NoDark")}";
+            string testName = $"DarkModeRendering_UI{(isDarkMode ? "Dark" : "Light")}_Email{(emailSupportsDarkMode ? "WithDark" : "NoDark")}_Invert{invertEmailColors}";
             
             RunUITestAsync(testName, async (page, baseUrl, smtpPortNumber) =>
             {
@@ -58,6 +59,15 @@ namespace Rnwood.Smtp4dev.Tests.E2E.WebUI
 
                 // Set UI dark/light mode
                 await SetUIMode(page, isDarkMode);
+
+                if (!invertEmailColors)
+                {
+                    await homePage.OpenSettingsAsync();
+                    await homePage.SettingsDialog.WaitUntilVisibleAsync();
+                    await homePage.SettingsDialog.DisableEmailColorInversionAsync();
+                    await homePage.SettingsDialog.SaveAsync();
+                    await homePage.SettingsDialog.WaitUntilClosedAsync();
+                }
                 
                 // Click the message to view it
                 await messageRow.ClickAsync();
@@ -69,7 +79,7 @@ namespace Rnwood.Smtp4dev.Tests.E2E.WebUI
                 await messageView.WaitForHtmlFrameAsync();
 
                 // Verify the email colors are correct based on dark mode support and UI mode
-                await VerifyEmailColors(page, emailSupportsDarkMode, isDarkMode);
+                await VerifyEmailColors(page, emailSupportsDarkMode, isDarkMode, invertEmailColors);
 
             }, new UITestOptions());
         }
@@ -178,7 +188,7 @@ namespace Rnwood.Smtp4dev.Tests.E2E.WebUI
             // Set browser color scheme emulation (reduced logging for CI)
         }
 
-        private async Task VerifyEmailColors(IPage page, bool emailSupportsDarkMode, bool isDarkMode)
+        private async Task VerifyEmailColors(IPage page, bool emailSupportsDarkMode, bool isDarkMode, bool invertEmailColors)
         {
             // Wait for iframe to be ready
             await page.WaitForSelectorAsync("iframe.htmlview", new PageWaitForSelectorOptions { Timeout = 10000 });
@@ -237,7 +247,7 @@ namespace Rnwood.Smtp4dev.Tests.E2E.WebUI
             // output.WriteLine($"🎨 Iframe computed filter: '{iframeFilter}'");
             
             // Determine if inversion should be applied based on UI mode and email dark mode support
-            bool shouldInvert = isDarkMode && !emailSupportsDarkMode;
+            bool shouldInvert = invertEmailColors && isDarkMode && !emailSupportsDarkMode;
             bool hasInvertFilter = iframeFilter.Contains("invert");
             
             // output.WriteLine($"📊 Filter verification: expected invert = {shouldInvert}, actual invert = {hasInvertFilter}");

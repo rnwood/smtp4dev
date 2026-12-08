@@ -20,7 +20,8 @@ html.dark .textview {
     filter: invert();
 }
 
-html.dark .htmlview:not(.supports-dark-mode), html.dark .plaintextview {
+html.dark:not(.preserve-email-colors) .htmlview:not(.supports-dark-mode),
+html.dark:not(.preserve-email-colors) .plaintextview {
     filter: invert();
 }
 
