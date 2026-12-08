@@ -563,11 +563,20 @@ namespace Rnwood.Smtp4dev.Server
                 recipients = await GetHeaderRecipients(e.Message);
             }
 
-            var targetMailboxes = recipients.Any()
-                ? await GetTargetMailboxes(recipients, e.Message.Session, e.Message)
-                : mailHogCompatibilityEnabled
-                    ? new[] { string.Empty }.ToLookup(_ => new MailboxOptions { Name = MailboxOptions.DEFAULTNAME, Recipients = "*" })
-                    : await GetTargetMailboxes(recipients, e.Message.Session, e.Message);
+            ILookup<MailboxOptions, string> targetMailboxes;
+            if (recipients.Any())
+            {
+                targetMailboxes = await GetTargetMailboxes(recipients, e.Message.Session, e.Message);
+            }
+            else if (mailHogCompatibilityEnabled)
+            {
+                targetMailboxes = new[] { string.Empty }
+                    .ToLookup(_ => new MailboxOptions { Name = MailboxOptions.DEFAULTNAME, Recipients = "*" });
+            }
+            else
+            {
+                targetMailboxes = await GetTargetMailboxes(recipients, e.Message.Session, e.Message);
+            }
 
             if (!targetMailboxes.Any())
             {

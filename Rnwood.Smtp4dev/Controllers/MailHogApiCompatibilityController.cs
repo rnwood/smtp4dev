@@ -86,7 +86,7 @@ namespace Rnwood.Smtp4dev.Controllers
                     return kind switch
                     {
                         "from" => HeaderContains(headers, "From", searchText) ||
-                                  (headers.ContainsKey("From") == false && Contains(message.From, searchText)),
+                                  Contains(message.From, searchText),
                         "to" => HeaderContains(headers, "To", searchText) || Contains(message.To, searchText),
                         _ => rawData.Contains(searchText, StringComparison.OrdinalIgnoreCase) ||
                              Contains(message.Subject, searchText) ||
@@ -147,7 +147,7 @@ namespace Rnwood.Smtp4dev.Controllers
                 return NotFound();
             }
 
-            await messagesRepository.DeleteAllMessages(MailboxOptions.DEFAULTNAME);
+            await messagesRepository.DeleteAllMessages(MailboxOptions.DEFAULTNAME, MailboxFolder.INBOX);
             return Ok();
         }
 

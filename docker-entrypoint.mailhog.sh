@@ -31,6 +31,9 @@ parse_bind_address() {
         ''|*[!0-9]*)
             fail "invalid port in bind address '$address'"
             ;;
+        *)
+            :
+            ;;
     esac
 
     if [ "$bind_port" -gt 65535 ]; then
@@ -124,7 +127,7 @@ if [ -n "${MH_AUTH_FILE:-}" ]; then
     warn "MH_AUTH_FILE has no direct smtp4dev equivalent; configure smtp4dev authentication separately."
 fi
 
-: "${SERVEROPTIONS__URLS:=http://*:8025}"
+: "${SERVEROPTIONS__URLS:=http://*:8025}" # NOSONAR - MailHog-compatible development UI/API; publish on localhost only.
 : "${SERVEROPTIONS__PORT:=1025}"
 export SERVEROPTIONS__URLS SERVEROPTIONS__PORT
 

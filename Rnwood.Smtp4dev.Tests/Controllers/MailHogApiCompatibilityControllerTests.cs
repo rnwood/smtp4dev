@@ -65,6 +65,10 @@ namespace Rnwood.Smtp4dev.Tests.Controllers
             using var fromJson = JsonDocument.Parse(JsonSerializer.Serialize(fromResult.Value));
             Assert.Equal(1, fromJson.RootElement.GetProperty("total").GetInt32());
 
+            var envelopeFromResult = Assert.IsType<OkObjectResult>(controller.SearchV2Messages("from", "relay@example.test"));
+            using var envelopeFromJson = JsonDocument.Parse(JsonSerializer.Serialize(envelopeFromResult.Value));
+            Assert.Equal(1, envelopeFromJson.RootElement.GetProperty("total").GetInt32());
+
             var containingResult = Assert.IsType<OkObjectResult>(controller.SearchV2Messages("containing", "=C3=BC"));
             using var containingJson = JsonDocument.Parse(JsonSerializer.Serialize(containingResult.Value));
             Assert.Equal(1, containingJson.RootElement.GetProperty("total").GetInt32());
@@ -101,6 +105,20 @@ namespace Rnwood.Smtp4dev.Tests.Controllers
 
             Assert.IsType<OkResult>(await controller.DeleteV1Message(messageId));
             Assert.Empty(repository.GetAllMessages());
+        }
+
+        [Fact]
+        public async Task DeleteV1Messages_onlyDeletesInboxMessages()
+        {
+            var inboxMessage = CreateMessage("sender@example.test", "recipient@example.test", "Inbox", "body", DateTime.UtcNow);
+            var sentMessage = CreateMessage("sender@example.test", "recipient@example.test", "Sent", "body", DateTime.UtcNow, MailboxFolder.SENT);
+            var repository = CreateRepository(inboxMessage, sentMessage);
+            var controller = CreateController(repository, enabled: true);
+
+            var result = await controller.DeleteV1Messages();
+
+            Assert.IsType<OkResult>(result);
+            Assert.Equal(new[] { sentMessage.Id }, repository.GetAllMessages().Select(message => message.Id));
         }
 
         [Fact]
@@ -202,10 +220,16 @@ namespace Rnwood.Smtp4dev.Tests.Controllers
             return repository;
         }
 
-        private static Message CreateMessage(string from, string to, string subject, string body, DateTime receivedDate)
+        private static Message CreateMessage(
+            string from,
+            string to,
+            string subject,
+            string body,
+            DateTime receivedDate,
+            string folderName = MailboxFolder.INBOX)
         {
             var mailbox = new Mailbox { Name = MailboxOptions.DEFAULTNAME };
-            var folder = new MailboxFolder { Name = MailboxFolder.INBOX, Mailbox = mailbox };
+            var folder = new MailboxFolder { Name = folderName, Mailbox = mailbox };
             var raw = $"From: {from}\r\nTo: {to}\r\nSubject: {subject}\r\n\r\n{body}";
             return new Message
             {

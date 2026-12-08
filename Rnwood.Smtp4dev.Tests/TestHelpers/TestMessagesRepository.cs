@@ -20,9 +20,11 @@ namespace Rnwood.Smtp4dev.Tests.TestHelpers
             return Task.CompletedTask;
         }
 
-        public Task DeleteAllMessages(string mailbox)
+        public Task DeleteAllMessages(string mailbox, string folderName = null)
         {
-            messages.Clear();
+            messages.RemoveAll(message =>
+                message.Mailbox?.Name == mailbox &&
+                (folderName == null || message.MailboxFolder?.Name == folderName));
             return Task.CompletedTask;
         }
 
@@ -35,7 +37,10 @@ namespace Rnwood.Smtp4dev.Tests.TestHelpers
 
         public IQueryable<Message> GetAllMessages(bool unTracked = true) => messages.AsQueryable();
 
-        public IQueryable<Message> GetMessages(string mailboxName, string folderName, bool unTracked = true) => messages.AsQueryable();
+        public IQueryable<Message> GetMessages(string mailboxName, string folderName, bool unTracked = true) =>
+            messages.Where(message =>
+                message.Mailbox?.Name == mailboxName &&
+                message.MailboxFolder?.Name == folderName).AsQueryable();
 
         public IQueryable<MessageSummaryProjection> GetMessageSummaries(string mailboxName, string folderName) => messages.Select(m => new MessageSummaryProjection
         {

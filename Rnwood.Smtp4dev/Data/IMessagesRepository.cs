@@ -20,7 +20,7 @@ namespace Rnwood.Smtp4dev.Data
 
         Task DeleteMessage(Guid id);
 
-        Task DeleteAllMessages(string mailbox);
+        Task DeleteAllMessages(string mailbox, string folderName = null);
 
         Task<Message> TryGetMessageById(Guid id, bool tracked);
 

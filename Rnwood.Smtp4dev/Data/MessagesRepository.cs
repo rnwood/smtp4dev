@@ -113,11 +113,17 @@ namespace Rnwood.Smtp4dev.Data
             }, true);
         }
 
-        public Task DeleteAllMessages(string mailbox)
+        public Task DeleteAllMessages(string mailbox, string folderName = null)
         {
             return taskQueue.QueueTask(() =>
             {
-                dbContext.Messages.RemoveRange(dbContext.Messages.Where(m=> m.Mailbox.Name == mailbox));
+                var messages = dbContext.Messages.Where(m => m.Mailbox.Name == mailbox);
+                if (folderName != null)
+                {
+                    messages = messages.Where(m => m.MailboxFolder.Name == folderName);
+                }
+
+                dbContext.Messages.RemoveRange(messages);
                 dbContext.SaveChanges();
                 notificationsHub.OnMessagesChanged(mailbox).Wait();
             }, true);

@@ -1,10 +1,9 @@
 FROM mcr.microsoft.com/dotnet/aspnet:10.0.15 AS runtime
-RUN apt update
-RUN apt install -y curl
+RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
 COPY out /app
 COPY docker-entrypoint.mailhog.sh /app/docker-entrypoint.sh
-RUN mkdir -p /smtp4dev && chown -R app:app /smtp4dev
-RUN sed -i 's/\r$//' /app/docker-entrypoint.sh && chmod +x /app/docker-entrypoint.sh
+RUN mkdir -p /smtp4dev && chown -R app:app /smtp4dev \
+    && sed -i 's/\r$//' /app/docker-entrypoint.sh && chmod +x /app/docker-entrypoint.sh
 VOLUME ["/smtp4dev"]
 WORKDIR /
 ENV XDG_CONFIG_HOME=/
@@ -14,4 +13,5 @@ EXPOSE 8025
 EXPOSE 1025
 EXPOSE 143
 EXPOSE 110
+USER app
 ENTRYPOINT ["/app/docker-entrypoint.sh"]
