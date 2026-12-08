@@ -54,9 +54,9 @@ namespace Rnwood.Smtp4dev.Tests.E2E.WebUI
                 Assert.Equal("reply@example.com", await dialog.Locator("input").Nth(1).InputValueAsync());
             }, new UITestOptions
             {
-                EnvironmentVariables = new System.Collections.Generic.Dictionary<string, string>
+                Arguments = new System.Collections.Generic.List<string>
                 {
-                    ["RELAYOPTIONS__SMTPSERVER"] = "localhost"
+                    "--relaysmtpserver=localhost"
                 }
             });
         }
