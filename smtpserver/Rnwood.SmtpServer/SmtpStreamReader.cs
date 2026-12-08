@@ -15,6 +15,8 @@ namespace Rnwood.SmtpServer;
 /// <summary>A stream writer which uses the correct \r\n line ending required for SMTP protocol.</summary>
 public class SmtpStreamReader : IDisposable
 {
+    private const int MaximumLineLength = 64 * 1024;
+
     private readonly byte[] buffer = new byte[64 * 1024];
     private readonly Encoding fallbackEncoding;
     private readonly bool leaveOpen;
@@ -56,6 +58,7 @@ public class SmtpStreamReader : IDisposable
     {
         lineBytes.Clear();
         bool foundCr = false;
+        int lineLength = 0;
 
         while (true)
         {
@@ -67,6 +70,11 @@ public class SmtpStreamReader : IDisposable
                 {
                     LastLineHadBareLineFeed = !foundCr;
                     return lineBytes.ToArray();
+                }
+
+                if (++lineLength > MaximumLineLength)
+                {
+                    throw new InvalidDataException($"Line exceeds the maximum length of {MaximumLineLength} bytes.");
                 }
 
                 if (bufferByte == '\r')

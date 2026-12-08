@@ -32,61 +32,89 @@ public class DataVerb : IVerb
 
         connection.CurrentMessage.SecureConnection = connection.Session.SecureConnection;
 
+        long? maxMessageSize =
+            await connection.Server.Options.GetMaximumMessageSize(connection).ConfigureAwait(false);
+        bool shouldValidateMessageSize = maxMessageSize.HasValue && maxMessageSize > 0;
+
         await connection.WriteResponse(new SmtpResponse(
             StandardSmtpResponseCode.StartMailInputEndWithDot,
             "End message with period")).ConfigureAwait(false);
+        await connection.Session.AppendLineToSessionLog("[message data omitted]").ConfigureAwait(false);
 
         long messageSize = 0;
+        bool messageSizeExceeded = false;
 
-        using (Stream messageStream = await connection.CurrentMessage.WriteData().ConfigureAwait(false))
+        try
         {
-            bool firstLine = true;
-
-            do
+            using (Stream messageStream = await connection.CurrentMessage.WriteData().ConfigureAwait(false))
             {
-                byte[] data = await connection.ReadLineBytes().ConfigureAwait(false);
+                bool firstLine = true;
 
-
-                if (!"."u8.ToArray().SequenceEqual(data))
+                do
                 {
-                    data = ProcessLine(data);
+                    byte[] data = await connection.ReadLineBytes().ConfigureAwait(false);
 
-                    // Check for bare line feed
-                    if (connection.LastLineHadBareLineFeed)
+                    if (!"."u8.ToArray().SequenceEqual(data))
                     {
-                        connection.CurrentMessage.HasBareLineFeed = true;
+                        data = ProcessLine(data);
+
+                        // Check for bare line feed
+                        if (connection.LastLineHadBareLineFeed)
+                        {
+                            connection.CurrentMessage.HasBareLineFeed = true;
+                        }
+
+                        long additionalSize = data.LongLength + (firstLine ? 0 : CRLF_BYTES.Length);
+                        if (shouldValidateMessageSize && additionalSize > maxMessageSize.Value - messageSize)
+                        {
+                            messageSizeExceeded = true;
+                            break;
+                        }
+
+                        if (!firstLine)
+                        {
+                            messageSize += CRLF_BYTES.Length;
+                            messageStream.Write(CRLF_BYTES, 0, CRLF_BYTES.Length);
+                        }
+
+                        messageSize += data.Length;
+                        messageStream.Write(data, 0, data.Length);
+                    }
+                    else
+                    {
+                        break;
                     }
 
-                    if (!firstLine)
-                    {
-                        messageSize += CRLF_BYTES.Length;
-                        messageStream.Write(CRLF_BYTES, 0, CRLF_BYTES.Length);
-                    }
+                    firstLine = false;
+                } while (true);
 
-                    messageSize += data.Length;
-                    messageStream.Write(data, 0, data.Length);
-                }
-                else
+                if (!messageSizeExceeded)
                 {
-                    break;
+                    await messageStream.FlushAsync().ConfigureAwait(false);
                 }
-
-                firstLine = false;
-            } while (true);
-
-            await messageStream.FlushAsync().ConfigureAwait(false);
+            }
         }
-        long? maxMessageSize =
-            await connection.Server.Options.GetMaximumMessageSize(connection).ConfigureAwait(false);
-
-        bool shouldValidateMessageSize = maxMessageSize.HasValue && maxMessageSize > 0;
-        if (shouldValidateMessageSize && messageSize > maxMessageSize.Value)
+        catch (ConnectionUnexpectedlyClosedException)
         {
-            await connection.WriteResponse(
-                new SmtpResponse(
-                    StandardSmtpResponseCode.ExceededStorageAllocation,
-                    "Message exceeds fixed size limit")).ConfigureAwait(false);
             await connection.AbortMessage().ConfigureAwait(false);
+            throw;
+        }
+
+        if (messageSizeExceeded)
+        {
+            await connection.AbortMessage().ConfigureAwait(false);
+            try
+            {
+                await connection.WriteResponse(
+                    new SmtpResponse(
+                        StandardSmtpResponseCode.ExceededStorageAllocation,
+                        "Message exceeds fixed size limit")).ConfigureAwait(false);
+            }
+            finally
+            {
+                await connection.CloseConnection().ConfigureAwait(false);
+            }
+
             return;
         }
 

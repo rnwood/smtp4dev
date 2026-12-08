@@ -4,6 +4,7 @@
 // </copyright>
 
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Moq;
@@ -41,7 +42,7 @@ public class DataVerbTests
         mocks.Connection.SetupGet(c => c.CurrentMessage).Returns(messageBuilder);
         mocks.ServerOptions.Setup(b => b.GetMaximumMessageSize(It.IsAny<IConnection>())).ReturnsAsync(10);
 
-        string[] messageData = { new('x', 11), "." };
+        string[] messageData = { "x", new('y', 8), "." };
         int messageLine = 0;
         mocks.Connection.Setup(c => c.ReadLineBytes()).Returns(() =>
             Task.FromResult(Encoding.ASCII.GetBytes(messageData[messageLine++])));
@@ -53,6 +54,41 @@ public class DataVerbTests
         mocks.VerifyWriteResponse(StandardSmtpResponseCode.ExceededStorageAllocation);
 
         mocks.Connection.Verify(c=>c.AbortMessage());
+        mocks.Connection.Verify(c => c.CloseConnection(), Times.Once);
+        mocks.Connection.Verify(c => c.ReadLineBytes(), Times.Exactly(2));
+
+        var invocations = mocks.Connection.Invocations.ToList();
+        int abortIndex = invocations.FindIndex(i => i.Method.Name == nameof(IConnection.AbortMessage));
+        int rejectionResponseIndex = invocations.FindIndex(i =>
+            i.Method.Name == nameof(IConnection.WriteResponse)
+            && ((SmtpResponse)i.Arguments[0]).Code == (int)StandardSmtpResponseCode.ExceededStorageAllocation);
+        int closeIndex = invocations.FindIndex(i => i.Method.Name == nameof(IConnection.CloseConnection));
+        Assert.True(abortIndex < rejectionResponseIndex);
+        Assert.True(rejectionResponseIndex < closeIndex);
+    }
+
+    [Fact]
+    public async Task Data_AboveSizeLimit_ClosesConnection_WhenRejectionResponseFails()
+    {
+        TestMocks mocks = new TestMocks();
+
+        MemoryMessageBuilder messageBuilder = new MemoryMessageBuilder();
+        mocks.Connection.SetupGet(c => c.CurrentMessage).Returns(messageBuilder);
+        mocks.ServerOptions.Setup(b => b.GetMaximumMessageSize(It.IsAny<IConnection>())).ReturnsAsync(10);
+
+        string[] messageData = { "x", new('y', 8), "." };
+        int messageLine = 0;
+        mocks.Connection.Setup(c => c.ReadLineBytes()).Returns(() =>
+            Task.FromResult(Encoding.ASCII.GetBytes(messageData[messageLine++])));
+        mocks.Connection.Setup(c => c.WriteResponse(It.Is<SmtpResponse>(
+            response => response.Code == (int)StandardSmtpResponseCode.ExceededStorageAllocation)))
+            .ThrowsAsync(new IOException("Connection closed"));
+
+        DataVerb verb = new DataVerb();
+        await Assert.ThrowsAsync<IOException>(() => verb.Process(mocks.Connection.Object, new SmtpCommand("DATA")));
+
+        mocks.Connection.Verify(c => c.AbortMessage(), Times.Once);
+        mocks.Connection.Verify(c => c.CloseConnection(), Times.Once);
     }
 
     /// <summary>

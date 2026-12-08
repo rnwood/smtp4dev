@@ -77,7 +77,9 @@ public class Connection : IConnection
     /// <inheritdoc />
     public Task AbortMessage()
     {
+        IMessageBuilder currentMessage = CurrentMessage;
         CurrentMessage = null;
+        currentMessage?.Dispose();
         return Task.CompletedTask;
     }
 
@@ -122,9 +124,6 @@ public class Connection : IConnection
     public async Task<byte[]> ReadLineBytes()
     {
         byte[] data = await ConnectionChannel.ReadLineBytes();
-
-        await Session.AppendLineToSessionLog(Encoding.GetEncoding("ISO-8859-1").GetString(data)).ConfigureAwait(false);
-
         return data;
     }
 
