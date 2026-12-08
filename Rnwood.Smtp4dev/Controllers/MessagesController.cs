@@ -43,6 +43,31 @@ namespace Rnwood.Smtp4dev.Controllers
         private readonly ISmtp4devServer server;
         private readonly MimeProcessingService mimeProcessingService;
 
+        private bool IsSameOriginRequest()
+        {
+            string origin = Request.Headers["Origin"].ToString();
+            if (string.IsNullOrEmpty(origin))
+            {
+                origin = Request.Headers["Referer"].ToString();
+            }
+
+            if (string.IsNullOrEmpty(origin))
+            {
+                // Non-browser API clients may not send either header.
+                return true;
+            }
+
+            if (!Uri.TryCreate(origin, UriKind.Absolute, out var originUri)
+                || !Uri.TryCreate($"{Request.Scheme}://{Request.Host}", UriKind.Absolute, out var requestUri))
+            {
+                return false;
+            }
+
+            return originUri.Scheme.Equals(requestUri.Scheme, StringComparison.OrdinalIgnoreCase)
+                && originUri.IdnHost.Equals(requestUri.IdnHost, StringComparison.OrdinalIgnoreCase)
+                && originUri.Port == requestUri.Port;
+        }
+
         /// <summary>
         /// Returns all new messages in the INBOX folder since the provided message ID. Returns only the summary without message content.
         /// </summary>
@@ -266,6 +291,11 @@ namespace Rnwood.Smtp4dev.Controllers
             [FromForm] string bodyHtml = null,
             [FromForm] List<IFormFile> attachments = null)
         {
+            if (!IsSameOriginRequest())
+            {
+                return StatusCode(StatusCodes.Status403Forbidden);
+            }
+
             // Handle different content types
             if (HttpContext.Request.ContentType?.StartsWith("text/html") == true)
             {
