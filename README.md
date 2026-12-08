@@ -28,10 +28,10 @@ smtp4dev also includes detailed SMTP session logs, an OpenAPI-documented REST AP
 | SMTP session logs | Detailed | No | No |
 | HTML compatibility | Detailed reports | Basic rendering | HTML/CSS compatibility check |
 | SMTP error simulation | Scripting | JIM chaos testing | Chaos testing |
-| API | REST with OpenAPI docs | MailHog API | Mailpit REST API |
+| API | REST/OpenAPI; `:mailhog` image supports MailHog inbox APIs | MailHog API | Mailpit REST API |
 | Docker image | Yes | Yes | Yes |
 
-See the official [MailHog project](https://github.com/mailhog/MailHog) and [Mailpit project](https://github.com/axllent/mailpit) documentation for their current features and APIs. API routes and response shapes are not drop-in compatible; the [migration guide](docs/MailHog-to-smtp4dev.md) shows how to adapt polling tests.
+See the official [MailHog project](https://github.com/mailhog/MailHog) and [Mailpit project](https://github.com/axllent/mailpit) documentation for their current features and APIs. The `:mailhog` image supports MailHog's common inbox API routes; other MailHog endpoints and Mailpit's API are not drop-in compatible. The [migration guide](docs/MailHog-to-smtp4dev.md) documents the supported MailHog inbox endpoints and limitations.
 
 ### Other features
 
