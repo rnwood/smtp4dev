@@ -4,6 +4,7 @@
 // </copyright>
 
 using System;
+using System.IO;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Moq;
@@ -24,14 +25,29 @@ public class ConnectionTests
     public async Task AbortMessage()
     {
         TestMocks mocks = new TestMocks();
+        FileInfo messageFile = new FileInfo(Path.GetTempFileName());
+        FileMessageBuilder messageBuilder = new FileMessageBuilder(messageFile, false);
+        mocks.ServerOptions.Setup(s => s.OnCreateNewMessage(It.IsAny<IConnection>()))
+            .ReturnsAsync((IMessageBuilder)messageBuilder);
 
-        Connection connection = await Connection
-            .Create(mocks.Server.Object, mocks.ConnectionChannel.Object, mocks.VerbMap.Object)
-            ;
-        await connection.NewMessage();
+        try
+        {
+            Connection connection = await Connection
+                .Create(mocks.Server.Object, mocks.ConnectionChannel.Object, mocks.VerbMap.Object)
+                ;
+            await connection.NewMessage();
 
-        await connection.AbortMessage();
-        Assert.Null(connection.CurrentMessage);
+            await connection.AbortMessage();
+            Assert.Null(connection.CurrentMessage);
+            Assert.False(messageFile.Exists);
+        }
+        finally
+        {
+            if (messageFile.Exists)
+            {
+                messageFile.Delete();
+            }
+        }
     }
 
     /// <summary>

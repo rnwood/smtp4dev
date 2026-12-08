@@ -77,7 +77,9 @@ public class Connection : IConnection
     /// <inheritdoc />
     public Task AbortMessage()
     {
+        IMessageBuilder currentMessage = CurrentMessage;
         CurrentMessage = null;
+        currentMessage?.Dispose();
         return Task.CompletedTask;
     }
 
