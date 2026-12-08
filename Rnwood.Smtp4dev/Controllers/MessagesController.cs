@@ -399,6 +399,11 @@ namespace Rnwood.Smtp4dev.Controllers
         [HttpPost("{id}/relay")]
         public async Task<IActionResult> RelayMessage(Guid id, [FromBody] MessageRelayOptions options)
         {
+            if (!IsSameOriginRequest())
+            {
+                return StatusCode(StatusCodes.Status403Forbidden);
+            }
+
             var message = await GetDbMessage(id, true);
             var relayResult = server.TryRelayMessage(message,
                 options?.OverrideRecipientAddresses?.Length > 0

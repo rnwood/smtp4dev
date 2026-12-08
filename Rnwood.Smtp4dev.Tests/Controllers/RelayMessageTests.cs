@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using AwesomeAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MimeKit;
@@ -62,6 +63,28 @@ namespace Rnwood.Smtp4dev.Tests.Controllers
             var relay = context.MessageRelays.FirstOrDefault(mr => mr.MessageId == messageId);
             //expect MessageRelay persisted. 
             relay.Should().NotBeNull();
+        }
+
+        [Fact]
+        public async Task RelayMessage_CrossOriginRequest_IsRejected()
+        {
+            controller.ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext()
+            };
+            controller.Request.Scheme = "https";
+            controller.Request.Host = new HostString("smtp4dev.example");
+            controller.Request.Headers["Origin"] = "https://attacker.example";
+
+            var result = await controller.RelayMessage(
+                GetData().First().Id,
+                new MessageRelayOptions());
+
+            var statusResult = Assert.IsType<StatusCodeResult>(result);
+            Assert.Equal(StatusCodes.Status403Forbidden, statusResult.StatusCode);
+            server.DidNotReceive().TryRelayMessage(
+                Arg.Any<DbModel.Message>(),
+                Arg.Any<MailboxAddress[]>());
         }
 
         private IEnumerable<Message> GetData()
