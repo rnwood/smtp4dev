@@ -41,7 +41,7 @@ public class DataVerbTests
         mocks.Connection.SetupGet(c => c.CurrentMessage).Returns(messageBuilder);
         mocks.ServerOptions.Setup(b => b.GetMaximumMessageSize(It.IsAny<IConnection>())).ReturnsAsync(10);
 
-        string[] messageData = { new('x', 11), "." };
+        string[] messageData = { "x", new('y', 8), "." };
         int messageLine = 0;
         mocks.Connection.Setup(c => c.ReadLineBytes()).Returns(() =>
             Task.FromResult(Encoding.ASCII.GetBytes(messageData[messageLine++])));
@@ -54,7 +54,7 @@ public class DataVerbTests
 
         mocks.Connection.Verify(c=>c.AbortMessage());
         mocks.Connection.Verify(c => c.CloseConnection(), Times.Once);
-        mocks.Connection.Verify(c => c.ReadLineBytes(), Times.Once);
+        mocks.Connection.Verify(c => c.ReadLineBytes(), Times.Exactly(2));
     }
 
     /// <summary>

@@ -34,7 +34,7 @@ public class SmtpStreamReaderTests
     public async Task ReadLine_ExceedingMaximumLength_ThrowsInvalidDataException()
     {
         string line = new string('x', 64 * 1024 + 1);
-        using Stream stream = new MemoryStream(Encoding.ASCII.GetBytes(line + "\r\n"));
+        using Stream stream = new MemoryStream(Encoding.ASCII.GetBytes(line));
         using SmtpStreamReader reader = new SmtpStreamReader(stream, Encoding.UTF8, false);
         using CancellationTokenSource cancellationTokenSource = new CancellationTokenSource(TimeSpan.FromSeconds(5));
 
