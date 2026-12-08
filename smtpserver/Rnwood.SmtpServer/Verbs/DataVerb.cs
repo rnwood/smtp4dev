@@ -101,12 +101,19 @@ public class DataVerb : IVerb
 
         if (messageSizeExceeded)
         {
-            await connection.WriteResponse(
-                new SmtpResponse(
-                    StandardSmtpResponseCode.ExceededStorageAllocation,
-                    "Message exceeds fixed size limit")).ConfigureAwait(false);
             await connection.AbortMessage().ConfigureAwait(false);
-            await connection.CloseConnection().ConfigureAwait(false);
+            try
+            {
+                await connection.WriteResponse(
+                    new SmtpResponse(
+                        StandardSmtpResponseCode.ExceededStorageAllocation,
+                        "Message exceeds fixed size limit")).ConfigureAwait(false);
+            }
+            finally
+            {
+                await connection.CloseConnection().ConfigureAwait(false);
+            }
+
             return;
         }
 

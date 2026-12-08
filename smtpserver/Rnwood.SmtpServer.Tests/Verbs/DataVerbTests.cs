@@ -4,6 +4,7 @@
 // </copyright>
 
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Moq;
@@ -55,6 +56,15 @@ public class DataVerbTests
         mocks.Connection.Verify(c=>c.AbortMessage());
         mocks.Connection.Verify(c => c.CloseConnection(), Times.Once);
         mocks.Connection.Verify(c => c.ReadLineBytes(), Times.Exactly(2));
+
+        var invocations = mocks.Connection.Invocations.ToList();
+        int abortIndex = invocations.FindIndex(i => i.Method.Name == nameof(IConnection.AbortMessage));
+        int rejectionResponseIndex = invocations.FindIndex(i =>
+            i.Method.Name == nameof(IConnection.WriteResponse)
+            && ((SmtpResponse)i.Arguments[0]).Code == (int)StandardSmtpResponseCode.ExceededStorageAllocation);
+        int closeIndex = invocations.FindIndex(i => i.Method.Name == nameof(IConnection.CloseConnection));
+        Assert.True(abortIndex < rejectionResponseIndex);
+        Assert.True(rejectionResponseIndex < closeIndex);
     }
 
     /// <summary>
