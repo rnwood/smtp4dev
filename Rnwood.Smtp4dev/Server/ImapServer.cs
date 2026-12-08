@@ -59,6 +59,11 @@ namespace Rnwood.Smtp4dev.Server
             }
         }
 
+        internal IPEndPoint[] ListeningEndpoints => imapServer?.ListeningPoints
+            .Select(lp => lp.Socket.LocalEndPoint)
+            .OfType<IPEndPoint>()
+            .ToArray() ?? Array.Empty<IPEndPoint>();
+
         public async void TryStart()
         {
             this.lastStartOptions = serverOptions.CurrentValue with { };

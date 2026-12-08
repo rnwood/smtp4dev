@@ -2,7 +2,6 @@ using System;
 using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
-using System.Net.Sockets;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -34,9 +33,9 @@ public class ListenerBindingTests
     {
         var options = new AppServerOptions
         {
-            Port = GetAvailablePort(),
-            ImapPort = GetAvailablePort(),
-            Pop3Port = GetAvailablePort(),
+            Port = 0,
+            ImapPort = 0,
+            Pop3Port = 0,
             DisableIPv6 = true
         };
         if (allowRemoteConnections)
@@ -68,8 +67,8 @@ public class ListenerBindingTests
             pop3Server.TryStart();
 
             Assert.Equal(expectedAddress, Assert.Single(smtpServer.ListeningEndpoints).Address);
-            await AssertListenerAddressAsync(options.ImapPort.Value, expectedAddress);
-            await AssertListenerAddressAsync(options.Pop3Port.Value, expectedAddress);
+            await AssertListenerAddressAsync(() => imapServer.ListeningEndpoints, expectedAddress);
+            await AssertListenerAddressAsync(Assert.Single(pop3Server.ListeningPorts), expectedAddress);
         }
         finally
         {
@@ -79,30 +78,36 @@ public class ListenerBindingTests
         }
     }
 
-    private static int GetAvailablePort()
+    private static async Task AssertListenerAddressAsync(Func<IPEndPoint[]> getEndpoints, IPAddress expectedAddress)
     {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
+        var endpoints = await WaitForListenerEndpointsAsync(getEndpoints);
+        Assert.Equal(expectedAddress, Assert.Single(endpoints).Address);
     }
 
     private static async Task AssertListenerAddressAsync(int port, IPAddress expectedAddress)
+    {
+        var endpoints = await WaitForListenerEndpointsAsync(() =>
+            IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners()
+                .Where(endpoint => endpoint.Port == port)
+                .ToArray());
+        Assert.Equal(expectedAddress, Assert.Single(endpoints).Address);
+    }
+
+    private static async Task<IPEndPoint[]> WaitForListenerEndpointsAsync(Func<IPEndPoint[]> getEndpoints)
     {
         DateTime deadline = DateTime.UtcNow.AddSeconds(5);
         IPEndPoint[] endpoints;
         do
         {
-            endpoints = IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners()
-                .Where(endpoint => endpoint.Port == port)
-                .ToArray();
+            endpoints = getEndpoints();
             if (endpoints.Length > 0)
             {
-                break;
+                return endpoints;
             }
 
             await Task.Delay(50);
         } while (DateTime.UtcNow < deadline);
 
-        Assert.Equal(expectedAddress, Assert.Single(endpoints).Address);
+        return endpoints;
     }
 }
