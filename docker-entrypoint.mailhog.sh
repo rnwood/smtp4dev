@@ -120,10 +120,6 @@ if [ -n "${MH_MONGO_COLLECTION:-}" ] || [ -n "${MH_MONGO_DB:-}" ] || [ -n "${MH_
     warn "MH_MONGO_* storage settings are not supported; smtp4dev uses SQLite."
 fi
 
-if [ -n "${MH_OUTGOING_SMTP:-}" ]; then
-    warn "MH_OUTGOING_SMTP has no direct smtp4dev equivalent and is ignored."
-fi
-
 if [ -n "${MH_AUTH_FILE:-}" ]; then
     warn "MH_AUTH_FILE has no direct smtp4dev equivalent; configure smtp4dev authentication separately."
 fi

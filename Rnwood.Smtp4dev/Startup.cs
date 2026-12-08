@@ -295,6 +295,20 @@ namespace Rnwood.Smtp4dev
 
                 if (!string.IsNullOrEmpty(relayOptions.Login))
                 {
+                    if (!string.IsNullOrWhiteSpace(relayOptions.AuthenticationMechanism))
+                    {
+                        var mechanism = result.AuthenticationMechanisms.FirstOrDefault(candidate =>
+                            string.Equals(candidate, relayOptions.AuthenticationMechanism, StringComparison.OrdinalIgnoreCase));
+                        if (mechanism == null)
+                        {
+                            throw new InvalidOperationException(
+                                $"The SMTP server does not support authentication mechanism '{relayOptions.AuthenticationMechanism}'.");
+                        }
+
+                        result.AuthenticationMechanisms.Clear();
+                        result.AuthenticationMechanisms.Add(mechanism);
+                    }
+
                     result.Authenticate(relayOptions.Login, relayOptions.Password);
                 }
 

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
@@ -10,6 +11,7 @@ using Microsoft.Extensions.Configuration;
 using MimeKit;
 using Rnwood.Smtp4dev.Data;
 using Rnwood.Smtp4dev.DbModel;
+using Rnwood.Smtp4dev.Server;
 using Rnwood.Smtp4dev.Server.Settings;
 
 namespace Rnwood.Smtp4dev.Controllers
@@ -22,11 +24,16 @@ namespace Rnwood.Smtp4dev.Controllers
         private const int MaxLimit = 250;
 
         private readonly IMessagesRepository messagesRepository;
+        private readonly ISmtp4devServer server;
         private readonly IConfiguration configuration;
 
-        public MailHogApiCompatibilityController(IMessagesRepository messagesRepository, IConfiguration configuration)
+        public MailHogApiCompatibilityController(
+            IMessagesRepository messagesRepository,
+            ISmtp4devServer server,
+            IConfiguration configuration)
         {
             this.messagesRepository = messagesRepository;
+            this.server = server;
             this.configuration = configuration;
         }
 
@@ -159,6 +166,103 @@ namespace Rnwood.Smtp4dev.Controllers
             return Ok();
         }
 
+        [HttpPost("v1/messages/{id}/release")]
+        public async Task<IActionResult> ReleaseV1Message(Guid id)
+        {
+            if (!IsEnabled)
+            {
+                return NotFound();
+            }
+
+            MailHogReleaseRequest request;
+            try
+            {
+                request = await JsonSerializer.DeserializeAsync<MailHogReleaseRequest>(
+                    Request.Body,
+                    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            }
+            catch (JsonException)
+            {
+                return BadRequest("The release request body must be valid JSON.");
+            }
+
+            return ReleaseV1Message(id, request);
+        }
+
+        [NonAction]
+        public IActionResult ReleaseV1Message(Guid id, MailHogReleaseRequest request)
+        {
+            if (!IsEnabled)
+            {
+                return NotFound();
+            }
+
+            var message = GetInboxMessages(unTracked: false).FirstOrDefault(candidate => candidate.Id == id);
+            if (message == null)
+            {
+                return NotFound();
+            }
+
+            if (request == null)
+            {
+                return BadRequest("A release configuration is required.");
+            }
+
+            var profile = ResolveOutgoingProfile(request);
+            if (!string.IsNullOrWhiteSpace(request.Name) && profile == null)
+            {
+                return BadRequest($"MH_OUTGOING_SMTP does not contain a server named '{request.Name}'.");
+            }
+
+            var host = request.Host ?? profile?.Host;
+            var port = request.Port ?? request.Post ?? profile?.Port;
+            var email = request.Email ?? profile?.Email;
+
+            if (string.IsNullOrWhiteSpace(host) || !port.HasValue || port.Value < 1 || port.Value > 65535 ||
+                string.IsNullOrWhiteSpace(email))
+            {
+                return BadRequest("Release requires an SMTP host, port, and recipient email address.");
+            }
+
+            MailboxAddress recipient;
+            try
+            {
+                recipient = MailboxAddress.Parse(email);
+            }
+            catch (ParseException)
+            {
+                return BadRequest("The release recipient email address is invalid.");
+            }
+
+            var relayOptions = new RelayOptions
+            {
+                SmtpServer = host,
+                SmtpPort = port.Value,
+                Login = request.Username ?? profile?.Username ?? string.Empty,
+                Password = request.Password ?? profile?.Password ?? string.Empty,
+                AuthenticationMechanism = request.Mechanism ?? profile?.Mechanism ?? string.Empty
+            };
+            var relayResult = server.TryRelayMessage(message, new[] { recipient }, relayOptions);
+
+            if (relayResult.Exceptions.Any())
+            {
+                var relayErrorSummary = string.Join(". ", relayResult.Exceptions.Select(e => e.Key.Address + ": " + e.Value.Message));
+                return Problem("Failed to release message: " + relayErrorSummary);
+            }
+
+            if (relayResult.WasRelayed)
+            {
+                foreach (var relay in relayResult.RelayRecipients)
+                {
+                    message.AddRelay(new MessageRelay { SendDate = relay.RelayDate, To = relay.Email });
+                }
+
+                messagesRepository.DbContext.SaveChanges();
+            }
+
+            return Ok();
+        }
+
         [HttpGet("v1/messages/{id}/download")]
         public IActionResult DownloadV1Message(Guid id)
         {
@@ -212,9 +316,9 @@ namespace Rnwood.Smtp4dev.Controllers
 
         private bool IsEnabled => configuration.GetValue<bool>("SMTP4DEV_MAILHOG_API_COMPATIBILITY");
 
-        private IQueryable<Message> GetInboxMessages()
+        private IQueryable<Message> GetInboxMessages(bool unTracked = true)
         {
-            return messagesRepository.GetMessages(MailboxOptions.DEFAULTNAME, MailboxFolder.INBOX)
+            return messagesRepository.GetMessages(MailboxOptions.DEFAULTNAME, MailboxFolder.INBOX, unTracked)
                 .OrderByDescending(message => message.ReceivedDate)
                 .ThenByDescending(message => message.Id);
         }
@@ -222,6 +326,38 @@ namespace Rnwood.Smtp4dev.Controllers
         private static int ClampLimit(int limit)
         {
             return limit <= 0 ? DefaultLimit : Math.Min(limit, MaxLimit);
+        }
+
+        private MailHogOutgoingSmtpProfile ResolveOutgoingProfile(MailHogReleaseRequest request)
+        {
+            if (string.IsNullOrWhiteSpace(request.Name) &&
+                !string.IsNullOrWhiteSpace(request.Host) &&
+                (request.Port.HasValue || request.Post.HasValue) &&
+                !string.IsNullOrWhiteSpace(request.Email))
+            {
+                return null;
+            }
+
+            var path = configuration["MH_OUTGOING_SMTP"];
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                return null;
+            }
+
+            var profiles = JsonSerializer.Deserialize<Dictionary<string, MailHogOutgoingSmtpProfile>>(
+                System.IO.File.ReadAllText(path),
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+                ?? throw new JsonException("MH_OUTGOING_SMTP must contain a JSON object.");
+
+            if (!string.IsNullOrWhiteSpace(request.Name))
+            {
+                var namedProfile = profiles.FirstOrDefault(profile =>
+                    string.Equals(profile.Key, request.Name, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(profile.Value?.Name, request.Name, StringComparison.OrdinalIgnoreCase));
+                return namedProfile.Value;
+            }
+
+            return profiles.Count == 1 ? profiles.Values.Single() : null;
         }
 
         private static bool HeaderContains(Dictionary<string, string[]> headers, string name, string searchText)
@@ -480,5 +616,48 @@ namespace Rnwood.Smtp4dev.Controllers
             [JsonPropertyName("Helo")]
             public string Helo { get; init; }
         }
+
+        private sealed class MailHogOutgoingSmtpProfile
+        {
+            public string Name { get; init; }
+            public string Host { get; init; }
+
+            [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+            public int? Port { get; init; }
+
+            public string Email { get; init; }
+            public string Username { get; init; }
+            public string Password { get; init; }
+            public string Mechanism { get; init; }
+        }
+    }
+
+    public sealed class MailHogReleaseRequest
+    {
+        [JsonPropertyName("host")]
+        public string Host { get; init; }
+
+        [JsonPropertyName("port")]
+        [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+        public int? Port { get; init; }
+
+        [JsonPropertyName("post")]
+        [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+        public int? Post { get; init; }
+
+        [JsonPropertyName("email")]
+        public string Email { get; init; }
+
+        [JsonPropertyName("username")]
+        public string Username { get; init; }
+
+        [JsonPropertyName("password")]
+        public string Password { get; init; }
+
+        [JsonPropertyName("mechanism")]
+        public string Mechanism { get; init; }
+
+        [JsonPropertyName("name")]
+        public string Name { get; init; }
     }
 }

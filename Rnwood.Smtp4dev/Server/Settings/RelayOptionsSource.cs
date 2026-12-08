@@ -32,6 +32,8 @@ namespace Rnwood.Smtp4dev.Server.Settings
 
         public string Password { get; set; } = "";
 
+        public string AuthenticationMechanism { get; set; } = "";
+
         [JsonIgnore]
         public string AutomaticEmailsString
         {

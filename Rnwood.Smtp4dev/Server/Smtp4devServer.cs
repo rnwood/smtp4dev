@@ -827,9 +827,15 @@ namespace Rnwood.Smtp4dev.Server
 
         public RelayResult TryRelayMessage(Message message, MailboxAddress[] overrideRecipients)
         {
-            var result = new RelayResult();
+            return TryRelayMessage(message, overrideRecipients, relayOptions.CurrentValue);
+        }
 
-            if (!relayOptions.CurrentValue.IsEnabled)
+        public RelayResult TryRelayMessage(Message message, MailboxAddress[] overrideRecipients, RelayOptions relayOptionsOverride)
+        {
+            var result = new RelayResult();
+            var effectiveRelayOptions = relayOptionsOverride ?? relayOptions.CurrentValue;
+
+            if (!effectiveRelayOptions.IsEnabled)
             {
                 return result;
             }
@@ -841,7 +847,7 @@ namespace Rnwood.Smtp4dev.Server
                 recipients.AddRange(message.To
                     .Split(",")
                     .Select(r => MailboxAddress.Parse(r))
-                    .Where(r => relayOptions.CurrentValue.AutomaticEmails.Contains(r.Address, StringComparer.OrdinalIgnoreCase))
+                    .Where(r => effectiveRelayOptions.AutomaticEmails.Contains(r.Address, StringComparer.OrdinalIgnoreCase))
                 );
 
 
@@ -863,9 +869,9 @@ namespace Rnwood.Smtp4dev.Server
                 try
                 {
                     log.Information("Relaying message. Recipient: {recipient}, MessageId: {messageId}, RelayServer: {relayServer}", 
-                        recipient.Address, message.Id, relayOptions.CurrentValue.SmtpServer);
+                        recipient.Address, message.Id, effectiveRelayOptions.SmtpServer);
 
-                    using SmtpClient relaySmtpClient = relaySmtpClientFactory(relayOptions.CurrentValue);
+                    using SmtpClient relaySmtpClient = relaySmtpClientFactory(effectiveRelayOptions);
 
                     if (relaySmtpClient == null)
                     {
@@ -876,10 +882,10 @@ namespace Rnwood.Smtp4dev.Server
                     MimeMessage newEmail = apiMsg.MimeMessage;
                     
                     // Determine the sender address - use custom if configured, otherwise use original
-                    bool hasCustomSenderAddress = !string.IsNullOrEmpty(relayOptions.CurrentValue.SenderAddress);
+                    bool hasCustomSenderAddress = !string.IsNullOrEmpty(effectiveRelayOptions.SenderAddress);
                     MailboxAddress sender = MailboxAddress.Parse(
                         hasCustomSenderAddress
-                            ? relayOptions.CurrentValue.SenderAddress
+                            ? effectiveRelayOptions.SenderAddress
                             : apiMsg.From);
                     
                     // Update the From header if a custom sender address is configured
