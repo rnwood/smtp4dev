@@ -33,7 +33,7 @@
     "eslint": "^10.16.0",
     "eslint-plugin-vue": "^10.13.0",
     "globals": "17.15.0",
-    "html-validate": "^11.27.0",
+    "html-validate": "^10.17.1",
     "patch-package": "^8.0.0",
     "sanitize-html": "^2.13.0",
     "sass": "^1.75.0",
@@ -58,5 +58,9 @@
     "ace-builds": "^1.45.2",
     "css-tree": "^3.1.0",
     "util": "^0.12.5"
+  },
+  "overrides": {
+    "glob": "14.0.8",
+    "minimatch": "11.0.11"
   }
 }
