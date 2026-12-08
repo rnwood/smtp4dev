@@ -1,4 +1,5 @@
 smtp4dev is available via the following distribution methods:
+- [MailHog migration](MailHog-to-smtp4dev.md) - use the MailHog-compatible Docker image and ports.
 - [Windows Package Manager (winget)](#how-to-install-smtp4dev-with-winget) - *recommended for Windows users* - install with `winget install smtp4dev`.
 - [Docker/OCI container images](#how-to-run-smtp4dev-in-docker) - Linux and Windows images available.
 - [.net SDK tool](#how-to-run-smtp4dev-as-a-dotnet-global-tool) - *recommended for Mac OS users* and available on any platform where .NET SDK is available.
@@ -94,6 +95,8 @@ The above will install the most recent non pre-release version. If you want to u
 The folder ``/smtp4dev`` will be used for the database and auto-generated TLS certificate. You can mount a directory outside of the container here for peristent storage.
 
 [An example `docker-compose.yml` can be found here.](https://github.com/rnwood/smtp4dev/blob/master/docker-compose.yml)
+
+For a MailHog/Mailpit-compatible Compose service using SMTP `1025` and web UI `8025` inside the container, use the `rnwood/smtp4dev:mailhog` image tag. See [MailHog to smtp4dev in 5 minutes](MailHog-to-smtp4dev.md) for a Compose example and application/API migration notes.
 
 
 

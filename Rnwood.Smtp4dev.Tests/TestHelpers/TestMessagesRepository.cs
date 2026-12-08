@@ -37,7 +37,20 @@ namespace Rnwood.Smtp4dev.Tests.TestHelpers
 
         public IQueryable<Message> GetMessages(string mailboxName, string folderName, bool unTracked = true) => messages.AsQueryable();
 
-        public IQueryable<MessageSummaryProjection> GetMessageSummaries(string mailboxName, string folderName) => messages.Select(m => new MessageSummaryProjection { Id = m.Id, Subject = m.Subject }).AsQueryable();
+        public IQueryable<MessageSummaryProjection> GetMessageSummaries(string mailboxName, string folderName) => messages.Select(m => new MessageSummaryProjection
+        {
+            Id = m.Id,
+            From = m.From,
+            To = m.To,
+            ReceivedDate = m.ReceivedDate,
+            Subject = m.Subject,
+            AttachmentCount = m.AttachmentCount,
+            DeliveredTo = m.DeliveredTo,
+            IsUnread = m.IsUnread,
+            HasBareLineFeed = m.HasBareLineFeed,
+            MimeMetadata = m.MimeMetadata,
+            BodyText = m.BodyText
+        }).AsQueryable();
 
         public Task<Message> TryGetMessageById(Guid id, bool tracked) => Task.FromResult(messages.FirstOrDefault(x => x.Id == id));
 

@@ -1,77 +1,50 @@
 # <img src='Rnwood.Smtp4dev/ClientApp/public/logo.png' alt='logo'/>
-**smtp4dev - the fake SMTP email server for development and testing.**
+**smtp4dev is the local mail server that behaves like a real one.**
 
-A dummy SMTP server for Windows, Linux, Mac OS-X (and maybe elsewhere where .NET Core is available). Lets you test your application without spamming your real customers.
+Catch test email on Windows, Linux, macOS, or Docker. The Docker image needs no local .NET installation, and smtp4dev is licensed under BSD-3-Clause.
 
-smtp4dev support many advanced features:
-- OpenAPI/Swagger API
-- IMAP and POP3 access to retrieve and delete messages
-- SMTP session logging
-- **Terminal User Interface (TUI) mode with full functionality**
-- UTF8 support
-- Viewport size switcher to simulate mobile etc
-- Multipart MIME inspector
-- HTML compatibility report and HTML validation
-- TLS/SSL with implicit and STARTTLS modes and auto self-signed cert generation
-- Authentication
-- Multiple mailboxes along with rules to control what message goes where
-- Reply, compose and relay messages including rules to auto relay
-- Scripting expressions including error simulation
+Unlike a mail catcher that only shows messages in a web page, smtp4dev also lets your tests and real mail clients retrieve them over IMAP. Use it with any application stack.
 
-*If you're looking for the older v2 Windows only GUI version. [Grab it here](https://github.com/rnwood/smtp4dev/releases/tag/v2.0.10).*
+```sh
+docker run --rm -p 127.0.0.1:8025:80 -p 127.0.0.1:1025:25 rnwood/smtp4dev:v3
+```
 
-## How smtp4dev Compares
+Open [http://localhost:8025](http://localhost:8025). Send test mail to `localhost:1025`. For a MailHog/Mailpit Compose setup that preserves their container ports, use the [`mailhog` image tag](docs/MailHog-to-smtp4dev.md).
 
-There are several fake SMTP servers available for development and testing. Here's how smtp4dev stacks up against other popular options:
+## Why choose smtp4dev?
 
-| Feature | smtp4dev | MailHog¹ | MailCatcher² | MailDev³ | FakeSMTP⁴ |
-|---------|----------|----------|-------------|---------|-----------|
-| **Web Interface** | ✅ Advanced | ✅ Basic | ✅ Basic | ✅ Basic | ❌ Desktop GUI |
-| **Terminal UI (TUI)** | ✅ Full-featured | ❌ | ❌ | ❌ | ❌ |
-| **SMTP Server** | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **IMAP Server** | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **API (REST/OpenAPI)** | ✅ Swagger docs | ✅ Basic⁵ | ✅ RESTful⁶ | ✅ Basic⁷ | ❌ |
-| **HTML Email Rendering** | ✅ Advanced | ✅ Basic | ✅ Basic | ✅ Basic | ❌ |
-| **HTML Compatibility Reports** | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **Responsive Email Testing** | ✅ Viewport switcher | ❌ | ❌ | ✅ Resizable⁸ | ❌ |
-| **MIME Parts Inspector** | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **SMTP Session Logging** | ✅ Detailed | ❌ | ❌ | ❌ | ❌ |
-| **TLS/SSL Support** | ✅ Auto-cert generation | ❌ | ❌ | ✅ Basic⁹ | ❌ |
-| **Authentication** | ✅ | ✅ Basic¹⁰ | ❌ | ✅ Basic¹¹ | ❌ |
-| **Multiple Mailboxes** | ✅ With rules | ❌ | ❌ | ❌ | ❌ |
-| **Message Relay** | ✅ With rules | ✅ Basic¹² | ❌ | ✅ Basic¹³ | ❌ |
-| **Message Composition** | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **Scripting & Error Simulation** | ✅ | ✅ Limited¹⁴ | ❌ | ❌ | ❌ |
-| **Dark Mode** | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **Cross-Platform** | ✅ .NET 10 | ✅ Go | ✅ Ruby | ✅ Node.js | ✅ Java |
-| **Docker Support** | ✅ | ✅ | ✅ | ✅ | ❌ |
+**Test mail over IMAP.** Connect Thunderbird or another real mail client, and exercise the same retrieval protocol your application uses. Mailboxes can be routed with rules, so tests can validate different recipients and flows independently.
 
-### Sources
+smtp4dev also includes detailed SMTP session logs, an OpenAPI-documented REST API, HTML compatibility reports and validation, MIME inspection, TLS, message relay, and configurable error simulation.
 
-1. [MailHog GitHub Repository](https://github.com/mailhog/MailHog) - Features verified from official documentation
-2. [MailCatcher GitHub Repository](https://github.com/sj26/mailcatcher) - Features verified from official documentation  
-3. [MailDev GitHub Repository](https://github.com/maildev/maildev) - Features verified from official documentation
-4. [FakeSMTP GitHub Repository](https://github.com/Nilhcem/FakeSMTP) - Features verified from official documentation
-5. MailHog API: [APIv1](https://github.com/mailhog/MailHog/blob/master/docs/APIv1.md) and [APIv2](https://github.com/mailhog/MailHog/blob/master/docs/APIv2.md) documentation
-6. MailCatcher API: RESTful URLs documented in [README](https://github.com/sj26/mailcatcher#api) but no formal API documentation
-7. MailDev API: [REST API documentation](https://github.com/maildev/maildev/blob/master/docs/rest.md)
-8. MailDev responsive testing: ["Test responsive emails with resizable preview pane"](https://github.com/maildev/maildev#features)
-9. MailDev TLS/SSL: [SSL options documented](https://github.com/maildev/maildev#usage) (`--incoming-secure`, `--incoming-cert`, `--incoming-key`)
-10. MailHog authentication: [HTTP basic authentication](https://github.com/mailhog/MailHog/blob/master/docs/Auth.md) for UI and API
-11. MailDev authentication: [Authentication options](https://github.com/maildev/maildev#usage) (`--incoming-user/pass`, `--web-user/pass`)
-12. MailHog relay: ["Release messages to real SMTP servers"](https://github.com/mailhog/MailHog#features)
-13. MailDev relay: ["Ability to relay email to an upstream SMTP server"](https://github.com/maildev/maildev#features) with auto-relay mode
-14. MailHog scripting: [Chaos Monkey for failure testing](https://github.com/mailhog/MailHog/blob/master/docs/JIM.md)
+### How smtp4dev compares
 
-### Why Choose smtp4dev?
+| Capability | smtp4dev | MailHog | Mailpit |
+|---|---|---|---|
+| SMTP capture and web inbox | Yes | Yes | Yes |
+| MailHog-style Docker ports (SMTP 1025, UI 8025) | `:mailhog` image | Default | Default |
+| IMAP server for real mail clients | Yes | No | No |
+| Multiple mailboxes with routing rules | Yes | No | No |
+| SMTP session logs | Detailed | No | No |
+| HTML compatibility | Detailed reports | Basic rendering | HTML/CSS compatibility check |
+| SMTP error simulation | Scripting | JIM chaos testing | Chaos testing |
+| API | REST with OpenAPI docs | MailHog API | Mailpit REST API |
+| Docker image | Yes | Yes | Yes |
 
-**For Advanced Development & Testing**: If you need comprehensive email testing capabilities, smtp4dev offers features not found in other tools like HTML compatibility analysis, responsive design testing, and detailed SMTP session logging.
+See the official [MailHog project](https://github.com/mailhog/MailHog) and [Mailpit project](https://github.com/axllent/mailpit) documentation for their current features and APIs. API routes and response shapes are not drop-in compatible; the [migration guide](docs/MailHog-to-smtp4dev.md) shows how to adapt polling tests.
 
-**For Production-Like Testing**: With IMAP support, TLS/SSL, authentication, and multiple mailboxes, smtp4dev can simulate real email server behavior more accurately.
+### Other features
 
-**For Team Workflows**: The advanced web interface, API documentation, and message relay capabilities make smtp4dev ideal for development teams and CI/CD pipelines.
+- **Terminal UI** with full server functionality
+- HTML rendering, compatibility checks, and responsive viewport preview
+- Multipart MIME inspector and UTF-8 support
+- TLS/SSL with implicit and STARTTLS modes
+- Authentication, reply/compose/relay, and scripting
+- Docker images for Linux and Windows
 
-**For Modern Email Development**: Responsive email testing, HTML validation, and compatibility reports help ensure your emails work across all clients and devices.
+*The server is built with .NET 10. You do not need to install .NET to use the Docker image; other installation options are in the [installation guide](docs/Installation.md).*
+
+*If you're looking for the older v2 Windows-only GUI version, [download it here](https://github.com/rnwood/smtp4dev/releases/tag/v2.0.10).*
 
 > <a style="float: right" href="https://www.patreon.com/bePatron?u=38204828" data-patreon-widget-type="become-patron-button"><img alt='Become a Patreon' src='https://c5.patreon.com/external/logo/become_a_patron_button.png' height="30px"></a> <a  style="float: right" href='https://www.paypal.me/rnwood'><img alt='Donate' src='https://www.paypalobjects.com/webstatic/en_US/btn/btn_donate_pp_142x27.png'/></a> *If you find smtp4dev useful, please consider supporting further development by making a donation*
 > .
@@ -80,11 +53,15 @@ There are several fake SMTP servers available for development and testing. Here'
 ## Getting Started
 [Installation Instructions](docs/Installation.md)
 
+[MailHog to smtp4dev in 5 minutes](docs/MailHog-to-smtp4dev.md)
+
 [Configuration](docs/Configuration.md)
 
 [Configuring your programs to send mails to smtp4dev](docs/Configuring-Clients.md)
 
 [API](docs/API.md)
+
+[MCP server for AI coding agents](docs/MCP.md)
 
 [📚 **View Full Documentation**](docs/README.md)
 

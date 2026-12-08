@@ -32,6 +32,8 @@ using Rnwood.Smtp4dev.Server.Settings;
 using Microsoft.AspNetCore.Authorization;
 using AspNetCore.Authentication.Basic;
 using System.Reflection;
+using ModelContextProtocol.AspNetCore;
+using ModelContextProtocol.Server;
 
 namespace Rnwood.Smtp4dev
 {
@@ -309,6 +311,9 @@ namespace Rnwood.Smtp4dev
             {
                 o.InputFormatters.Add(new HtmlBodyInputFormatter());
             });
+            services.AddMcpServer()
+                .WithHttpTransport(options => options.SessionMode = HttpServerSessionMode.Stateless)
+                .WithTools<InboxTools>();
             services.AddRequestLocalization(options => { options.SupportedCultures = CultureInfo.GetCultures(CultureTypes.AllCultures); });
 
             services.AddSpaStaticFiles(o => o.RootPath = "ClientApp");
@@ -382,6 +387,7 @@ namespace Rnwood.Smtp4dev
                          }
                      });
                     e.MapControllers();
+                     e.MapMcp("/mcp");
 
 #if DEBUG
                     if (env.IsDevelopment())
