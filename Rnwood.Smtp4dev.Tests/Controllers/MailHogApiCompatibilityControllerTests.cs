@@ -51,6 +51,40 @@ namespace Rnwood.Smtp4dev.Tests.Controllers
         }
 
         [Fact]
+        public void SearchV2Messages_searchesMimeHeadersAndEncodedContent()
+        {
+            var message = CreateMessage("relay@example.test", "envelope@example.test", "Subject", "body", DateTime.UtcNow);
+            message.Data = Encoding.ASCII.GetBytes(
+                "From: Header <header@example.test>\r\nTo: header-recipient@example.test\r\nSubject: Subject\r\n\r\nbody =C3=BC");
+            var controller = CreateController(CreateRepository(message), enabled: true);
+
+            var fromResult = Assert.IsType<OkObjectResult>(controller.SearchV2Messages("from", "header@example.test"));
+            using var fromJson = JsonDocument.Parse(JsonSerializer.Serialize(fromResult.Value));
+            Assert.Equal(1, fromJson.RootElement.GetProperty("total").GetInt32());
+
+            var containingResult = Assert.IsType<OkObjectResult>(controller.SearchV2Messages("containing", "=C3=BC"));
+            using var containingJson = JsonDocument.Parse(JsonSerializer.Serialize(containingResult.Value));
+            Assert.Equal(1, containingJson.RootElement.GetProperty("total").GetInt32());
+        }
+
+        [Fact]
+        public void GetV2Messages_includesRootMimeHeadersInContent()
+        {
+            var message = CreateMessage("sender@example.test", "recipient@example.test", "Subject", "body", DateTime.UtcNow);
+            message.Data = Encoding.ASCII.GetBytes(
+                "Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\nFrom: sender@example.test\r\nTo: recipient@example.test\r\n\r\nYm9keQ==");
+            var controller = CreateController(CreateRepository(message), enabled: true);
+
+            var result = Assert.IsType<OkObjectResult>(controller.GetV2Messages());
+            using var json = JsonDocument.Parse(JsonSerializer.Serialize(result.Value));
+            var headers = json.RootElement.GetProperty("items")[0]
+                .GetProperty("Content")
+                .GetProperty("Headers");
+            Assert.Equal("text/plain; charset=utf-8", headers.GetProperty("Content-Type")[0].GetString());
+            Assert.Equal("base64", headers.GetProperty("Content-Transfer-Encoding")[0].GetString());
+        }
+
+        [Fact]
         public async Task V1MessageCanBeFetchedAndDeleted()
         {
             var repository = CreateRepository(

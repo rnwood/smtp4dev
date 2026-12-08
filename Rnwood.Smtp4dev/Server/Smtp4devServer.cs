@@ -19,6 +19,7 @@ using Jint.Native.Json;
 using Jint.Runtime;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Configuration;
 using Rnwood.Smtp4dev.Data;
 using Rnwood.SmtpServer.Extensions.Auth;
 using Serilog;
@@ -47,10 +48,11 @@ namespace Rnwood.Smtp4dev.Server
         private readonly ILogger log = Log.ForContext<Smtp4devServer>();
         private readonly OAuth2TokenValidator oauth2TokenValidator;
         private readonly MailboxRouter mailboxRouter;
+        private readonly bool mailHogCompatibilityEnabled;
 
         public Smtp4devServer(IServiceScopeFactory serviceScopeFactory, IOptionsMonitor<Settings.ServerOptions> serverOptions,
             IOptionsMonitor<RelayOptions> relayOptions, NotificationsHub notificationsHub, Func<RelayOptions, SmtpClient> relaySmtpClientFactory,
-            ITaskQueue taskQueue, ScriptingHost scriptingHost)
+            ITaskQueue taskQueue, ScriptingHost scriptingHost, IConfiguration configuration)
         {
             this.notificationsHub = notificationsHub;
             this.serverOptions = serverOptions;
@@ -59,6 +61,7 @@ namespace Rnwood.Smtp4dev.Server
             this.relaySmtpClientFactory = relaySmtpClientFactory;
             this.taskQueue = taskQueue;
             this.scriptingHost = scriptingHost;
+            this.mailHogCompatibilityEnabled = configuration.GetValue<bool>("SMTP4DEV_MAILHOG_API_COMPATIBILITY");
             this.oauth2TokenValidator = new OAuth2TokenValidator(log);
             this.mailboxRouter = new MailboxRouter();
 
@@ -554,7 +557,17 @@ namespace Rnwood.Smtp4dev.Server
                 e.Message.Session.ClientAddress, e.Message.From, 
                 string.Join(", ", e.Message.Recipients), e.Message.SecureConnection, e.Message.DeclaredMessageSize);
 
-            var targetMailboxes = await GetTargetMailboxes(e.Message.Recipients, e.Message.Session, e.Message);
+            IEnumerable<string> recipients = e.Message.Recipients;
+            if (!recipients.Any() && mailHogCompatibilityEnabled)
+            {
+                recipients = await GetHeaderRecipients(e.Message);
+            }
+
+            var targetMailboxes = recipients.Any()
+                ? await GetTargetMailboxes(recipients, e.Message.Session, e.Message)
+                : mailHogCompatibilityEnabled
+                    ? new[] { string.Empty }.ToLookup(_ => new MailboxOptions { Name = MailboxOptions.DEFAULTNAME, Recipients = "*" })
+                    : await GetTargetMailboxes(recipients, e.Message.Session, e.Message);
 
             if (!targetMailboxes.Any())
             {
@@ -568,6 +581,10 @@ namespace Rnwood.Smtp4dev.Server
                 using var scope = serviceScopeFactory.CreateScope();
                 var mimeProcessingService = scope.ServiceProvider.GetService<MimeProcessingService>();
                 Message message = new MessageConverter(mimeProcessingService).ConvertAsync(e.Message, targetMailboxWithMatchedRecipients.ToArray()).Result;
+                if (!e.Message.Recipients.Any() && mailHogCompatibilityEnabled)
+                {
+                    message.To = string.Join(", ", recipients);
+                }
                 message.IsUnread = true;
 
                 await taskQueue.QueueTask(() => ProcessMessage(message, e.Message.Session, targetMailboxWithMatchedRecipients), false).ConfigureAwait(false);
@@ -675,6 +692,27 @@ namespace Rnwood.Smtp4dev.Server
             }
             
             return headers;
+        }
+
+        private async Task<string[]> GetHeaderRecipients(IMessage message)
+        {
+            try
+            {
+                using var messageData = await message.GetData();
+                var mimeMessage = await MimeMessage.LoadAsync(messageData);
+                return mimeMessage.To.Mailboxes
+                    .Concat(mimeMessage.Cc.Mailboxes)
+                    .Concat(mimeMessage.Bcc.Mailboxes)
+                    .Select(mailbox => mailbox.Address)
+                    .Where(address => !string.IsNullOrWhiteSpace(address))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+            }
+            catch (Exception ex) when (ex is IOException || ex is MimeKit.ParseException)
+            {
+                log.Warning(ex, "Failed to parse message headers for MailHog-compatible envelope recipient fallback");
+                return Array.Empty<string>();
+            }
         }
 
 

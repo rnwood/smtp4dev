@@ -29,7 +29,7 @@ The image entrypoint translates these commonly used MailHog settings:
 | `MH_SMTP_BIND_ADDR` | Sets the SMTP port and, for a specific IP, the bind address. A specific IP also applies to smtp4dev's IMAP and POP3 listeners. |
 | `MH_UI_BIND_ADDR`, `MH_API_BIND_ADDR` | Set the shared web/API listener address. If both are set, they must match because smtp4dev uses one listener for both. |
 | `MH_UI_WEB_PATH` | Sets smtp4dev's web base path. |
-| `MH_STORAGE=memory` | Uses an in-memory SQLite database. |
+| (default) or `MH_STORAGE=memory` | Uses an in-memory SQLite database, matching MailHog's default storage mode. |
 
 Equivalent `SERVEROPTIONS__...` variables take precedence. `maildir` and MongoDB storage, `MH_CORS_ORIGIN`, `MH_OUTGOING_SMTP`, and `MH_AUTH_FILE` do not have direct equivalents; the entrypoint prints a warning when these settings are present. smtp4dev stores messages in SQLite. To persist them, mount a volume at `/smtp4dev` and set `SERVEROPTIONS__DATABASE` to a database filename in that volume.
 
@@ -44,6 +44,8 @@ The image enables a compatibility layer for the common inbox API operations:
 - `GET /api/v1/messages/{id}/download` and `GET /api/v1/messages/{id}/mime/part/{part}/download` download message content.
 
 These compatibility endpoints operate on smtp4dev's `Default` mailbox `INBOX`. The v2 response retains MailHog's `total`, `count`, `start`, and `items` envelope and its message field names. Message IDs are smtp4dev IDs, so treat them as opaque values. smtp4dev's own REST API remains available at `/api`.
+
+The compatibility image also accepts messages sent without SMTP envelope recipients, as MailHog does. When available, `To`, `Cc`, and `Bcc` headers are used for routing and inbox search; messages without recipient headers are stored in the `Default` mailbox.
 
 This is inbox API compatibility, not a replacement for every MailHog endpoint. MailHog's `/api/v1/events`, release-to-SMTP, v2 WebSocket, JIM, and outgoing-SMTP endpoints are not implemented. smtp4dev has its own configurable SMTP error simulation and relay rules.
 

@@ -1,10 +1,10 @@
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.14 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.15 AS runtime
 RUN apt update
 RUN apt install -y curl
 COPY out /app
 COPY docker-entrypoint.mailhog.sh /app/docker-entrypoint.sh
 RUN mkdir -p /smtp4dev && chown -R app:app /smtp4dev
-RUN chmod +x /app/docker-entrypoint.sh
+RUN sed -i 's/\r$//' /app/docker-entrypoint.sh && chmod +x /app/docker-entrypoint.sh
 VOLUME ["/smtp4dev"]
 WORKDIR /
 ENV XDG_CONFIG_HOME=/

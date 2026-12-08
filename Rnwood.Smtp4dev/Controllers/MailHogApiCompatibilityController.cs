@@ -70,24 +70,30 @@ namespace Rnwood.Smtp4dev.Controllers
             }
 
             var searchText = query.ToLowerInvariant();
-            var messagesQuery = GetInboxMessages();
-            messagesQuery = kind switch
-            {
-                "from" => messagesQuery.Where(message => (message.From ?? string.Empty).ToLower().Contains(searchText)),
-                "to" => messagesQuery.Where(message => (message.To ?? string.Empty).ToLower().Contains(searchText)),
-                _ => messagesQuery.Where(message =>
-                    (message.Subject ?? string.Empty).ToLower().Contains(searchText) ||
-                    (message.From ?? string.Empty).ToLower().Contains(searchText) ||
-                    (message.To ?? string.Empty).ToLower().Contains(searchText) ||
-                    (message.BodyText != null && message.BodyText.ToLower().Contains(searchText)) ||
-                    (message.MimeMetadata != null && message.MimeMetadata.ToLower().Contains(searchText)))
-            };
-
-            var total = messagesQuery.Count();
-            var messages = messagesQuery
+            var matchingMessages = GetInboxMessages()
+                .AsEnumerable()
+                .Where(message =>
+                {
+                    var rawData = Encoding.Latin1.GetString(message.Data ?? Array.Empty<byte>());
+                    var headers = ParseHeaders(rawData);
+                    return kind switch
+                    {
+                        "from" => HeaderContains(headers, "From", searchText) ||
+                                  (headers.ContainsKey("From") == false && Contains(message.From, searchText)),
+                        "to" => HeaderContains(headers, "To", searchText) || Contains(message.To, searchText),
+                        _ => rawData.Contains(searchText, StringComparison.OrdinalIgnoreCase) ||
+                             Contains(message.Subject, searchText) ||
+                             Contains(message.From, searchText) ||
+                             Contains(message.To, searchText) ||
+                             Contains(message.BodyText, searchText) ||
+                             Contains(message.MimeMetadata, searchText)
+                    };
+                })
+                .ToArray();
+            var total = matchingMessages.Length;
+            var messages = matchingMessages
                 .Skip(Math.Max(start, 0))
                 .Take(ClampLimit(limit))
-                .AsEnumerable()
                 .Select(ToMailHogMessage)
                 .ToArray();
 
@@ -218,6 +224,17 @@ namespace Rnwood.Smtp4dev.Controllers
             return limit <= 0 ? DefaultLimit : Math.Min(limit, MaxLimit);
         }
 
+        private static bool HeaderContains(Dictionary<string, string[]> headers, string name, string searchText)
+        {
+            return headers.TryGetValue(name, out var values) &&
+                   values.Any(value => Contains(value, searchText));
+        }
+
+        private static bool Contains(string value, string searchText)
+        {
+            return value?.Contains(searchText, StringComparison.OrdinalIgnoreCase) == true;
+        }
+
         private static MailHogMessage ToMailHogMessage(Message message)
         {
             var data = message.Data ?? Array.Empty<byte>();
@@ -229,9 +246,20 @@ namespace Rnwood.Smtp4dev.Controllers
                 mimeMessage = MimeMessage.Load(stream);
             }
 
-            var headers = mimeMessage == null
-                ? ParseHeaders(rawData)
-                : ToHeaderDictionary(mimeMessage.Headers);
+            Dictionary<string, string[]> headers;
+            if (mimeMessage == null)
+            {
+                headers = ParseHeaders(rawData);
+            }
+            else
+            {
+                var allHeaders = mimeMessage.Headers.AsEnumerable();
+                if (mimeMessage.Body != null)
+                {
+                    allHeaders = allHeaders.Concat(mimeMessage.Body.Headers);
+                }
+                headers = ToHeaderDictionary(allHeaders);
+            }
             var content = ToContent(rawData, headers, mimeMessage?.Body as Multipart);
             var envelopeRecipients = SplitAddresses(message.To);
 
@@ -281,7 +309,9 @@ namespace Rnwood.Smtp4dev.Controllers
         {
             using var stream = new MemoryStream();
             entity.WriteTo(stream);
-            var raw = Encoding.Latin1.GetString(stream.ToArray());
+            var raw = Encoding.Latin1.GetString(stream.ToArray())
+                .Replace("\r\n", "\n")
+                .Replace("\n", "\r\n");
             return ToContent(raw, ToHeaderDictionary(entity.Headers), entity as Multipart);
         }
 

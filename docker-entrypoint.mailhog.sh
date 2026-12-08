@@ -94,11 +94,11 @@ if [ -n "${MH_UI_WEB_PATH:-}" ] && [ -z "${SERVEROPTIONS__BASEPATH:-}" ]; then
     fi
 fi
 
-case "${MH_STORAGE:-}" in
+case "${MH_STORAGE:-memory}" in
     memory)
-        if [ -z "${SERVEROPTIONS__DATABASE:-}" ]; then
+        if [ "${SERVEROPTIONS__DATABASE+x}" != x ]; then
             SERVEROPTIONS__DATABASE=
-        else
+        elif [ -n "$SERVEROPTIONS__DATABASE" ]; then
             warn "SERVEROPTIONS__DATABASE is set, so MH_STORAGE=memory is ignored."
         fi
         ;;
