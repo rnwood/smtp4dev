@@ -39,6 +39,7 @@ public class DataVerb : IVerb
         await connection.WriteResponse(new SmtpResponse(
             StandardSmtpResponseCode.StartMailInputEndWithDot,
             "End message with period")).ConfigureAwait(false);
+        await connection.Session.AppendLineToSessionLog("[message data omitted]").ConfigureAwait(false);
 
         long messageSize = 0;
         bool messageSizeExceeded = false;

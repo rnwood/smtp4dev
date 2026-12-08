@@ -70,6 +70,20 @@ public class ConnectionTests
         Assert.Null(connection.CurrentMessage);
     }
 
+    [Fact]
+    public async Task ReadLineBytes_DoesNotAppendToSessionLog()
+    {
+        TestMocks mocks = new TestMocks();
+        mocks.ConnectionChannel.Setup(c => c.ReadLineBytes()).ReturnsAsync(new byte[] { (byte)'x' });
+
+        Connection connection = await Connection
+            .Create(mocks.Server.Object, mocks.ConnectionChannel.Object, mocks.VerbMap.Object);
+
+        Assert.Equal(new byte[] { (byte)'x' }, await connection.ReadLineBytes());
+
+        mocks.Session.Verify(s => s.AppendLineToSessionLog(It.IsAny<string>()), Times.Never);
+    }
+
     /// <summary>
     ///     The Process_BadCommand_500Response
     /// </summary>

@@ -124,9 +124,6 @@ public class Connection : IConnection
     public async Task<byte[]> ReadLineBytes()
     {
         byte[] data = await ConnectionChannel.ReadLineBytes();
-
-        await Session.AppendLineToSessionLog(Encoding.GetEncoding("ISO-8859-1").GetString(data)).ConfigureAwait(false);
-
         return data;
     }
 
