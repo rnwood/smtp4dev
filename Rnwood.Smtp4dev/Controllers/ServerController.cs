@@ -134,7 +134,7 @@ namespace Rnwood.Smtp4dev.Controllers
         internal static void UpdateRelayPasswordSetting(
             RelayOptionsSource newRelaySettings,
             ApiModel.Server serverUpdate,
-            RelayOptions defaultRelayOptions,
+            RelayOptionsSource defaultRelayOptions,
             bool isLocked)
         {
             if (!isLocked)

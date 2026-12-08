@@ -48,10 +48,11 @@ namespace Rnwood.Smtp4dev.Tests.Controllers
             };
 
             var result = controller.GetServer();
-            var json = JsonSerializer.Serialize(result, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            using JsonDocument json = JsonDocument.Parse(
+                JsonSerializer.Serialize(result, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
 
             Assert.Null(result.RelayPassword);
-            Assert.DoesNotContain("relayPassword", json);
+            Assert.False(json.RootElement.TryGetProperty("relayPassword", out _));
         }
 
         [Fact]
@@ -63,7 +64,7 @@ namespace Rnwood.Smtp4dev.Tests.Controllers
             ServerController.UpdateRelayPasswordSetting(
                 editableSettings,
                 serverUpdate,
-                new RelayOptions(),
+                new RelayOptionsSource(),
                 isLocked: true);
 
             Assert.Equal("stored-password", editableSettings.Password);
