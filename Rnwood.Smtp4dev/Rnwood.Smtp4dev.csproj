@@ -35,7 +35,7 @@
     <PackageReference Include="Linq.Expression.Optimizer" Version="1.0.42" />
     <PackageReference Include="LinqKit" Version="1.3.11" />
     <PackageReference Include="MailKit" Version="4.18.2" />
-    <PackageReference Include="AngleSharp" Version="1.9.1" />
+    <PackageReference Include="AngleSharp" Version="1.11.1" />
     <PackageReference Include="Microsoft.AspNetCore.Hosting.WindowsServices" Version="10.0.16" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Analyzers" Version="10.0.16" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16">
