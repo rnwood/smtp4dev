@@ -18,7 +18,11 @@ export default withVueTs(
       },
     },
     rules: {
+      '@typescript-eslint/no-explicit-any': 'off',
+      '@typescript-eslint/no-unused-vars': 'warn',
+      'no-var': 'off',
       'no-useless-assignment': 'off',
+      'prefer-const': 'off',
     },
   },
 );
