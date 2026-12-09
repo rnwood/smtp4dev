@@ -33,10 +33,11 @@ services:
     image: rnwood/smtp4dev:v3
     container_name: smtp4dev-oauth2
     ports:
-      - "5000:80"
-      - "2525:25"
+      - "127.0.0.1:5000:80"
+      - "127.0.0.1:2525:25"
     environment:
       - ServerOptions__Urls=http://*:80
+      - ServerOptions__AllowRemoteConnections=true
       - ServerOptions__HostName=smtp4dev
       - ServerOptions__Port=25
       - ServerOptions__AuthenticationRequired=true

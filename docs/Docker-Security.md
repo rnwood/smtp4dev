@@ -14,12 +14,12 @@ By default, Docker's port publishing mechanism (`-p` flag or `ports:` in docker-
 
 ❌ **INSECURE** (exposes to all interfaces):
 ```bash
-docker run -p 5000:80 -p 25:25 -p 143:143 -p 110:110 rnwood/smtp4dev:v3
+docker run -e ServerOptions__AllowRemoteConnections=true -p 5000:80 -p 25:25 -p 143:143 -p 110:110 rnwood/smtp4dev:v3
 ```
 
 ✅ **SECURE** (localhost only):
 ```bash
-docker run -p 127.0.0.1:5000:80 -p 127.0.0.1:25:25 -p 127.0.0.1:143:143 -p 127.0.0.1:110:110 rnwood/smtp4dev:v3
+docker run -e ServerOptions__AllowRemoteConnections=true -p 127.0.0.1:5000:80 -p 127.0.0.1:25:25 -p 127.0.0.1:143:143 -p 127.0.0.1:110:110 rnwood/smtp4dev:v3
 ```
 
 ### Docker Compose
@@ -34,6 +34,8 @@ services:
       - '25:25'      # Exposed to all interfaces  
       - '143:143'    # Exposed to all interfaces
       - '110:110'    # POP3 plain (exposed to all interfaces)
+    environment:
+      - ServerOptions__AllowRemoteConnections=true
 ```
 
 ✅ **SECURE** docker-compose.yml:
@@ -46,6 +48,8 @@ services:
       - '127.0.0.1:25:25'      # Localhost only
       - '127.0.0.1:143:143'    # Localhost only
       - '127.0.0.1:110:110'    # POP3 plain (localhost only)
+    environment:
+      - ServerOptions__AllowRemoteConnections=true
 ```
 
 ## How It Works
@@ -59,6 +63,8 @@ Without the bind address specification:
 - Docker binds to all available interfaces (`0.0.0.0`)
 - The service becomes accessible from any machine that can reach your Docker host
 - This can lead to accidental public exposure
+
+Binding published ports to localhost only restricts access through the Docker host's published ports. The example enables remote listener binding inside the container so Docker can forward those ports; other containers that share a network with smtp4dev can still connect directly to its container address. Treat containers on that network as trusted, or isolate smtp4dev on a dedicated network. These settings do not add authentication to the web, SMTP, IMAP, or POP3 services.
 
 ## Example: Secure Setup
 
@@ -80,6 +86,7 @@ services:
       - smtp4dev-data:/smtp4dev
     environment:
       # Container configuration (this binds within the container)
+      - ServerOptions__AllowRemoteConnections=true
       - ServerOptions__Urls=http://*:80
       - ServerOptions__HostName=smtp4dev
 

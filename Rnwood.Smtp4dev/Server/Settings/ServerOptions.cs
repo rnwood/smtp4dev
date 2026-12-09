@@ -19,7 +19,7 @@ namespace Rnwood.Smtp4dev.Server.Settings
         public string Urls { get; set; }
 
         public int Port { get; set; } = 25;
-        public bool AllowRemoteConnections { get; set; } = true;
+        public bool AllowRemoteConnections { get; set; } = false;
         public string BindAddress { get; set; }
 
         public string Database { get => database?.Trim('"'); set => database = value; }

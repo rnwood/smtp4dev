@@ -6,11 +6,12 @@ services:
     image: rnwood/smtp4dev:v3
     container_name: smtp4dev-demo
     ports:
-      - "5000:80"      # Web UI
-      - "2525:25"      # SMTP server
+      - "127.0.0.1:5000:80"      # Web UI, localhost only
+      - "127.0.0.1:2525:25"      # SMTP server, localhost only
     environment:
       # Server configuration
       - ServerOptions__Urls=http://*:80
+      - ServerOptions__AllowRemoteConnections=true
       - ServerOptions__HostName=smtp4dev
       - ServerOptions__Port=25
       
