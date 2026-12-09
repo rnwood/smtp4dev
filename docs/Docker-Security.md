@@ -64,6 +64,8 @@ Without the bind address specification:
 - The service becomes accessible from any machine that can reach your Docker host
 - This can lead to accidental public exposure
 
+Binding published ports to localhost only restricts access through the Docker host's published ports. The example enables remote listener binding inside the container so Docker can forward those ports; other containers that share a network with smtp4dev can still connect directly to its container address. Treat containers on that network as trusted, or isolate smtp4dev on a dedicated network. These settings do not add authentication to the web, SMTP, IMAP, or POP3 services.
+
 ## Example: Secure Setup
 
 Here's a complete secure docker-compose.yml example:
