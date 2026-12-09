@@ -14,7 +14,7 @@ namespace Rnwood.Smtp4dev.Server
     {
         public static X509Certificate2 LoadCertificateWithKey(string certificatePath, string certificateKeyPath, string password)
         {
-            var certNoKey = new X509Certificate2(certificatePath);
+            var certNoKey = X509CertificateLoader.LoadCertificateFromFile(certificatePath);
             string keyAlgo = certNoKey.GetKeyAlgorithm();
 
             byte[] pfxData;
@@ -53,11 +53,11 @@ namespace Rnwood.Smtp4dev.Server
 
             if (string.IsNullOrEmpty(password))
             {
-                return new X509Certificate2(pfxData);
+                return X509CertificateLoader.LoadPkcs12(pfxData, "");
             }
             else
             {
-                return new X509Certificate2(pfxData, password);
+                return X509CertificateLoader.LoadPkcs12(pfxData, password);
             }
         }
 
@@ -80,79 +80,7 @@ namespace Rnwood.Smtp4dev.Server
             // Consider both global TlsMode and POP3-specific Pop3TlsMode when deciding whether a certificate is required
             if (options.TlsMode != TlsMode.None || (options.Pop3TlsMode != TlsMode.None))
             {
-                if (!string.IsNullOrEmpty(options.TlsCertificateStoreThumbprint))
-                {
-                    cert = CertificateHelper.LoadCertificateWithThumbprint(options.TlsCertificateStoreThumbprint);
-
-                    if (cert == null)
-                    {
-                        throw new Exception($"No certificate found on local machine for thumbprint {options.TlsCertificateStoreThumbprint}");
-                    }
-                    logger.Information("Using provided certificate from Store with Subject {SubjectName}, expiry {ExpiryDate}", cert.SubjectName.Name,
-                        cert.GetExpirationDateString());
-                }
-                else if (!string.IsNullOrEmpty(options.TlsCertificate))
-                {
-                    var pfxPassword = options.TlsCertificatePassword ?? "";
-
-                    if (string.IsNullOrEmpty(options.TlsCertificatePrivateKey))
-                    {
-                        cert = CertificateHelper.LoadCertificate(options.TlsCertificate, pfxPassword);
-                    }
-                    else
-                    {
-                        cert = CertificateHelper.LoadCertificateWithKey(options.TlsCertificate,
-                            options.TlsCertificatePrivateKey, pfxPassword);
-                    }
-
-                    if (!cert.HasPrivateKey)
-                    {
-                        throw new Exception($"Certificate at '{options.TlsCertificate}' has no private key.");
-                    }
-
-                    logger.Information("Using provided certificate with Subject {SubjectName}, expiry {ExpiryDate}", cert.SubjectName.Name,
-                        cert.GetExpirationDateString());
-                }
-                else
-                {
-                    string pfxPath = Path.GetFullPath("selfsigned-certificate.pfx");
-                    string cerPath = Path.GetFullPath("selfsigned-certificate.cer");
-
-                    if (File.Exists(pfxPath))
-                    {
-                        cert = new X509Certificate2(File.ReadAllBytes(pfxPath), "",
-                            X509KeyStorageFlags.PersistKeySet | X509KeyStorageFlags.Exportable);
-
-                        if (cert.Subject != $"CN={options.HostName}" ||
-                            DateTime.Parse(cert.GetExpirationDateString()) < DateTime.Now.AddDays(30)
-                            || !cert.GetSubjectDnsNames().Contains(options.HostName))
-                        {
-                            cert = null;
-                        }
-                        else
-                        {
-                            logger.Information(
-                                "Using existing self-signed certificate with subject name {Hostname} and expiry date {ExpirationDate}",
-                                options.HostName,
-                                cert.GetExpirationDateString());
-                        }
-                    }
-
-                    if (cert == null)
-                    {
-                        cert = SSCertGenerator.CreateSelfSignedCertificate(options.HostName);
-                        File.WriteAllBytes(pfxPath, cert.Export(X509ContentType.Pkcs12));
-                        File.WriteAllBytes(cerPath, cert.Export(X509ContentType.Cert));
-                        logger.Information("Generated new self-signed certificate with subject name '{Hostname} and expiry date {ExpirationDate}",
-                            options.HostName,
-                            cert.GetExpirationDateString());
-                    }
-
-
-                    logger.Information(
-                        "Ensure that the hostname you enter into clients and '{Hostname}' from ServerOptions:HostName configuration match exactly and trust the issuer certificate at {cerPath} in your client/OS to avoid certificate validation errors.",
-                        options.HostName, cerPath);
-                }
+                cert = GetConfiguredCertificate(options, logger);
             }
 
             return cert;
@@ -166,94 +94,100 @@ namespace Rnwood.Smtp4dev.Server
             // Only consider Pop3TlsMode when deciding whether a certificate is required for POP3
             if (options.Pop3TlsMode != TlsMode.None)
             {
-                if (!string.IsNullOrEmpty(options.TlsCertificateStoreThumbprint))
-                {
-                    cert = CertificateHelper.LoadCertificateWithThumbprint(options.TlsCertificateStoreThumbprint);
-
-                    if (cert == null)
-                    {
-                        throw new Exception($"No certificate found on local machine for thumbprint {options.TlsCertificateStoreThumbprint}");
-                    }
-                    logger.Information("Using provided certificate from Store with Subject {SubjectName}, expiry {ExpiryDate}", cert.SubjectName.Name,
-                        cert.GetExpirationDateString());
-                }
-                else if (!string.IsNullOrEmpty(options.TlsCertificate))
-                {
-                    var pfxPassword = options.TlsCertificatePassword ?? "";
-
-                    if (string.IsNullOrEmpty(options.TlsCertificatePrivateKey))
-                    {
-                        cert = CertificateHelper.LoadCertificate(options.TlsCertificate, pfxPassword);
-                    }
-                    else
-                    {
-                        cert = CertificateHelper.LoadCertificateWithKey(options.TlsCertificate,
-                            options.TlsCertificatePrivateKey, pfxPassword);
-                    }
-
-                    if (!cert.HasPrivateKey)
-                    {
-                        throw new Exception($"Certificate at '{options.TlsCertificate}' has no private key.");
-                    }
-
-                    logger.Information("Using provided certificate with Subject {SubjectName}, expiry {ExpiryDate}", cert.SubjectName.Name,
-                        cert.GetExpirationDateString());
-                }
-                else
-                {
-                    string pfxPath = Path.GetFullPath("selfsigned-certificate.pfx");
-                    string cerPath = Path.GetFullPath("selfsigned-certificate.cer");
-
-                    if (File.Exists(pfxPath))
-                    {
-                        cert = new X509Certificate2(File.ReadAllBytes(pfxPath), "",
-                            X509KeyStorageFlags.PersistKeySet | X509KeyStorageFlags.Exportable);
-
-                        if (cert.Subject != $"CN={options.HostName}" ||
-                            DateTime.Parse(cert.GetExpirationDateString()) < DateTime.Now.AddDays(30)
-                            || !cert.GetSubjectDnsNames().Contains(options.HostName))
-                        {
-                            cert = null;
-                        }
-                        else
-                        {
-                            logger.Information(
-                                "Using existing self-signed certificate with subject name {Hostname} and expiry date {ExpirationDate}",
-                                options.HostName,
-                                cert.GetExpirationDateString());
-                        }
-                    }
-
-                    if (cert == null)
-                    {
-                        cert = SSCertGenerator.CreateSelfSignedCertificate(options.HostName);
-                        File.WriteAllBytes(pfxPath, cert.Export(X509ContentType.Pkcs12));
-                        File.WriteAllBytes(cerPath, cert.Export(X509ContentType.Cert));
-                        logger.Information("Generated new self-signed certificate with subject name '{Hostname} and expiry date {ExpirationDate}",
-                            options.HostName,
-                            cert.GetExpirationDateString());
-                    }
-
-
-                    logger.Information(
-                        "Ensure that the hostname you enter into clients and '{Hostname}' from ServerOptions:HostName configuration match exactly and trust the issuer certificate at {cerPath} in your client/OS to avoid certificate validation errors.",
-                        options.HostName, cerPath);
-                }
+                cert = GetConfiguredCertificate(options, logger);
             }
 
             return cert;
         }
 
+        private static X509Certificate2 GetConfiguredCertificate(ServerOptions options, ILogger logger)
+        {
+            if (!string.IsNullOrEmpty(options.TlsCertificateStoreThumbprint))
+            {
+                var cert = CertificateHelper.LoadCertificateWithThumbprint(options.TlsCertificateStoreThumbprint);
+
+                if (cert == null)
+                {
+                    throw new Exception($"No certificate found on local machine for thumbprint {options.TlsCertificateStoreThumbprint}");
+                }
+                logger.Information("Using provided certificate from Store with Subject {SubjectName}, expiry {ExpiryDate}", cert.SubjectName.Name,
+                    cert.GetExpirationDateString());
+                return cert;
+            }
+
+            if (!string.IsNullOrEmpty(options.TlsCertificate))
+            {
+                var pfxPassword = options.TlsCertificatePassword ?? "";
+                var cert = string.IsNullOrEmpty(options.TlsCertificatePrivateKey)
+                    ? CertificateHelper.LoadCertificate(options.TlsCertificate, pfxPassword)
+                    : CertificateHelper.LoadCertificateWithKey(options.TlsCertificate,
+                        options.TlsCertificatePrivateKey, pfxPassword);
+
+                if (!cert.HasPrivateKey)
+                {
+                    throw new Exception($"Certificate at '{options.TlsCertificate}' has no private key.");
+                }
+
+                logger.Information("Using provided certificate with Subject {SubjectName}, expiry {ExpiryDate}", cert.SubjectName.Name,
+                    cert.GetExpirationDateString());
+                return cert;
+            }
+
+            return GetOrCreateSelfSignedCertificate(options.HostName, logger);
+        }
+
+        private static X509Certificate2 GetOrCreateSelfSignedCertificate(string hostName, ILogger logger)
+        {
+            string pfxPath = Path.GetFullPath("selfsigned-certificate.pfx");
+            string cerPath = Path.GetFullPath("selfsigned-certificate.cer");
+            X509Certificate2 cert = null;
+
+            if (File.Exists(pfxPath))
+            {
+                cert = X509CertificateLoader.LoadPkcs12(File.ReadAllBytes(pfxPath), "",
+                    X509KeyStorageFlags.PersistKeySet | X509KeyStorageFlags.Exportable);
+
+                if (cert.Subject != $"CN={hostName}" ||
+                    DateTime.Parse(cert.GetExpirationDateString()) < DateTime.Now.AddDays(30)
+                    || !cert.GetSubjectDnsNames().Contains(hostName))
+                {
+                    cert = null;
+                }
+                else
+                {
+                    logger.Information(
+                        "Using existing self-signed certificate with subject name {Hostname} and expiry date {ExpirationDate}",
+                        hostName,
+                        cert.GetExpirationDateString());
+                }
+            }
+
+            if (cert == null)
+            {
+                cert = SSCertGenerator.CreateSelfSignedCertificate(hostName);
+                File.WriteAllBytes(pfxPath, cert.Export(X509ContentType.Pkcs12));
+                File.WriteAllBytes(cerPath, cert.Export(X509ContentType.Cert));
+                logger.Information("Generated new self-signed certificate with subject name '{Hostname} and expiry date {ExpirationDate}",
+                    hostName,
+                    cert.GetExpirationDateString());
+            }
+
+            logger.Information(
+                "Ensure that the hostname you enter into clients and '{Hostname}' from ServerOptions:HostName configuration match exactly and trust the issuer certificate at {cerPath} in your client/OS to avoid certificate validation errors.",
+                hostName, cerPath);
+            return cert;
+        }
+
         public static X509Certificate2 LoadCertificate(string certificatePath, string password)
         {
-            if (string.IsNullOrEmpty(password))
+            byte[] certificateData = File.ReadAllBytes(certificatePath);
+            if (X509Certificate2.GetCertContentType(certificateData) == X509ContentType.Pkcs12)
             {
-                return new X509Certificate2(certificatePath);
+                return X509CertificateLoader.LoadPkcs12(certificateData, password ?? "");
             }
             else
             {
-
-                return new X509Certificate2(certificatePath, password);
+                return X509CertificateLoader.LoadCertificate(certificateData);
             }
         }
 

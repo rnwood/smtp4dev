@@ -140,10 +140,10 @@
 
                 if (this.replyAll) {
                     this.cc = this.replyToMessage.cc.join(", ");
-                    this.to = ((this.replyToMessage.headers.find(h => h.name.localeCompare("Reply-To"))?.value ?? this.replyToMessage.from) + ", " + this.replyToMessage.to.join(","));
+                    this.to = ((this.replyToMessage.headers.find(h => h.name.toLowerCase() === "reply-to")?.value ?? this.replyToMessage.from) + ", " + this.replyToMessage.to.join(","));
                 } else {
                     this.cc = "";
-                    this.to = this.replyToMessage.headers.find(h => h.name.localeCompare("Reply-To"))?.value ?? this.replyToMessage.from;
+                    this.to = this.replyToMessage.headers.find(h => h.name.toLowerCase() === "reply-to")?.value ?? this.replyToMessage.from;
 
                 }
 

@@ -38,7 +38,6 @@ namespace Rnwood.Smtp4dev.Controllers
             this.mimeProcessingService = mimeProcessingService;
         }
 
-        private const int CACHE_DURATION = 31556926;
         private readonly IMessagesRepository messagesRepository;
         private readonly ISmtp4devServer server;
         private readonly MimeProcessingService mimeProcessingService;
@@ -322,7 +321,7 @@ namespace Rnwood.Smtp4dev.Controllers
         [HttpGet("{id}/download")]
         [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(FileStreamResult), Description = "")]
         [SwaggerResponse(System.Net.HttpStatusCode.NotFound, typeof(void), Description = "If the message does not exist")]
-        [ResponseCache(Location = ResponseCacheLocation.Any, Duration = CACHE_DURATION)]
+        [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
 
         public async Task<FileStreamResult> DownloadMessage(Guid id)
         {
@@ -368,11 +367,12 @@ namespace Rnwood.Smtp4dev.Controllers
         /// </summary>
         /// <param name="id">Message ID</param>
         /// <param name="partid">Part ID</param>
+        /// <param name="download">Whether to return the part as a downloadable attachment</param>
         /// <returns></returns>
         [HttpGet("{id}/part/{partid}/content")]
         [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(string), Description = "")]
         [SwaggerResponse(System.Net.HttpStatusCode.NotFound, typeof(void), Description = "If the message or part does not exist")]
-        [ResponseCache(Location = ResponseCacheLocation.Any, Duration = CACHE_DURATION)]
+        [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
         public async Task<FileStreamResult> GetPartContent(Guid id, string partid, bool download=false)
         {
             return ApiModel.Message.GetPartContent(await GetMessage(id), partid, download);
@@ -387,7 +387,7 @@ namespace Rnwood.Smtp4dev.Controllers
         [HttpGet("{id}/part/{partid}/source")]
         [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(string), Description = "")]
         [SwaggerResponse(System.Net.HttpStatusCode.NotFound, typeof(void), Description = "If the message or part does not exist")]
-        [ResponseCache(Location = ResponseCacheLocation.Any, Duration = CACHE_DURATION)]
+        [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
         public async Task<string> GetPartSource(Guid id, string partid)
         {
             return ApiModel.Message.GetPartContentAsText(await GetMessage(id), partid);
@@ -403,7 +403,7 @@ namespace Rnwood.Smtp4dev.Controllers
         [HttpGet("{id}/part/{partid}/raw")]
         [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(string), Description = "")]
         [SwaggerResponse(System.Net.HttpStatusCode.NotFound, typeof(void), Description = "If the message or part does not exist")]
-        [ResponseCache(Location = ResponseCacheLocation.Any, Duration = CACHE_DURATION)]
+        [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
         public async Task<string> GetPartSourceRaw(Guid id, string partid)
         {
             return ApiModel.Message.GetPartSource(await GetMessage(id), partid);
@@ -416,7 +416,7 @@ namespace Rnwood.Smtp4dev.Controllers
         /// <param name="id">Message ID</param>
         /// <returns></returns>
         [HttpGet("{id}/raw")]
-        [ResponseCache(Location = ResponseCacheLocation.Any, Duration = CACHE_DURATION)]
+        [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
         [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(string), Description = "")]
         [SwaggerResponse(System.Net.HttpStatusCode.NotFound, typeof(void), Description = "If the message does not exist")]
         public async Task<string> GetMessageSourceRaw(Guid id)
@@ -434,7 +434,7 @@ namespace Rnwood.Smtp4dev.Controllers
         [HttpGet("{id}/source")]
         [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(string), Description = "")]
         [SwaggerResponse(System.Net.HttpStatusCode.NotFound, typeof(void), Description = "If the message does not exist")]
-        [ResponseCache(Location = ResponseCacheLocation.Any, Duration = CACHE_DURATION)]
+        [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
         public async Task<string> GetMessageSource(Guid id)
         {
             ApiModel.Message message = await GetMessage(id);
@@ -450,7 +450,7 @@ namespace Rnwood.Smtp4dev.Controllers
         [HttpGet("{id}/plaintext")]
         [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(string), Description = "")]
         [SwaggerResponse(System.Net.HttpStatusCode.NotFound, typeof(void), Description = "If the message or part does not exist")]
-        [ResponseCache(Location = ResponseCacheLocation.Any, Duration = CACHE_DURATION)]
+        [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
         public async Task<ActionResult<string>> GetMessagePlainText(Guid id)
         {
             ApiModel.Message message = await GetMessage(id);
@@ -479,7 +479,7 @@ namespace Rnwood.Smtp4dev.Controllers
 
         [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(string), Description = "")]
         [SwaggerResponse(System.Net.HttpStatusCode.NotFound, typeof(void), Description = "If the message or part does not exist")]
-        [ResponseCache(Location = ResponseCacheLocation.Any, Duration = CACHE_DURATION)]
+        [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
         public async Task<ActionResult<string>> GetMessageHtml(Guid id)
         {
             ApiModel.Message message = await GetMessage(id);

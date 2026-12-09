@@ -5,6 +5,7 @@ using Rnwood.SmtpServer;
 using System;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text;
 using System.Threading.Tasks;
 using AngleSharp.Io;
@@ -58,6 +59,26 @@ namespace Rnwood.Smtp4dev.Tests.Controllers
             //All parts have a unique Id
             Assert.Equal(allParts.Count, allParts.Select(p => p.Id).Distinct().Count());
 
+        }
+
+        [Theory]
+        [InlineData(nameof(MessagesController.DownloadMessage))]
+        [InlineData(nameof(MessagesController.GetPartContent))]
+        [InlineData(nameof(MessagesController.GetPartSource))]
+        [InlineData(nameof(MessagesController.GetPartSourceRaw))]
+        [InlineData(nameof(MessagesController.GetMessageSourceRaw))]
+        [InlineData(nameof(MessagesController.GetMessageSource))]
+        [InlineData(nameof(MessagesController.GetMessagePlainText))]
+        [InlineData(nameof(MessagesController.GetMessageHtml))]
+        public void MessageContentEndpoints_AreNotSharedCached(string actionName)
+        {
+            var action = typeof(MessagesController).GetMethod(actionName);
+            Assert.NotNull(action);
+
+            var responseCache = action.GetCustomAttribute<ResponseCacheAttribute>();
+            Assert.NotNull(responseCache);
+            Assert.Equal(ResponseCacheLocation.None, responseCache.Location);
+            Assert.True(responseCache.NoStore);
         }
 
         private const string QPMESSAGE_BODY = "Homines in indicaverunt nam purus quáestionem sentiri unum.";
@@ -437,6 +458,7 @@ namespace Rnwood.Smtp4dev.Tests.Controllers
             Assert.Contains("download=true", attachment.Url);
         }
       
+        [Fact]
         public async Task GetSummaries_MultipleRecipients_EmailsShouldNotHaveLeadingSpaces()
         {
             // Arrange - create a message with multiple recipients that will be joined with ", "

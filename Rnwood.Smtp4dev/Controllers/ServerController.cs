@@ -95,7 +95,9 @@ namespace Rnwood.Smtp4dev.Controllers
                 RelayTlsMode = relayOptionsCurrentValue.TlsMode.ToString(),
                 RelaySmtpPort = relayOptionsCurrentValue.SmtpPort,
                 RelayLogin = relayOptionsCurrentValue.Login,
-                RelayPassword = relayOptionsCurrentValue.Password,
+                RelayPassword = lockedSettings.ContainsKey(ConvertPropertyNameToJsonCasing(nameof(ApiModel.Server.RelayPassword)))
+                    ? null
+                    : relayOptionsCurrentValue.Password,
                 RelayAutomaticEmails = relayOptionsCurrentValue.AutomaticEmails.Where(s => !string.IsNullOrWhiteSpace(s)).ToArray(),
                 RelaySenderAddress = relayOptionsCurrentValue.SenderAddress,
                 RelayAutomaticRelayExpression = relayOptionsCurrentValue.AutomaticRelayExpression,
@@ -111,7 +113,7 @@ namespace Rnwood.Smtp4dev.Controllers
                 CommandValidationExpression = serverOptionsCurrentValue.CommandValidationExpression,
                 DisableIPv6 = serverOptionsCurrentValue.DisableIPv6,
                 WebAuthenticationRequired = serverOptionsCurrentValue.WebAuthenticationRequired,
-                DeliverMessagesToUsersDefaultMailbox = serverOptionsCurrentValue.DeliverMessagesToUsersDefaultMailbox,
+                DeliverMessagesToUsersDefaultMailbox = serverOptionsCurrentValue.GetDeliverMessagesToUsersDefaultMailbox(),
                 Users = serverOptionsCurrentValue.Users,
                 Mailboxes = serverOptionsCurrentValue.Mailboxes,
                 DesktopMinimiseToTrayIcon = desktopOptions.CurrentValue.MinimiseToTrayIcon,
@@ -127,6 +129,20 @@ namespace Rnwood.Smtp4dev.Controllers
                 OAuth2Audience = serverOptionsCurrentValue.OAuth2Audience,
                 OAuth2Issuer = serverOptionsCurrentValue.OAuth2Issuer
             };
+        }
+
+        internal static void UpdateRelayPasswordSetting(
+            RelayOptionsSource newRelaySettings,
+            ApiModel.Server serverUpdate,
+            RelayOptionsSource defaultRelayOptions,
+            bool isLocked)
+        {
+            if (!isLocked)
+            {
+                newRelaySettings.Password = serverUpdate.RelayPassword != defaultRelayOptions.Password
+                    ? serverUpdate.RelayPassword
+                    : null;
+            }
         }
 
         private IDictionary<string, string> GetLockedSettings(bool toJsonCasing)
@@ -301,7 +317,11 @@ namespace Rnwood.Smtp4dev.Controllers
             newRelaySettings.TlsMode = Enum.Parse<SecureSocketOptions>(serverUpdate.RelayTlsMode) != defaultSettingsFile.RelayOptions.TlsMode ? Enum.Parse<SecureSocketOptions>(serverUpdate.RelayTlsMode) : null;
             newRelaySettings.SenderAddress = serverUpdate.RelaySenderAddress != defaultSettingsFile.RelayOptions.SenderAddress ? serverUpdate.RelaySenderAddress : null;
             newRelaySettings.Login = serverUpdate.RelayLogin != defaultSettingsFile.RelayOptions.Login ? serverUpdate.RelayLogin : null;
-            newRelaySettings.Password = serverUpdate.RelayPassword != defaultSettingsFile.RelayOptions.Password ? serverUpdate.RelayPassword : null;
+            UpdateRelayPasswordSetting(
+                newRelaySettings,
+                serverUpdate,
+                defaultSettingsFile.RelayOptions,
+                lockedSettings.ContainsKey(nameof(ApiModel.Server.RelayPassword)));
             newRelaySettings.AutomaticEmails = serverUpdate.RelayAutomaticEmails.Where(s => !String.IsNullOrWhiteSpace(s)).ToArray() != defaultSettingsFile.RelayOptions.AutomaticEmails.Where(s => !String.IsNullOrWhiteSpace(s)).ToArray() ? serverUpdate.RelayAutomaticEmails.Where(s => !String.IsNullOrWhiteSpace(s)).ToArray() : null;
             newRelaySettings.AutomaticRelayExpression = serverUpdate.RelayAutomaticRelayExpression != defaultSettingsFile.RelayOptions.AutomaticRelayExpression ? serverUpdate.RelayAutomaticRelayExpression : null;
 
