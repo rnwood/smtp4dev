@@ -109,17 +109,17 @@ namespace Rnwood.Smtp4dev.Tests.E2E.WebUI
 
                 await SelectPreviewColorSchemeAsync(page, "Dark");
                 var frame = page.Locator("iframe.htmlview");
-                await Assertions.Expect(frame).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("preview-dark-mode"));
+                Assert.Contains("preview-dark-mode", await frame.GetAttributeAsync("class"));
                 Assert.Contains("invert", await frame.EvaluateAsync<string>("el => getComputedStyle(el).filter"));
 
                 await SelectPreviewColorSchemeAsync(page, "Light");
-                await Assertions.Expect(frame).Not.ToHaveClassAsync(new System.Text.RegularExpressions.Regex("preview-dark-mode"));
+                Assert.DoesNotContain("preview-dark-mode", await frame.GetAttributeAsync("class"));
                 Assert.DoesNotContain("invert", await frame.EvaluateAsync<string>("el => getComputedStyle(el).filter"));
 
                 await secondRow.ClickAsync();
                 await page.WaitForTimeoutAsync(1000);
                 await messageView.WaitForHtmlFrameAsync();
-                await Assertions.Expect(frame).Not.ToHaveClassAsync(new System.Text.RegularExpressions.Regex("preview-dark-mode"));
+                Assert.DoesNotContain("preview-dark-mode", await frame.GetAttributeAsync("class"));
                 Assert.DoesNotContain("invert", await frame.EvaluateAsync<string>("el => getComputedStyle(el).filter"));
             }, new UITestOptions());
         }
