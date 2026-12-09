@@ -17,7 +17,7 @@
 
             <el-select v-model="previewColorScheme" style="flex: 0 0 170px;" aria-label="Email color scheme" data-testid="preview-color-scheme">
                 <el-option label="Auto" value="auto" />
-                <el-option label="Auto (no force)" value="auto-no-force" />
+                <el-option label="Auto (force)" value="auto-force" />
                 <el-option label="Light" value="light" />
                 <el-option label="Dark" value="dark" />
             </el-select>
@@ -77,7 +77,7 @@
         scale: number
     }
 
-    type PreviewColorScheme = "auto" | "auto-no-force" | "light" | "dark";
+    type PreviewColorScheme = "auto" | "auto-force" | "light" | "dark";
     const PREVIEW_COLOR_SCHEME_STORAGE_KEY = "smtp4dev-preview-color-scheme";
 
     @Component
@@ -115,7 +115,7 @@
         }
 
         get previewIsDark(): boolean {
-            return this.previewColorScheme === "auto" || this.previewColorScheme === "auto-no-force"
+            return this.previewColorScheme === "auto" || this.previewColorScheme === "auto-force"
                 ? this.isDark
                 : this.previewColorScheme === "dark";
         }
@@ -123,7 +123,7 @@
         get darkModeForced(): boolean {
             return this.previewIsDark &&
                 !this.emailSupportsDarkMode &&
-                this.previewColorScheme !== "auto-no-force";
+                this.previewColorScheme !== "auto";
         }
 
         get htmlFrameStyles() {
@@ -462,8 +462,13 @@
         async created() {
             try {
                 const storedPreviewColorScheme = localStorage.getItem(PREVIEW_COLOR_SCHEME_STORAGE_KEY);
-                if (storedPreviewColorScheme === "auto" ||
-                    storedPreviewColorScheme === "auto-no-force" ||
+                if (storedPreviewColorScheme === "auto") {
+                    this.previewColorScheme = "auto-force";
+                    localStorage.setItem(PREVIEW_COLOR_SCHEME_STORAGE_KEY, this.previewColorScheme);
+                } else if (storedPreviewColorScheme === "auto-no-force") {
+                    this.previewColorScheme = "auto";
+                    localStorage.setItem(PREVIEW_COLOR_SCHEME_STORAGE_KEY, this.previewColorScheme);
+                } else if (storedPreviewColorScheme === "auto-force" ||
                     storedPreviewColorScheme === "light" ||
                     storedPreviewColorScheme === "dark") {
                     this.previewColorScheme = storedPreviewColorScheme;
