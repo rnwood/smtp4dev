@@ -319,7 +319,7 @@
 
                         <el-form-item label="Password" prop="server.relayPassword" v-show="isRelayEnabled">
 
-                            <el-input type="password" v-model="server.relayPassword" :disabled="server.lockedSettings.relayPassword">
+                            <el-input type="password" v-model="server.relayPassword" :disabled="server.lockedSettings.relayPassword" :placeholder="server.lockedSettings.relayPassword ? '********' : ''">
                                 <template #prefix>
                                     <el-icon v-if="server.lockedSettings.relayPassword" :title="`Locked: ${server.lockedSettings.relayPassword}`"><Lock /></el-icon>
                                 </template>

@@ -119,6 +119,7 @@ public class FileMessageBuilder : IMessageBuilder
         {
             if (disposing)
             {
+                message.Dispose();
             }
 
             disposedValue = true;
