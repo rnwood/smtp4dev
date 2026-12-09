@@ -18,8 +18,8 @@
             <el-select v-model="previewColorScheme" style="flex: 0 0 170px;" aria-label="Email color scheme" data-testid="preview-color-scheme">
                 <el-option label="Auto" value="auto" />
                 <el-option label="Auto (force)" value="auto-force" />
-                <el-option label="Light" value="light" />
-                <el-option label="Dark" value="dark" />
+                <el-option label="Light (force)" value="light" />
+                <el-option label="Dark (force)" value="dark" />
             </el-select>
             <span v-if="darkModeForced" class="preview-dark-mode-forced">Dark mode forced</span>
 

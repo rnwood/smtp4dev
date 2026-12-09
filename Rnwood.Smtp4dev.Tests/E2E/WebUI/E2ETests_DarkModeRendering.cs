@@ -29,6 +29,8 @@ namespace Rnwood.Smtp4dev.Tests.E2E.WebUI
         [InlineData(true, false, "auto")]  // Dark UI, Email without dark mode support
         [InlineData(true, true, "auto")]   // Dark UI, Email with dark mode support
         [InlineData(true, false, "auto-force")] // Dark UI with forced inversion
+        [InlineData(true, false, "light-force")] // Explicit light mode
+        [InlineData(true, false, "dark-force")] // Explicit dark mode without email support
         public void CheckDarkModeEmailRendering(bool isDarkMode, bool emailSupportsDarkMode, string previewColorScheme)
         {
             string testName = $"DarkModeRendering_UI{(isDarkMode ? "Dark" : "Light")}_Email{(emailSupportsDarkMode ? "WithDark" : "NoDark")}_{previewColorScheme}";
@@ -68,9 +70,9 @@ namespace Rnwood.Smtp4dev.Tests.E2E.WebUI
                 var messageView = homePage.MessageView;
                 await messageView.ClickHtmlTabAsync();
                 await messageView.WaitForHtmlFrameAsync();
-                if (previewColorScheme == "auto-force")
+                if (previewColorScheme != "auto")
                 {
-                    await SelectPreviewColorSchemeAsync(page, "Auto (force)");
+                    await SelectPreviewColorSchemeAsync(page, GetPreviewColorSchemeLabel(previewColorScheme));
                 }
 
                 // Verify the email colors are correct based on dark mode support and UI mode
@@ -103,7 +105,7 @@ namespace Rnwood.Smtp4dev.Tests.E2E.WebUI
                 await messageView.WaitForHtmlFrameAsync();
                 Assert.Equal("Auto", (await page.Locator("[data-testid='preview-color-scheme']:visible .el-select__placeholder").InnerTextAsync()).Trim());
 
-                await SelectPreviewColorSchemeAsync(page, "Dark");
+                await SelectPreviewColorSchemeAsync(page, "Dark (force)");
                 var frame = page.Locator("iframe.htmlview");
                 Assert.Contains("preview-dark-mode", await frame.GetAttributeAsync("class"));
                 Assert.Contains("invert", await frame.EvaluateAsync<string>("el => getComputedStyle(el).filter"));
@@ -113,13 +115,13 @@ namespace Rnwood.Smtp4dev.Tests.E2E.WebUI
                 await page.WaitForTimeoutAsync(1000);
                 await page.Locator(".messageviewheader").GetByText(secondSubject).WaitForAsync();
                 await messageView.WaitForHtmlFrameAsync();
-                Assert.Equal("Dark", (await page.Locator("[data-testid='preview-color-scheme']:visible .el-select__placeholder").InnerTextAsync()).Trim());
+                Assert.Equal("Dark (force)", (await page.Locator("[data-testid='preview-color-scheme']:visible .el-select__placeholder").InnerTextAsync()).Trim());
                 await page.GetByText("Dark mode forced", new PageGetByTextOptions { Exact = true }).WaitForAsync();
 
                 await page.ReloadAsync();
                 await page.Locator(".messageviewheader").GetByText(secondSubject).WaitForAsync();
                 await messageView.WaitForHtmlFrameAsync();
-                Assert.Equal("Dark", (await page.Locator("[data-testid='preview-color-scheme']:visible .el-select__placeholder").InnerTextAsync()).Trim());
+                Assert.Equal("Dark (force)", (await page.Locator("[data-testid='preview-color-scheme']:visible .el-select__placeholder").InnerTextAsync()).Trim());
 
                 await SelectPreviewColorSchemeAsync(page, "Auto");
                 await SetUIMode(page, isDarkMode: true);
@@ -131,6 +133,17 @@ namespace Rnwood.Smtp4dev.Tests.E2E.WebUI
                 await page.Locator("iframe.htmlview.force-dark-mode").WaitForAsync();
                 await page.GetByText("Dark mode forced", new PageGetByTextOptions { Exact = true }).WaitForAsync();
             }, new UITestOptions());
+        }
+
+        private static string GetPreviewColorSchemeLabel(string previewColorScheme)
+        {
+            return previewColorScheme switch
+            {
+                "auto-force" => "Auto (force)",
+                "light-force" => "Light (force)",
+                "dark-force" => "Dark (force)",
+                _ => "Auto"
+            };
         }
 
         private async Task SelectPreviewColorSchemeAsync(IPage page, string scheme)
@@ -304,7 +317,8 @@ namespace Rnwood.Smtp4dev.Tests.E2E.WebUI
             // output.WriteLine($"🎨 Iframe computed filter: '{iframeFilter}'");
             
             // Determine if inversion should be applied based on UI mode and email dark mode support
-            bool previewIsDark = previewColorScheme == "dark" || isDarkMode;
+            bool previewIsDark = previewColorScheme == "dark-force" ||
+                ((previewColorScheme == "auto" || previewColorScheme == "auto-force") && isDarkMode);
             bool shouldInvert = previewColorScheme != "auto" && previewIsDark && !emailSupportsDarkMode;
             bool hasInvertFilter = iframeFilter.Contains("invert");
             
