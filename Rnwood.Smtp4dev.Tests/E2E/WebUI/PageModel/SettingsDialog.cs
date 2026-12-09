@@ -49,7 +49,7 @@ namespace Rnwood.Smtp4dev.Tests.E2E.WebUI.PageModel
 
         public ILocator GetSaveButton()
         {
-            return page.Locator("span:has-text('OK')").Locator("..");
+            return page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Save" });
         }
 
         public async Task ToggleDisableMessageSanitisationAsync()

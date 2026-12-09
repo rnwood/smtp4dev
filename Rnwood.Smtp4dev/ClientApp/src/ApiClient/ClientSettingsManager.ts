@@ -75,7 +75,17 @@ export default class ClientSettingsManager {
     public static getStoredSettings(): ClientSettingsData | null {
         try {
             const stored = localStorage.getItem(this.STORAGE_KEY);
-            return stored ? JSON.parse(stored) : null;
+            if (!stored) {
+                return null;
+            }
+
+            const settings = JSON.parse(stored);
+            if (settings && Object.prototype.hasOwnProperty.call(settings, "invertEmailColors")) {
+                delete settings.invertEmailColors;
+                localStorage.setItem(this.STORAGE_KEY, JSON.stringify(settings));
+            }
+
+            return settings;
         } catch (e) {
             console.warn("Failed to parse stored client settings:", e);
             return null;

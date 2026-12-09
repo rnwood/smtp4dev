@@ -20,7 +20,11 @@ html.dark .textview {
     filter: invert();
 }
 
-html.dark .htmlview:not(.supports-dark-mode), html.dark .plaintextview {
+html.dark .plaintextview {
+    filter: invert();
+}
+
+html .htmlview.force-dark-mode:not(.supports-dark-mode) {
     filter: invert();
 }
 
