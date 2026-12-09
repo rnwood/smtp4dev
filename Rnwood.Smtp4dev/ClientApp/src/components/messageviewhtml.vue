@@ -15,7 +15,7 @@
 
             </el-select>
 
-            <el-select v-model="previewColorScheme" style="flex: 0 0 110px;" aria-label="Email color scheme">
+            <el-select v-model="previewColorScheme" style="flex: 0 0 110px;" aria-label="Email color scheme" data-testid="preview-color-scheme">
                 <el-option label="Auto" value="auto" />
                 <el-option label="Light" value="light" />
                 <el-option label="Dark" value="dark" />

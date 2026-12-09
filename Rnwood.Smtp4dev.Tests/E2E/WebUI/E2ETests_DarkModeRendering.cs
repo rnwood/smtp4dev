@@ -126,8 +126,10 @@ namespace Rnwood.Smtp4dev.Tests.E2E.WebUI
 
         private async Task SelectPreviewColorSchemeAsync(IPage page, string scheme)
         {
-            await page.Locator(".toolbar .el-select").Nth(1).ClickAsync();
-            await page.Locator(".el-select-dropdown__item").GetByText(scheme, new LocatorGetByTextOptions { Exact = true }).ClickAsync();
+            await page.Locator("[data-testid='preview-color-scheme'] .el-select__wrapper").ClickAsync();
+            var dropdown = page.Locator(".el-select-dropdown:visible").Last;
+            await dropdown.WaitForAsync();
+            await dropdown.GetByRole(AriaRole.Option, new LocatorGetByRoleOptions { Name = scheme, Exact = true }).ClickAsync();
         }
 
         private async Task SendTestEmailAsync(int smtpPortNumber, string subject, bool supportsDarkMode)
