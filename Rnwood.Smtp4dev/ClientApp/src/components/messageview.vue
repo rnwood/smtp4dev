@@ -102,7 +102,7 @@
                     <messageviewattachments :message="message" v-if="message && messageSummary.attachmentCount"></messageviewattachments>
 
                     <UseDark v-slot="{isDark}">
-                        <messageview-html v-if="message && message.hasHtmlBody && !message.hasPlainTextBody" :isDark="isDark" :connection="connection" :message="message" class="fill messagepreview"></messageview-html>
+                        <messageview-html v-if="message && message.hasHtmlBody && !message.hasPlainTextBody" :key="previewResetKey" :isDark="isDark" :connection="connection" :message="message" class="fill messagepreview"></messageview-html>
                     </UseDark>
                     <messageview-plaintext v-if="message && !message.hasHtmlBody && message.hasPlainTextBody" :message="message" class="fill messageplaintext"></messageview-plaintext>
                     <div v-if="message && !message.hasHtmlBody && !message.hasPlainTextBody">This MIME message has no HTML or plain text body.</div>
@@ -110,7 +110,7 @@
                     <el-tabs v-if="message && message.hasPlainTextBody && message.hasHtmlBody" value="html" style="height: 100%; width:100%" class="fill">
                         <el-tab-pane id="html" label="HTML" class="hfillpanel">
                             <UseDark v-slot="{isDark}">
-                                <messageview-html :isDark="isDark" :connection="connection" :message="message" class="fill messagepreview"></messageview-html>
+                                <messageview-html :key="previewResetKey" :isDark="isDark" :connection="connection" :message="message" class="fill messagepreview"></messageview-html>
                             </UseDark>
                         </el-tab-pane>
                         <el-tab-pane id="plaintext" label="Plain text" class="hfillpanel">
@@ -278,6 +278,7 @@
         messageSummary: MessageSummary | null = null;
         selectedTabId = "view";
         message: Message | null = null;
+        previewResetKey = 0;
         selectedPart: MessageEntitySummary | null = null;
         warnings: MessageWarning[] = [];
         analysisWarningCount = { clients: 0, html: 0 };
@@ -312,6 +313,7 @@
             value: MessageSummary | null,
             oldValue: MessageSummary | null
         ) {
+            this.previewResetKey++;
             await this.refresh();
         }
 

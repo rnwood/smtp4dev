@@ -118,7 +118,9 @@ namespace Rnwood.Smtp4dev.Tests.E2E.WebUI
 
                 await secondRow.ClickAsync();
                 await page.WaitForTimeoutAsync(1000);
+                await page.Locator(".messageviewheader").GetByText(secondSubject).WaitForAsync();
                 await messageView.WaitForHtmlFrameAsync();
+                Assert.Equal("Auto", (await page.Locator("[data-testid='preview-color-scheme'] .el-select__placeholder").InnerTextAsync()).Trim());
                 Assert.DoesNotContain("preview-dark-mode", await frame.GetAttributeAsync("class"));
                 Assert.DoesNotContain("invert", await frame.EvaluateAsync<string>("el => getComputedStyle(el).filter"));
             }, new UITestOptions());
