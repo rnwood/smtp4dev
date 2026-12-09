@@ -21,6 +21,7 @@ using Rnwood.Smtp4dev.Tests.DBMigrations.Helpers;
 using Xunit;
 using Rnwood.Smtp4dev.Server.Settings;
 using Rnwood.Smtp4dev.DbModel;
+using AppServerOptions = Rnwood.Smtp4dev.Server.Settings.ServerOptions;
 
 namespace Rnwood.Smtp4dev.Tests.Controllers
 {
@@ -126,8 +127,8 @@ namespace Rnwood.Smtp4dev.Tests.Controllers
         public async Task Send_ConfiguredPublicOrigin_AllowsReverseProxyRequest()
         {
             var server = Substitute.For<ISmtp4devServer>();
-            var serverOptions = Substitute.For<IOptionsMonitor<ServerOptions>>();
-            serverOptions.CurrentValue.Returns(new ServerOptions { PublicOrigin = "https://smtp4dev.example" });
+            var serverOptions = Substitute.For<IOptionsMonitor<AppServerOptions>>();
+            serverOptions.CurrentValue.Returns(new AppServerOptions { PublicOrigin = "https://smtp4dev.example" });
             var controller = new MessagesController(
                 Substitute.For<IMessagesRepository>(),
                 server,
