@@ -6,12 +6,12 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Rnwood.Smtp4dev.Server;
-using Rnwood.Smtp4dev.Server.Pop3;
 using Rnwood.Smtp4dev.Server.Settings;
 using Rnwood.Smtp4dev.Tests.TestHelpers;
-using Rnwood.SmtpServer;
 using Xunit;
 using AppServerOptions = Rnwood.Smtp4dev.Server.Settings.ServerOptions;
+using Pop3ProtocolServer = Rnwood.Smtp4dev.Server.Pop3.Pop3Server;
+using SmtpProtocolServer = Rnwood.SmtpServer.SmtpServer;
 
 namespace Rnwood.Smtp4dev.Tests.Server;
 
@@ -51,14 +51,14 @@ public class ListenerBindingTests
         using var serviceProvider = services.BuildServiceProvider();
         using var loggerFactory = LoggerFactory.Create(_ => { });
 
-        using var smtpServer = new SmtpServer(
+        using var smtpServer = new SmtpProtocolServer(
             Rnwood.SmtpServer.ServerOptions.Builder()
                 .WithPort(options.Port)
                 .WithAllowRemoteConnections(options.AllowRemoteConnections)
                 .WithEnableIpV6(false)
                 .Build());
         var imapServer = new ImapServer(optionsMonitor, scriptingHost, serviceProvider.GetRequiredService<IServiceScopeFactory>());
-        var pop3Server = new Pop3Server(optionsMonitor, loggerFactory.CreateLogger<Pop3Server>(), serviceProvider.GetRequiredService<IServiceScopeFactory>());
+        var pop3Server = new Pop3ProtocolServer(optionsMonitor, loggerFactory.CreateLogger<Pop3ProtocolServer>(), serviceProvider.GetRequiredService<IServiceScopeFactory>());
 
         try
         {
