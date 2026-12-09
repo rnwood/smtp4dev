@@ -37,6 +37,7 @@ namespace Rnwood.Smtp4dev.Tests.E2E
             
             public string TestPath { get; set; }
             public IDictionary<string, string> EnvironmentVariables { get; set; } = new Dictionary<string, string>();
+            public IList<string> Arguments { get; set; } = new List<string>();
         }
 
         public class E2ETestContext
@@ -363,6 +364,8 @@ namespace Rnwood.Smtp4dev.Tests.E2E
             {
                 args.Add("--basepath=");
             }
+
+            args.AddRange(options.Arguments);
 
             output.WriteLine($"[{DateTime.UtcNow:HH:mm:ss.fff}] Binary: {binary}");
             output.WriteLine($"[{DateTime.UtcNow:HH:mm:ss.fff}] Args: " + string.Join(" ", args.Select(a => $"\"{a}\"")));
