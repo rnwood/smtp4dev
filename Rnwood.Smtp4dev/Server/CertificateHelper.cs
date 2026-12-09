@@ -80,43 +80,7 @@ namespace Rnwood.Smtp4dev.Server
             // Consider both global TlsMode and POP3-specific Pop3TlsMode when deciding whether a certificate is required
             if (options.TlsMode != TlsMode.None || (options.Pop3TlsMode != TlsMode.None))
             {
-                if (!string.IsNullOrEmpty(options.TlsCertificateStoreThumbprint))
-                {
-                    cert = CertificateHelper.LoadCertificateWithThumbprint(options.TlsCertificateStoreThumbprint);
-
-                    if (cert == null)
-                    {
-                        throw new Exception($"No certificate found on local machine for thumbprint {options.TlsCertificateStoreThumbprint}");
-                    }
-                    logger.Information("Using provided certificate from Store with Subject {SubjectName}, expiry {ExpiryDate}", cert.SubjectName.Name,
-                        cert.GetExpirationDateString());
-                }
-                else if (!string.IsNullOrEmpty(options.TlsCertificate))
-                {
-                    var pfxPassword = options.TlsCertificatePassword ?? "";
-
-                    if (string.IsNullOrEmpty(options.TlsCertificatePrivateKey))
-                    {
-                        cert = CertificateHelper.LoadCertificate(options.TlsCertificate, pfxPassword);
-                    }
-                    else
-                    {
-                        cert = CertificateHelper.LoadCertificateWithKey(options.TlsCertificate,
-                            options.TlsCertificatePrivateKey, pfxPassword);
-                    }
-
-                    if (!cert.HasPrivateKey)
-                    {
-                        throw new Exception($"Certificate at '{options.TlsCertificate}' has no private key.");
-                    }
-
-                    logger.Information("Using provided certificate with Subject {SubjectName}, expiry {ExpiryDate}", cert.SubjectName.Name,
-                        cert.GetExpirationDateString());
-                }
-                else
-                {
-                    cert = GetOrCreateSelfSignedCertificate(options.HostName, logger);
-                }
+                cert = GetConfiguredCertificate(options, logger);
             }
 
             return cert;
@@ -130,46 +94,46 @@ namespace Rnwood.Smtp4dev.Server
             // Only consider Pop3TlsMode when deciding whether a certificate is required for POP3
             if (options.Pop3TlsMode != TlsMode.None)
             {
-                if (!string.IsNullOrEmpty(options.TlsCertificateStoreThumbprint))
-                {
-                    cert = CertificateHelper.LoadCertificateWithThumbprint(options.TlsCertificateStoreThumbprint);
-
-                    if (cert == null)
-                    {
-                        throw new Exception($"No certificate found on local machine for thumbprint {options.TlsCertificateStoreThumbprint}");
-                    }
-                    logger.Information("Using provided certificate from Store with Subject {SubjectName}, expiry {ExpiryDate}", cert.SubjectName.Name,
-                        cert.GetExpirationDateString());
-                }
-                else if (!string.IsNullOrEmpty(options.TlsCertificate))
-                {
-                    var pfxPassword = options.TlsCertificatePassword ?? "";
-
-                    if (string.IsNullOrEmpty(options.TlsCertificatePrivateKey))
-                    {
-                        cert = CertificateHelper.LoadCertificate(options.TlsCertificate, pfxPassword);
-                    }
-                    else
-                    {
-                        cert = CertificateHelper.LoadCertificateWithKey(options.TlsCertificate,
-                            options.TlsCertificatePrivateKey, pfxPassword);
-                    }
-
-                    if (!cert.HasPrivateKey)
-                    {
-                        throw new Exception($"Certificate at '{options.TlsCertificate}' has no private key.");
-                    }
-
-                    logger.Information("Using provided certificate with Subject {SubjectName}, expiry {ExpiryDate}", cert.SubjectName.Name,
-                        cert.GetExpirationDateString());
-                }
-                else
-                {
-                    cert = GetOrCreateSelfSignedCertificate(options.HostName, logger);
-                }
+                cert = GetConfiguredCertificate(options, logger);
             }
 
             return cert;
+        }
+
+        private static X509Certificate2 GetConfiguredCertificate(ServerOptions options, ILogger logger)
+        {
+            if (!string.IsNullOrEmpty(options.TlsCertificateStoreThumbprint))
+            {
+                var cert = CertificateHelper.LoadCertificateWithThumbprint(options.TlsCertificateStoreThumbprint);
+
+                if (cert == null)
+                {
+                    throw new Exception($"No certificate found on local machine for thumbprint {options.TlsCertificateStoreThumbprint}");
+                }
+                logger.Information("Using provided certificate from Store with Subject {SubjectName}, expiry {ExpiryDate}", cert.SubjectName.Name,
+                    cert.GetExpirationDateString());
+                return cert;
+            }
+
+            if (!string.IsNullOrEmpty(options.TlsCertificate))
+            {
+                var pfxPassword = options.TlsCertificatePassword ?? "";
+                var cert = string.IsNullOrEmpty(options.TlsCertificatePrivateKey)
+                    ? CertificateHelper.LoadCertificate(options.TlsCertificate, pfxPassword)
+                    : CertificateHelper.LoadCertificateWithKey(options.TlsCertificate,
+                        options.TlsCertificatePrivateKey, pfxPassword);
+
+                if (!cert.HasPrivateKey)
+                {
+                    throw new Exception($"Certificate at '{options.TlsCertificate}' has no private key.");
+                }
+
+                logger.Information("Using provided certificate with Subject {SubjectName}, expiry {ExpiryDate}", cert.SubjectName.Name,
+                    cert.GetExpirationDateString());
+                return cert;
+            }
+
+            return GetOrCreateSelfSignedCertificate(options.HostName, logger);
         }
 
         private static X509Certificate2 GetOrCreateSelfSignedCertificate(string hostName, ILogger logger)
