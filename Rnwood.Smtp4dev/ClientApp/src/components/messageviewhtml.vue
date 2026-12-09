@@ -15,7 +15,7 @@
 
             </el-select>
 
-            <el-select v-model="previewColorScheme" style="flex: 0 0 110px;" aria-label="Email color scheme" data-testid="preview-color-scheme">
+            <el-select v-model="selectedPreviewColorScheme" style="flex: 0 0 110px;" aria-label="Email color scheme" data-testid="preview-color-scheme">
                 <el-option label="Auto" value="auto" />
                 <el-option label="Light" value="light" />
                 <el-option label="Dark" value="dark" />
@@ -99,6 +99,7 @@
         selectedViewportSizeName = "Normal";
         viewportRotate = false;
         previewColorScheme: PreviewColorScheme = "auto";
+        previewColorSchemeMessageId: string | null = null;
 
         availableZoomLevels: ZoomLevel[] = [{ name: "150%", scale: 1.5 }, { name: "125%", scale: 1.25 }, { name: "100%", scale: 1 }, { name: "75%", scale: 0.75 }, { name: "50%", scale: 0.5 }]
         selectedZoomLevelName = "100%";
@@ -112,7 +113,18 @@
         }
 
         get previewIsDark(): boolean {
-            return this.previewColorScheme === "auto" ? this.isDark : this.previewColorScheme === "dark";
+            return this.selectedPreviewColorScheme === "auto" ? this.isDark : this.selectedPreviewColorScheme === "dark";
+        }
+
+        get selectedPreviewColorScheme(): PreviewColorScheme {
+            return this.previewColorSchemeMessageId === this.message?.id
+                ? this.previewColorScheme
+                : "auto";
+        }
+
+        set selectedPreviewColorScheme(value: PreviewColorScheme) {
+            this.previewColorScheme = value;
+            this.previewColorSchemeMessageId = this.message?.id ?? null;
         }
 
         get htmlFrameStyles() {
