@@ -5,7 +5,6 @@ export interface ClientSettingsData {
     pageSize: number;
     autoViewNewMessages: boolean;
     darkMode: string;
-    invertEmailColors: boolean;
 }
 
 type SettingsChangeCallback = (oldSettings: ClientSettingsData | null, newSettings: ClientSettingsData) => void;
@@ -41,8 +40,7 @@ export default class ClientSettingsManager {
         return new ClientSettings(
             storedSettings?.pageSize ?? serverSettings.pageSize,
             storedSettings?.autoViewNewMessages ?? serverSettings.autoViewNewMessages,
-            storedSettings?.darkMode ?? serverSettings.darkMode,
-            storedSettings?.invertEmailColors ?? serverSettings.invertEmailColors ?? true
+            storedSettings?.darkMode ?? serverSettings.darkMode
         );
     }
 
@@ -54,8 +52,7 @@ export default class ClientSettingsManager {
         const settingsToStore: ClientSettingsData = {
             pageSize: settings.pageSize,
             autoViewNewMessages: settings.autoViewNewMessages,
-            darkMode: settings.darkMode,
-            invertEmailColors: settings.invertEmailColors
+            darkMode: settings.darkMode
         };
         localStorage.setItem(this.STORAGE_KEY, JSON.stringify(settingsToStore));
         this.emitSettingsChange(oldSettings, settingsToStore);
@@ -66,7 +63,7 @@ export default class ClientSettingsManager {
      */
     public static updateClientSettings(updates: Partial<ClientSettingsData>): void {
         const oldSettings = this.getStoredSettings();
-        const currentSettings = oldSettings || { pageSize: 30, autoViewNewMessages: false, darkMode: "follow", invertEmailColors: true };
+        const currentSettings = oldSettings || { pageSize: 30, autoViewNewMessages: false, darkMode: "follow" };
         const updatedSettings: ClientSettingsData = { ...currentSettings, ...updates };
         localStorage.setItem(this.STORAGE_KEY, JSON.stringify(updatedSettings));
         this.emitSettingsChange(oldSettings, updatedSettings);
@@ -78,7 +75,17 @@ export default class ClientSettingsManager {
     public static getStoredSettings(): ClientSettingsData | null {
         try {
             const stored = localStorage.getItem(this.STORAGE_KEY);
-            return stored ? JSON.parse(stored) : null;
+            if (!stored) {
+                return null;
+            }
+
+            const settings = JSON.parse(stored);
+            if (settings && Object.prototype.hasOwnProperty.call(settings, "invertEmailColors")) {
+                delete settings.invertEmailColors;
+                localStorage.setItem(this.STORAGE_KEY, JSON.stringify(settings));
+            }
+
+            return settings;
         } catch (e) {
             console.warn("Failed to parse stored client settings:", e);
             return null;

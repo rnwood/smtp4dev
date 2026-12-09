@@ -62,14 +62,6 @@ namespace Rnwood.Smtp4dev.Tests.E2E.WebUI.PageModel
             await switchElement.ClickAsync();
         }
 
-        public async Task DisableEmailColorInversionAsync()
-        {
-            await page.GetByRole(AriaRole.Tab, new PageGetByRoleOptions { Name = "User Settings" }).ClickAsync();
-            var switchElement = page.Locator(".el-form-item:has(label:has-text('Automatically invert email preview colors in dark mode')) .el-switch");
-            await switchElement.WaitForAsync();
-            await switchElement.ClickAsync();
-        }
-
         public async Task SaveAsync()
         {
             try

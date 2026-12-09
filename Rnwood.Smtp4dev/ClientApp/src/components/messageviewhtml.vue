@@ -15,11 +15,13 @@
 
             </el-select>
 
-            <el-select v-model="selectedPreviewColorScheme" style="flex: 0 0 110px;" aria-label="Email color scheme" data-testid="preview-color-scheme">
+            <el-select v-model="previewColorScheme" style="flex: 0 0 135px;" aria-label="Email color scheme" data-testid="preview-color-scheme">
                 <el-option label="Auto" value="auto" />
+                <el-option label="Auto (no force)" value="auto-no-force" />
                 <el-option label="Light" value="light" />
                 <el-option label="Dark" value="dark" />
             </el-select>
+            <span v-if="darkModeForced" class="preview-dark-mode-forced">Dark mode forced</span>
 
             <el-switch v-model="viewportRotate" v-if="!selectedViewportSize.fill" active-text="Rotate" size="medium" />
 
@@ -75,7 +77,8 @@
         scale: number
     }
 
-    type PreviewColorScheme = "auto" | "light" | "dark";
+    type PreviewColorScheme = "auto" | "auto-no-force" | "light" | "dark";
+    const PREVIEW_COLOR_SCHEME_STORAGE_KEY = "smtp4dev-preview-color-scheme";
 
     @Component
     class MessageViewHtml extends Vue {
@@ -99,7 +102,6 @@
         selectedViewportSizeName = "Normal";
         viewportRotate = false;
         previewColorScheme: PreviewColorScheme = "auto";
-        previewColorSchemeMessageId: string | null = null;
 
         availableZoomLevels: ZoomLevel[] = [{ name: "150%", scale: 1.5 }, { name: "125%", scale: 1.25 }, { name: "100%", scale: 1 }, { name: "75%", scale: 0.75 }, { name: "50%", scale: 0.5 }]
         selectedZoomLevelName = "100%";
@@ -113,18 +115,15 @@
         }
 
         get previewIsDark(): boolean {
-            return this.selectedPreviewColorScheme === "auto" ? this.isDark : this.selectedPreviewColorScheme === "dark";
+            return this.previewColorScheme === "auto" || this.previewColorScheme === "auto-no-force"
+                ? this.isDark
+                : this.previewColorScheme === "dark";
         }
 
-        get selectedPreviewColorScheme(): PreviewColorScheme {
-            return this.previewColorSchemeMessageId === this.message?.id
-                ? this.previewColorScheme
-                : "auto";
-        }
-
-        set selectedPreviewColorScheme(value: PreviewColorScheme) {
-            this.previewColorScheme = value;
-            this.previewColorSchemeMessageId = this.message?.id ?? null;
+        get darkModeForced(): boolean {
+            return this.previewIsDark &&
+                !this.emailSupportsDarkMode &&
+                this.previewColorScheme !== "auto-no-force";
         }
 
         get htmlFrameStyles() {
@@ -147,7 +146,8 @@
             return {
                 'htmlview': true,
                 'supports-dark-mode': this.emailSupportsDarkMode,
-                'preview-dark-mode': this.previewIsDark
+                'preview-dark-mode': this.previewIsDark,
+                'force-dark-mode': this.darkModeForced
             };
         }
 
@@ -159,7 +159,6 @@
         @Watch("message")
         async onMessageChanged(value: Message | null, oldValue: Message | null) {
 
-            this.previewColorScheme = "auto";
             this.html = "";
             await this.refresh();
 
@@ -177,6 +176,11 @@
 
         @Watch("previewColorScheme")
         async onPreviewColorSchemeChanged() {
+            try {
+                localStorage.setItem(PREVIEW_COLOR_SCHEME_STORAGE_KEY, this.previewColorScheme);
+            } catch (error) {
+                console.warn("Failed to save preview color scheme:", error);
+            }
             this.updateIframe();
         }
 
@@ -456,6 +460,18 @@
         }
 
         async created() {
+            try {
+                const storedPreviewColorScheme = localStorage.getItem(PREVIEW_COLOR_SCHEME_STORAGE_KEY);
+                if (storedPreviewColorScheme === "auto" ||
+                    storedPreviewColorScheme === "auto-no-force" ||
+                    storedPreviewColorScheme === "light" ||
+                    storedPreviewColorScheme === "dark") {
+                    this.previewColorScheme = storedPreviewColorScheme;
+                }
+            } catch (error) {
+                console.warn("Failed to load preview color scheme:", error);
+            }
+
             // Initialize sanitization setting if connection is already available
             if (this.connection) {
                 this.enableSanitization = !(await this.connection.getServer()).disableMessageSanitisation;

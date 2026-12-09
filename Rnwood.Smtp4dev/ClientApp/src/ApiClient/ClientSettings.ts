@@ -1,13 +1,11 @@
 export default class ClientSettings {
-    constructor(pageSize: number, autoViewNewMessages: boolean = false, darkMode: string = "follow", invertEmailColors: boolean = true) {
+    constructor(pageSize: number, autoViewNewMessages: boolean = false, darkMode: string = "follow") {
         this.pageSize = pageSize;
         this.autoViewNewMessages = autoViewNewMessages;
         this.darkMode = darkMode;
-        this.invertEmailColors = invertEmailColors;
     }
 
     pageSize: number;
     autoViewNewMessages: boolean;
     darkMode: string;
-    invertEmailColors: boolean;
 }
