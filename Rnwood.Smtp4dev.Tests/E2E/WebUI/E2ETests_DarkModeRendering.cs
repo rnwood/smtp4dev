@@ -84,6 +84,52 @@ namespace Rnwood.Smtp4dev.Tests.E2E.WebUI
             }, new UITestOptions());
         }
 
+        [Fact]
+        public void PreviewColorSchemeCanBeOverriddenAndResetsForAnotherMessage()
+        {
+            RunUITestAsync(nameof(PreviewColorSchemeCanBeOverriddenAndResetsForAnotherMessage), async (page, baseUrl, smtpPortNumber) =>
+            {
+                await page.GotoAsync(baseUrl.ToString());
+                var homePage = new HomePage(page);
+
+                var firstSubject = $"PreviewMode_{Guid.NewGuid():N}_1";
+                var secondSubject = $"PreviewMode_{Guid.NewGuid():N}_2";
+                await SendTestEmailAsync(smtpPortNumber, firstSubject, supportsDarkMode: false);
+                await SendTestEmailAsync(smtpPortNumber, secondSubject, supportsDarkMode: false);
+
+                var firstRow = await homePage.WaitForMessageRowAsync(firstSubject);
+                var secondRow = await homePage.WaitForMessageRowAsync(secondSubject);
+                await SetUIMode(page, isDarkMode: false);
+
+                await firstRow.ClickAsync();
+                await page.WaitForTimeoutAsync(1000);
+                var messageView = homePage.MessageView;
+                await messageView.ClickHtmlTabAsync();
+                await messageView.WaitForHtmlFrameAsync();
+
+                await SelectPreviewColorSchemeAsync(page, "Dark");
+                var frame = page.Locator("iframe.htmlview");
+                await Assertions.Expect(frame).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("preview-dark-mode"));
+                Assert.Contains("invert", await frame.EvaluateAsync<string>("el => getComputedStyle(el).filter"));
+
+                await SelectPreviewColorSchemeAsync(page, "Light");
+                await Assertions.Expect(frame).Not.ToHaveClassAsync(new System.Text.RegularExpressions.Regex("preview-dark-mode"));
+                Assert.DoesNotContain("invert", await frame.EvaluateAsync<string>("el => getComputedStyle(el).filter"));
+
+                await secondRow.ClickAsync();
+                await page.WaitForTimeoutAsync(1000);
+                await messageView.WaitForHtmlFrameAsync();
+                await Assertions.Expect(frame).Not.ToHaveClassAsync(new System.Text.RegularExpressions.Regex("preview-dark-mode"));
+                Assert.DoesNotContain("invert", await frame.EvaluateAsync<string>("el => getComputedStyle(el).filter"));
+            }, new UITestOptions());
+        }
+
+        private async Task SelectPreviewColorSchemeAsync(IPage page, string scheme)
+        {
+            await page.Locator(".toolbar .el-select").Nth(1).ClickAsync();
+            await page.Locator(".el-select-dropdown__item").GetByText(scheme, new LocatorGetByTextOptions { Exact = true }).ClickAsync();
+        }
+
         private async Task SendTestEmailAsync(int smtpPortNumber, string subject, bool supportsDarkMode)
         {
             using var smtpClient = new SmtpClient();

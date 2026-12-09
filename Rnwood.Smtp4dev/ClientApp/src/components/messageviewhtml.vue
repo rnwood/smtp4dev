@@ -15,6 +15,12 @@
 
             </el-select>
 
+            <el-select v-model="previewColorScheme" style="flex: 0 0 110px;" aria-label="Email color scheme">
+                <el-option label="Auto" value="auto" />
+                <el-option label="Light" value="light" />
+                <el-option label="Dark" value="dark" />
+            </el-select>
+
             <el-switch v-model="viewportRotate" v-if="!selectedViewportSize.fill" active-text="Rotate" size="medium" />
 
             <el-select style="flex: 0 0 100px;" v-model="selectedZoomLevelName">
@@ -69,6 +75,8 @@
         scale: number
     }
 
+    type PreviewColorScheme = "auto" | "light" | "dark";
+
     @Component
     class MessageViewHtml extends Vue {
         @Prop({ default: null })
@@ -90,6 +98,7 @@
         })));
         selectedViewportSizeName = "Normal";
         viewportRotate = false;
+        previewColorScheme: PreviewColorScheme = "auto";
 
         availableZoomLevels: ZoomLevel[] = [{ name: "150%", scale: 1.5 }, { name: "125%", scale: 1.25 }, { name: "100%", scale: 1 }, { name: "75%", scale: 0.75 }, { name: "50%", scale: 0.5 }]
         selectedZoomLevelName = "100%";
@@ -100,6 +109,10 @@
 
         get selectedZoomLevel(): ZoomLevel {
             return this.availableZoomLevels.find(s => s.name == this.selectedZoomLevelName) ?? this.availableZoomLevels[0];
+        }
+
+        get previewIsDark(): boolean {
+            return this.previewColorScheme === "auto" ? this.isDark : this.previewColorScheme === "dark";
         }
 
         get htmlFrameStyles() {
@@ -121,7 +134,8 @@
         get htmlFrameClasses() {
             return {
                 'htmlview': true,
-                'supports-dark-mode': this.emailSupportsDarkMode
+                'supports-dark-mode': this.emailSupportsDarkMode,
+                'preview-dark-mode': this.previewIsDark
             };
         }
 
@@ -133,6 +147,7 @@
         @Watch("message")
         async onMessageChanged(value: Message | null, oldValue: Message | null) {
 
+            this.previewColorScheme = "auto";
             this.html = "";
             await this.refresh();
 
@@ -145,6 +160,11 @@
 
         @Watch("isDark")
         async onIsDarkChanged() {
+            this.updateIframe();
+        }
+
+        @Watch("previewColorScheme")
+        async onPreviewColorSchemeChanged() {
             this.updateIframe();
         }
 
@@ -210,7 +230,7 @@
                 const doc = parser.parseFromString(html, 'text/html');
 
                 // Determine the desired color scheme order based on UI dark mode state
-                const colorSchemeContent = this.isDark ? 'dark light' : 'light dark';
+                const colorSchemeContent = this.previewIsDark ? 'dark light' : 'light dark';
 
                 // Look for existing color-scheme meta tag
                 let colorSchemeMeta = doc.querySelector('meta[name="color-scheme"]');
