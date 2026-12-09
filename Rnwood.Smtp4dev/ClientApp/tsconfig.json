@@ -10,13 +10,9 @@
     "esModuleInterop": false,
     "allowJs": true,
     "allowSyntheticDefaultImports": true,
+    "types": ["node"],
     "sourceMap": true,
     "baseUrl": ".",
-    "types": [
-      "webpack-env",
-      "jest",
-      "@types/node"
-    ],
     "paths": {
       "@/*": [
         "src/*"
