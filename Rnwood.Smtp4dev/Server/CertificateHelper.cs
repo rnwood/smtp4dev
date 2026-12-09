@@ -115,43 +115,7 @@ namespace Rnwood.Smtp4dev.Server
                 }
                 else
                 {
-                    string pfxPath = Path.GetFullPath("selfsigned-certificate.pfx");
-                    string cerPath = Path.GetFullPath("selfsigned-certificate.cer");
-
-                    if (File.Exists(pfxPath))
-                    {
-                        cert = X509CertificateLoader.LoadPkcs12(File.ReadAllBytes(pfxPath), "",
-                            X509KeyStorageFlags.PersistKeySet | X509KeyStorageFlags.Exportable);
-
-                        if (cert.Subject != $"CN={options.HostName}" ||
-                            DateTime.Parse(cert.GetExpirationDateString()) < DateTime.Now.AddDays(30)
-                            || !cert.GetSubjectDnsNames().Contains(options.HostName))
-                        {
-                            cert = null;
-                        }
-                        else
-                        {
-                            logger.Information(
-                                "Using existing self-signed certificate with subject name {Hostname} and expiry date {ExpirationDate}",
-                                options.HostName,
-                                cert.GetExpirationDateString());
-                        }
-                    }
-
-                    if (cert == null)
-                    {
-                        cert = SSCertGenerator.CreateSelfSignedCertificate(options.HostName);
-                        File.WriteAllBytes(pfxPath, cert.Export(X509ContentType.Pkcs12));
-                        File.WriteAllBytes(cerPath, cert.Export(X509ContentType.Cert));
-                        logger.Information("Generated new self-signed certificate with subject name '{Hostname} and expiry date {ExpirationDate}",
-                            options.HostName,
-                            cert.GetExpirationDateString());
-                    }
-
-
-                    logger.Information(
-                        "Ensure that the hostname you enter into clients and '{Hostname}' from ServerOptions:HostName configuration match exactly and trust the issuer certificate at {cerPath} in your client/OS to avoid certificate validation errors.",
-                        options.HostName, cerPath);
+                    cert = GetOrCreateSelfSignedCertificate(options.HostName, logger);
                 }
             }
 
@@ -201,46 +165,52 @@ namespace Rnwood.Smtp4dev.Server
                 }
                 else
                 {
-                    string pfxPath = Path.GetFullPath("selfsigned-certificate.pfx");
-                    string cerPath = Path.GetFullPath("selfsigned-certificate.cer");
-
-                    if (File.Exists(pfxPath))
-                    {
-                        cert = X509CertificateLoader.LoadPkcs12(File.ReadAllBytes(pfxPath), "",
-                            X509KeyStorageFlags.PersistKeySet | X509KeyStorageFlags.Exportable);
-
-                        if (cert.Subject != $"CN={options.HostName}" ||
-                            DateTime.Parse(cert.GetExpirationDateString()) < DateTime.Now.AddDays(30)
-                            || !cert.GetSubjectDnsNames().Contains(options.HostName))
-                        {
-                            cert = null;
-                        }
-                        else
-                        {
-                            logger.Information(
-                                "Using existing self-signed certificate with subject name {Hostname} and expiry date {ExpirationDate}",
-                                options.HostName,
-                                cert.GetExpirationDateString());
-                        }
-                    }
-
-                    if (cert == null)
-                    {
-                        cert = SSCertGenerator.CreateSelfSignedCertificate(options.HostName);
-                        File.WriteAllBytes(pfxPath, cert.Export(X509ContentType.Pkcs12));
-                        File.WriteAllBytes(cerPath, cert.Export(X509ContentType.Cert));
-                        logger.Information("Generated new self-signed certificate with subject name '{Hostname} and expiry date {ExpirationDate}",
-                            options.HostName,
-                            cert.GetExpirationDateString());
-                    }
-
-
-                    logger.Information(
-                        "Ensure that the hostname you enter into clients and '{Hostname}' from ServerOptions:HostName configuration match exactly and trust the issuer certificate at {cerPath} in your client/OS to avoid certificate validation errors.",
-                        options.HostName, cerPath);
+                    cert = GetOrCreateSelfSignedCertificate(options.HostName, logger);
                 }
             }
 
+            return cert;
+        }
+
+        private static X509Certificate2 GetOrCreateSelfSignedCertificate(string hostName, ILogger logger)
+        {
+            string pfxPath = Path.GetFullPath("selfsigned-certificate.pfx");
+            string cerPath = Path.GetFullPath("selfsigned-certificate.cer");
+            X509Certificate2 cert = null;
+
+            if (File.Exists(pfxPath))
+            {
+                cert = X509CertificateLoader.LoadPkcs12(File.ReadAllBytes(pfxPath), "",
+                    X509KeyStorageFlags.PersistKeySet | X509KeyStorageFlags.Exportable);
+
+                if (cert.Subject != $"CN={hostName}" ||
+                    DateTime.Parse(cert.GetExpirationDateString()) < DateTime.Now.AddDays(30)
+                    || !cert.GetSubjectDnsNames().Contains(hostName))
+                {
+                    cert = null;
+                }
+                else
+                {
+                    logger.Information(
+                        "Using existing self-signed certificate with subject name {Hostname} and expiry date {ExpirationDate}",
+                        hostName,
+                        cert.GetExpirationDateString());
+                }
+            }
+
+            if (cert == null)
+            {
+                cert = SSCertGenerator.CreateSelfSignedCertificate(hostName);
+                File.WriteAllBytes(pfxPath, cert.Export(X509ContentType.Pkcs12));
+                File.WriteAllBytes(cerPath, cert.Export(X509ContentType.Cert));
+                logger.Information("Generated new self-signed certificate with subject name '{Hostname} and expiry date {ExpirationDate}",
+                    hostName,
+                    cert.GetExpirationDateString());
+            }
+
+            logger.Information(
+                "Ensure that the hostname you enter into clients and '{Hostname}' from ServerOptions:HostName configuration match exactly and trust the issuer certificate at {cerPath} in your client/OS to avoid certificate validation errors.",
+                hostName, cerPath);
             return cert;
         }
 
