@@ -19,7 +19,7 @@
                 <el-option label="Auto" value="auto" />
                 <el-option label="Auto (force)" value="auto-force" />
                 <el-option label="Light (force)" value="light" />
-                <el-option label="Dark (force)" value="dark" />
+                <el-option :label="emailSupportsDarkMode ? 'Dark' : 'Dark (force)'" value="dark" />
             </el-select>
             <span v-if="darkModeForced" class="preview-dark-mode-forced">Dark mode forced</span>
 
