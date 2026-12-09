@@ -23,9 +23,17 @@ namespace Rnwood.Smtp4dev.Tests
             return Task.CompletedTask;
         }
 
-        public Task DeleteAllMessages(string mailboxName)
+        public Task DeleteAllMessages(string mailboxName, string folderName = null)
         {
-            Messages.Clear();
+            if (folderName == null)
+            {
+                Messages.Clear();
+            }
+            else
+            {
+                Messages.RemoveAll(m => m.Mailbox?.Name == mailboxName && m.MailboxFolder?.Name == folderName);
+            }
+
             return Task.CompletedTask;
         }
 

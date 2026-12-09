@@ -5,6 +5,7 @@ using System.Net;
 using System.Threading.Tasks;
 using MimeKit;
 using Rnwood.Smtp4dev.DbModel;
+using Rnwood.Smtp4dev.Server.Settings;
 
 namespace Rnwood.Smtp4dev.Server
 {
@@ -34,6 +35,7 @@ namespace Rnwood.Smtp4dev.Server
     public interface ISmtp4devServer
     {
         RelayResult TryRelayMessage(Message message, MailboxAddress[] overrideRecipients);
+        RelayResult TryRelayMessage(Message message, MailboxAddress[] overrideRecipients, RelayOptions relayOptionsOverride);
         Exception Exception { get; }
         bool IsRunning { get; }
         public IPEndPoint[] ListeningEndpoints { get;  }

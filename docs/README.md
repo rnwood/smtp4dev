@@ -6,6 +6,7 @@ Welcome to the smtp4dev documentation! This documentation will help you get star
 
 - [Getting Started](Getting-Started.md) - Quick start guide to get smtp4dev running
 - [Installation](Installation.md) - Detailed installation instructions for different platforms
+- [MailHog to smtp4dev in 5 minutes](MailHog-to-smtp4dev.md) - Keep SMTP settings and ports while switching images
 - [TUI Mode](TUI.md) - Terminal User Interface with full functionality for server environments
 
 ## Configuration
@@ -22,6 +23,7 @@ Welcome to the smtp4dev documentation! This documentation will help you get star
 ## Integration
 
 - [API](API.md) - REST API documentation for automated testing and integration
+- [MCP server](MCP.md) - Let compatible AI coding agents search and wait for inbox messages
 
 ## Developer Documentation
 

@@ -19,6 +19,7 @@ using Jint.Native.Json;
 using Jint.Runtime;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Configuration;
 using Rnwood.Smtp4dev.Data;
 using Rnwood.SmtpServer.Extensions.Auth;
 using Serilog;
@@ -47,10 +48,11 @@ namespace Rnwood.Smtp4dev.Server
         private readonly ILogger log = Log.ForContext<Smtp4devServer>();
         private readonly OAuth2TokenValidator oauth2TokenValidator;
         private readonly MailboxRouter mailboxRouter;
+        private readonly bool mailHogCompatibilityEnabled;
 
         public Smtp4devServer(IServiceScopeFactory serviceScopeFactory, IOptionsMonitor<Settings.ServerOptions> serverOptions,
             IOptionsMonitor<RelayOptions> relayOptions, NotificationsHub notificationsHub, Func<RelayOptions, SmtpClient> relaySmtpClientFactory,
-            ITaskQueue taskQueue, ScriptingHost scriptingHost)
+            ITaskQueue taskQueue, ScriptingHost scriptingHost, IConfiguration configuration)
         {
             this.notificationsHub = notificationsHub;
             this.serverOptions = serverOptions;
@@ -59,6 +61,7 @@ namespace Rnwood.Smtp4dev.Server
             this.relaySmtpClientFactory = relaySmtpClientFactory;
             this.taskQueue = taskQueue;
             this.scriptingHost = scriptingHost;
+            this.mailHogCompatibilityEnabled = configuration.GetValue<bool>("SMTP4DEV_MAILHOG_API_COMPATIBILITY");
             this.oauth2TokenValidator = new OAuth2TokenValidator(log);
             this.mailboxRouter = new MailboxRouter();
 
@@ -554,7 +557,26 @@ namespace Rnwood.Smtp4dev.Server
                 e.Message.Session.ClientAddress, e.Message.From, 
                 string.Join(", ", e.Message.Recipients), e.Message.SecureConnection, e.Message.DeclaredMessageSize);
 
-            var targetMailboxes = await GetTargetMailboxes(e.Message.Recipients, e.Message.Session, e.Message);
+            IEnumerable<string> recipients = e.Message.Recipients;
+            if (!recipients.Any() && mailHogCompatibilityEnabled)
+            {
+                recipients = await GetHeaderRecipients(e.Message);
+            }
+
+            ILookup<MailboxOptions, string> targetMailboxes;
+            if (recipients.Any())
+            {
+                targetMailboxes = await GetTargetMailboxes(recipients, e.Message.Session, e.Message);
+            }
+            else if (mailHogCompatibilityEnabled)
+            {
+                targetMailboxes = new[] { string.Empty }
+                    .ToLookup(_ => new MailboxOptions { Name = MailboxOptions.DEFAULTNAME, Recipients = "*" });
+            }
+            else
+            {
+                targetMailboxes = await GetTargetMailboxes(recipients, e.Message.Session, e.Message);
+            }
 
             if (!targetMailboxes.Any())
             {
@@ -568,6 +590,10 @@ namespace Rnwood.Smtp4dev.Server
                 using var scope = serviceScopeFactory.CreateScope();
                 var mimeProcessingService = scope.ServiceProvider.GetService<MimeProcessingService>();
                 Message message = new MessageConverter(mimeProcessingService).ConvertAsync(e.Message, targetMailboxWithMatchedRecipients.ToArray()).Result;
+                if (!e.Message.Recipients.Any() && mailHogCompatibilityEnabled)
+                {
+                    message.To = string.Join(", ", recipients);
+                }
                 message.IsUnread = true;
 
                 await taskQueue.QueueTask(() => ProcessMessage(message, e.Message.Session, targetMailboxWithMatchedRecipients), false).ConfigureAwait(false);
@@ -675,6 +701,27 @@ namespace Rnwood.Smtp4dev.Server
             }
             
             return headers;
+        }
+
+        private async Task<string[]> GetHeaderRecipients(IMessage message)
+        {
+            try
+            {
+                using var messageData = await message.GetData();
+                var mimeMessage = await MimeMessage.LoadAsync(messageData);
+                return mimeMessage.To.Mailboxes
+                    .Concat(mimeMessage.Cc.Mailboxes)
+                    .Concat(mimeMessage.Bcc.Mailboxes)
+                    .Select(mailbox => mailbox.Address)
+                    .Where(address => !string.IsNullOrWhiteSpace(address))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+            }
+            catch (Exception ex) when (ex is IOException || ex is MimeKit.ParseException)
+            {
+                log.Warning(ex, "Failed to parse message headers for MailHog-compatible envelope recipient fallback");
+                return Array.Empty<string>();
+            }
         }
 
 
@@ -789,9 +836,15 @@ namespace Rnwood.Smtp4dev.Server
 
         public RelayResult TryRelayMessage(Message message, MailboxAddress[] overrideRecipients)
         {
-            var result = new RelayResult();
+            return TryRelayMessage(message, overrideRecipients, relayOptions.CurrentValue);
+        }
 
-            if (!relayOptions.CurrentValue.IsEnabled)
+        public RelayResult TryRelayMessage(Message message, MailboxAddress[] overrideRecipients, RelayOptions relayOptionsOverride)
+        {
+            var result = new RelayResult();
+            var effectiveRelayOptions = relayOptionsOverride ?? relayOptions.CurrentValue;
+
+            if (!effectiveRelayOptions.IsEnabled)
             {
                 return result;
             }
@@ -803,7 +856,7 @@ namespace Rnwood.Smtp4dev.Server
                 recipients.AddRange(message.To
                     .Split(",")
                     .Select(r => MailboxAddress.Parse(r))
-                    .Where(r => relayOptions.CurrentValue.AutomaticEmails.Contains(r.Address, StringComparer.OrdinalIgnoreCase))
+                    .Where(r => effectiveRelayOptions.AutomaticEmails.Contains(r.Address, StringComparer.OrdinalIgnoreCase))
                 );
 
 
@@ -825,9 +878,9 @@ namespace Rnwood.Smtp4dev.Server
                 try
                 {
                     log.Information("Relaying message. Recipient: {recipient}, MessageId: {messageId}, RelayServer: {relayServer}", 
-                        recipient.Address, message.Id, relayOptions.CurrentValue.SmtpServer);
+                        recipient.Address, message.Id, effectiveRelayOptions.SmtpServer);
 
-                    using SmtpClient relaySmtpClient = relaySmtpClientFactory(relayOptions.CurrentValue);
+                    using SmtpClient relaySmtpClient = relaySmtpClientFactory(effectiveRelayOptions);
 
                     if (relaySmtpClient == null)
                     {
@@ -838,10 +891,10 @@ namespace Rnwood.Smtp4dev.Server
                     MimeMessage newEmail = apiMsg.MimeMessage;
                     
                     // Determine the sender address - use custom if configured, otherwise use original
-                    bool hasCustomSenderAddress = !string.IsNullOrEmpty(relayOptions.CurrentValue.SenderAddress);
+                    bool hasCustomSenderAddress = !string.IsNullOrEmpty(effectiveRelayOptions.SenderAddress);
                     MailboxAddress sender = MailboxAddress.Parse(
                         hasCustomSenderAddress
-                            ? relayOptions.CurrentValue.SenderAddress
+                            ? effectiveRelayOptions.SenderAddress
                             : apiMsg.From);
                     
                     // Update the From header if a custom sender address is configured

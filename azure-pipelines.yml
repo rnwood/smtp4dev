@@ -623,6 +623,12 @@ stages:
               command: build
               dockerfile: "**/Dockerfile.linux"
               arguments: "--build-arg version=$(version) -t $(docker_repo):linux-amd64-$(tag)"
+          - task: Docker@2
+            displayName: Build MailHog-compatible image
+            inputs:
+              command: build
+              dockerfile: "**/Dockerfile.linux.mailhog"
+              arguments: "--build-arg version=$(version) -t $(docker_repo):linux-amd64-mailhog-$(tag)"
           - task: DotNetCoreCLI@2
             displayName: Build Test Project for Playwright
             inputs:
@@ -779,6 +785,15 @@ stages:
               command: push
               tags: |
                 linux-amd64-$(tag)
+          - task: Docker@2
+            displayName: Push MailHog-compatible image
+            condition: or(eq(variables['isreleasebuild'], true), eq(variables['iscibuild'], true))
+            inputs:
+              containerRegistry: $(docker_registry)
+              repository: $(docker_repo)
+              command: push
+              tags: |
+                linux-amd64-mailhog-$(tag)
       - job: DockerBuildLinuxArm64
         displayName: DockerBuild - Linux - ARM64
         pool:
@@ -827,6 +842,12 @@ stages:
               command: build
               dockerfile: "**/Dockerfile.linux.arm64"
               arguments: "--platform linux/arm64 --build-arg version=$(version) -t $(docker_repo):linux-arm64-$(tag)"
+          - task: Docker@2
+            displayName: Build MailHog-compatible image
+            inputs:
+              command: build
+              dockerfile: "**/Dockerfile.linux.mailhog"
+              arguments: "--platform linux/arm64 --build-arg version=$(version) -t $(docker_repo):linux-arm64-mailhog-$(tag)"
           # E2E tests disabled for ARM64 Docker builds due to QEMU emulation issues
           # The ARM64 image builds successfully, but E2E tests fail intermittently when
           # running ARM64 containers on AMD64 hosts via QEMU emulation. This is a known
@@ -873,6 +894,15 @@ stages:
               command: push
               tags: |
                 linux-arm64-$(tag)
+          - task: Docker@2
+            displayName: Push MailHog-compatible image
+            condition: or(eq(variables['isreleasebuild'], true), eq(variables['iscibuild'], true))
+            inputs:
+              containerRegistry: $(docker_registry)
+              repository: $(docker_repo)
+              command: push
+              tags: |
+                linux-arm64-mailhog-$(tag)
       - job: DockerBuildWindows
         displayName: DockerBuild - Windows LTSC 2019
         pool:
@@ -1210,6 +1240,26 @@ stages:
                 ($dockertags.Split(" ", [StringSplitOptions]::RemoveEmptyEntries)) | foreach-object {
                   docker tag $(docker_repo):linux-arm64-$(tag) $(docker_repo):linux-arm64-$_
                   docker push $(docker_repo):linux-arm64-$_
+                }
+
+                if ([bool]::Parse("$(isreleasebuild)")) {
+                    $mailhogTags = "mailhog mailhog-v$($version.Major) mailhog-v$($version.Major).$($version.Minor)"
+                } elseif ([bool]::Parse("$(iscibuild)")) {
+                    $mailhogTags = "mailhog-prerelease"
+                } else {
+                    $mailhogTags = ""
+                }
+
+                docker pull $(docker_repo):linux-amd64-mailhog-$(tag)
+                docker pull $(docker_repo):linux-arm64-mailhog-$(tag)
+
+                ($mailhogTags.Split(" ", [StringSplitOptions]::RemoveEmptyEntries)) | foreach-object {
+                  docker tag $(docker_repo):linux-amd64-mailhog-$(tag) $(docker_repo):linux-amd64-$_
+                  docker push $(docker_repo):linux-amd64-$_
+                  docker tag $(docker_repo):linux-arm64-mailhog-$(tag) $(docker_repo):linux-arm64-$_
+                  docker push $(docker_repo):linux-arm64-$_
+                  docker manifest create $(docker_repo):$_ $(docker_repo):linux-amd64-$_ $(docker_repo):linux-arm64-$_
+                  docker manifest push $(docker_repo):$_
                 }
 
       - job: DockerRelease
