@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
@@ -79,7 +80,30 @@ namespace Rnwood.Smtp4dev.Data
 
         public IQueryable<MessageSummaryProjection> GetMessageSummaries(string mailboxName, string folderName)
         {
-            return dbContext.Messages.Where(m => m.Mailbox.Name == mailboxName && m.MailboxFolder.Name == folderName)
+            // Resolve the folder(s) first and filter messages by folder ID only. Filtering via joins on
+            // mailbox/folder names makes SQLite read and sort every message row of the mailbox, which
+            // reads every message's Data blob (stored inline in the row) and is very slow on large DBs.
+            // Filtering on MailboxFolderId lets it use IX_Messages_MailboxFolderId_ReceivedDate.
+            List<Guid> folderIds = dbContext.MailboxFolders.AsNoTracking()
+                .Where(f => f.Mailbox.Name == mailboxName && f.Name == folderName)
+                .Select(f => f.Id)
+                .ToList();
+
+            IQueryable<Message> messages;
+            if (folderIds.Count == 1)
+            {
+                // Normal case. A plain equality filter allows SQLite to read rows in index order and
+                // stop after the requested page instead of sorting the whole folder.
+                Guid folderId = folderIds[0];
+                messages = dbContext.Messages.Where(m => m.MailboxFolderId == folderId);
+            }
+            else
+            {
+                // Mailbox names are not unique in the schema, so more than one folder can match.
+                messages = dbContext.Messages.Where(m => m.MailboxFolderId.HasValue && folderIds.Contains(m.MailboxFolderId.Value));
+            }
+
+            return messages
                 .Select(m => new MessageSummaryProjection()
                 {
                     Id = m.Id,
