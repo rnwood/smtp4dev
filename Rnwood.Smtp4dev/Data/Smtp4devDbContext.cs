@@ -54,6 +54,15 @@ namespace Rnwood.Smtp4dev.Data
                .WithMany()
                 .OnDelete(DeleteBehavior.SetNull);
 
+            // Message lists and trimming filter by folder/mailbox and order by ReceivedDate.
+            // Without these, SQLite has to read every row (including the large Data blob) to sort.
+            modelBuilder.Entity<Message>()
+                .HasIndex(m => new { m.MailboxFolderId, m.ReceivedDate });
+
+            // MailboxId is a shadow property, so it can only be referenced by name.
+            modelBuilder.Entity<Message>()
+                .HasIndex("MailboxId", nameof(Message.ReceivedDate));
+
             base.OnModelCreating(modelBuilder);
         }
 

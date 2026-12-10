@@ -3,6 +3,7 @@ using Rnwood.Smtp4dev.Controllers;
 using Rnwood.Smtp4dev.Server;
 using Rnwood.SmtpServer;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -287,6 +288,87 @@ namespace Rnwood.Smtp4dev.Tests.Controllers
 
             var result = messagesController.GetSummaries("important-document");
             result.Results.Select(m => m.Id).Should().BeEquivalentTo(new[] { testMessage1.Id });
+        }
+
+        private static async Task<(MessagesController controller, DbModel.Message[] messagesNewestFirst)> CreateSqliteControllerWithMessagesInOneFolder(int count)
+        {
+            var mailbox = new DbModel.Mailbox { Name = MailboxOptions.DEFAULTNAME };
+            var inbox = new DbModel.MailboxFolder { Name = MailboxFolder.INBOX, Mailbox = mailbox };
+            var otherMailbox = new DbModel.Mailbox { Name = "Other" };
+            var otherInbox = new DbModel.MailboxFolder { Name = MailboxFolder.INBOX, Mailbox = otherMailbox };
+            var baseDate = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+            var messages = new List<DbModel.Message>();
+            for (int i = 0; i < count; i++)
+            {
+                DbModel.Message message = await GetTestMessage($"Message {i}");
+                message.Mailbox = mailbox;
+                message.MailboxFolder = inbox;
+                message.ReceivedDate = baseDate.AddMinutes(i);
+                messages.Add(message);
+            }
+
+            // A message in another mailbox which must never be returned.
+            DbModel.Message otherMessage = await GetTestMessage("Other mailbox message");
+            otherMessage.Mailbox = otherMailbox;
+            otherMessage.MailboxFolder = otherInbox;
+            otherMessage.ReceivedDate = baseDate.AddDays(1);
+
+            var context = new Smtp4devDbContext(new SqliteInMemory().ContextOptions);
+            var messagesRepository = new MessagesRepository(Substitute.For<ITaskQueue>(), Substitute.For<NotificationsHub>(), context);
+            context.Messages.AddRange(messages);
+            context.Messages.Add(otherMessage);
+            await context.SaveChangesAsync();
+
+            var controller = new MessagesController(messagesRepository, null, new MimeProcessingService());
+            return (controller, messages.OrderByDescending(m => m.ReceivedDate).ToArray());
+        }
+
+        [Fact]
+        public async Task GetSummaries_Sqlite_PagesInDatabaseOrder()
+        {
+            var (controller, newestFirst) = await CreateSqliteControllerWithMessagesInOneFolder(7);
+
+            var page2 = controller.GetSummaries(null, page: 2, pageSize: 3);
+
+            page2.RowCount.Should().Be(7);
+            page2.PageCount.Should().Be(3);
+            page2.CurrentPage.Should().Be(2);
+            page2.Results.Select(m => m.Id).Should().Equal(newestFirst.Skip(3).Take(3).Select(m => m.Id));
+        }
+
+        [Fact]
+        public async Task GetNewSummaries_Sqlite_ReturnsNewestUpToBookmarkAndPageSize()
+        {
+            var (controller, newestFirst) = await CreateSqliteControllerWithMessagesInOneFolder(6);
+
+            controller.GetNewSummaries(null, pageSize: 4).Select(m => m.Id)
+                .Should().Equal(newestFirst.Take(4).Select(m => m.Id));
+
+            controller.GetNewSummaries(newestFirst[2].Id).Select(m => m.Id)
+                .Should().Equal(newestFirst.Take(2).Select(m => m.Id));
+
+            controller.GetNewSummaries(newestFirst[4].Id, pageSize: 3).Select(m => m.Id)
+                .Should().Equal(newestFirst.Take(3).Select(m => m.Id));
+        }
+
+        [Fact]
+        public async Task GetSummaries_Sqlite_NegativePageSize_ReturnsNoResults()
+        {
+            var (controller, _) = await CreateSqliteControllerWithMessagesInOneFolder(4);
+
+            var result = controller.GetSummaries(null, page: 1, pageSize: -1);
+
+            result.RowCount.Should().Be(4);
+            result.Results.Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task GetNewSummaries_Sqlite_NegativePageSize_ReturnsNoResults()
+        {
+            var (controller, _) = await CreateSqliteControllerWithMessagesInOneFolder(4);
+
+            controller.GetNewSummaries(null, pageSize: -1).Should().BeEmpty();
         }
 
         [Fact]

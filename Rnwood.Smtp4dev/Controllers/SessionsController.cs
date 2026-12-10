@@ -35,7 +35,7 @@ namespace Rnwood.Smtp4dev.Controllers
         public PagedResult<SessionSummary> GetSummaries(int page = 1, int pageSize = 5)
         {
             return dbContext.Sessions.AsNoTracking().OrderByDescending(x => x.StartDate)
-                .Select(m => new SessionSummary(m)).GetPaged(page, pageSize);
+                .GetPaged(page, pageSize, m => new SessionSummary(m));
         }
 
         /// <summary>
