@@ -2,6 +2,8 @@ name: Publish to WinGet - stable builds
 on:
   release:
     types: [published]
+  repository_dispatch:
+    types: [winget-stable]
   workflow_dispatch:
     inputs:
       version:
@@ -10,7 +12,7 @@ on:
         description: Version
 jobs:
   publish:
-    if: github.event_name == 'workflow_dispatch' || (!github.event.release.prerelease && !contains(github.event.release.tag_name, '-ci'))
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch' || (!github.event.release.prerelease && !contains(github.event.release.tag_name, '-ci'))
     permissions:
       contents: read
     runs-on: windows-latest
@@ -20,6 +22,9 @@ jobs:
         shell: pwsh
         run: |
           $releaseTag = "${{ github.event.release.tag_name }}"
+          if ([string]::IsNullOrWhiteSpace($releaseTag)) {
+            $releaseTag = "${{ github.event.client_payload.version }}"
+          }
           if ([string]::IsNullOrWhiteSpace($releaseTag)) {
             $releaseTag = "${{ inputs.version }}"
           }
