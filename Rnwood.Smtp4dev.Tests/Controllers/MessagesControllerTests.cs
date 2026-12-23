@@ -175,6 +175,49 @@ namespace Rnwood.Smtp4dev.Tests.Controllers
             return dbMessage;
         }
 
+        private static async Task<DbModel.Message> GetTestMessageWithRawMime(string rawMessage)
+        {
+            MemoryMessageBuilder memoryMessageBuilder = new MemoryMessageBuilder();
+            memoryMessageBuilder.Recipients.Add("to@message.com");
+            memoryMessageBuilder.From = "from@message.com";
+            memoryMessageBuilder.ReceivedDate = DateTime.Now;
+            using (var messageData = await memoryMessageBuilder.WriteData())
+            {
+                byte[] bytes = Encoding.UTF8.GetBytes(rawMessage);
+                messageData.Write(bytes, 0, bytes.Length);
+            }
+
+            IMessage message = await memoryMessageBuilder.ToMessage();
+            return await new MessageConverter(new MimeProcessingService()).ConvertAsync(message, ["to@message.com"]);
+        }
+
+        private static async Task<DbModel.Message> GetTestMessageWithImageParts()
+        {
+            MimeMessage mimeMessage = new MimeMessage();
+            mimeMessage.From.Add(InternetAddress.Parse("from@message.com"));
+            mimeMessage.To.Add(InternetAddress.Parse("to@message.com"));
+            mimeMessage.Subject = "subject";
+
+            BodyBuilder bodyBuilder = new BodyBuilder();
+            bodyBuilder.TextBody = "Hi";
+            bodyBuilder.Attachments.Add("logo.svg", new MemoryStream(Encoding.UTF8.GetBytes("<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>")), new ContentType("image", "svg+xml"));
+            bodyBuilder.Attachments.Add("logo.png", new MemoryStream(new byte[] { 0x89, 0x50, 0x4E, 0x47 }), new ContentType("image", "png"));
+
+            mimeMessage.Body = bodyBuilder.ToMessageBody();
+
+            MemoryMessageBuilder memoryMessageBuilder = new MemoryMessageBuilder();
+            memoryMessageBuilder.Recipients.Add("to@message.com");
+            memoryMessageBuilder.From = "from@message.com";
+            memoryMessageBuilder.ReceivedDate = DateTime.Now;
+            using (var messageData = await memoryMessageBuilder.WriteData())
+            {
+                mimeMessage.WriteTo(messageData);
+            }
+
+            IMessage message = await memoryMessageBuilder.ToMessage();
+            return await new MessageConverter(new MimeProcessingService()).ConvertAsync(message, ["to@message.com"]);
+        }
+
         private static async Task<DbModel.Message> GetTestMessage_QuotedPrintable(Encoding encoding)
         {
             MimeMessage mimeMessage = new MimeMessage();
@@ -399,6 +442,83 @@ namespace Rnwood.Smtp4dev.Tests.Controllers
             var stringResult = await new StreamReader(result.FileStream, Encoding.UTF8).ReadToEndAsync();
 
             Assert.Equal(testMessage1File2Content, stringResult);
+        }
+
+        [Fact]
+        public async Task GetPartContent_WhenNotDownload_OnlySafeImageTypesStayInline()
+        {
+            DbModel.Message dbMessage = await GetTestMessageWithImageParts();
+            ApiModel.Message apiMessage = new ApiModel.Message(dbMessage);
+
+            var parts = apiMessage.Parts.Flatten(p => p.ChildParts).ToList();
+            var svgPart = parts.Single(p => p.MimeEntity.ContentType.MimeType == "image/svg+xml");
+            var pngPart = parts.Single(p => p.MimeEntity.ContentType.MimeType == "image/png");
+
+            // Scriptable/untrusted types must not be served inline: a non-empty FileDownloadName
+            // makes FileStreamResult send "Content-Disposition: attachment".
+            var svgResult = ApiModel.Message.GetPartContent(apiMessage, svgPart.Id);
+            Assert.False(string.IsNullOrWhiteSpace(svgResult.FileDownloadName));
+
+            // Safe raster images stay inline (no forced download) so the preview still works.
+            var pngResult = ApiModel.Message.GetPartContent(apiMessage, pngPart.Id);
+            Assert.True(string.IsNullOrEmpty(pngResult.FileDownloadName));
+
+            // Explicit downloads keep their behavior for every type.
+            var svgDownload = ApiModel.Message.GetPartContent(apiMessage, svgPart.Id, download: true);
+            Assert.Equal("logo.svg", svgDownload.FileDownloadName);
+        }
+
+        [Theory]
+        [InlineData("image/png", true)]
+        [InlineData("image/jpeg", true)]
+        [InlineData("image/gif", true)]
+        [InlineData("image/webp", true)]
+        [InlineData("image/svg+xml", false)]
+        [InlineData("image/bmp", false)]
+        [InlineData("text/html", false)]
+        [InlineData("application/pdf", false)]
+        [InlineData("application/octet-stream", false)]
+        public async Task GetPartContent_WhenNotDownload_OnlyAllowlistedTypesStayInline(string mimeType, bool expectInline)
+        {
+            string rawMessage =
+                "From: from@message.com\r\n" +
+                "To: to@message.com\r\n" +
+                "Subject: subject\r\n" +
+                "MIME-Version: 1.0\r\n" +
+                $"Content-Type: {mimeType}; name=part.bin\r\n" +
+                "Content-Disposition: inline; filename=part.bin\r\n" +
+                "\r\n" +
+                "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(document.domain)</script></svg>";
+
+            ApiModel.Message apiMessage = new ApiModel.Message(await GetTestMessageWithRawMime(rawMessage));
+            var result = ApiModel.Message.GetPartContent(apiMessage, "0");
+
+            Assert.Equal(expectInline, string.IsNullOrEmpty(result.FileDownloadName));
+        }
+
+        [Theory]
+        [InlineData("Content-Type: image/svg+xml; name=\"\"\r\nContent-Disposition: inline; filename=\"\"")]
+        [InlineData("Content-Type: image/svg+xml\r\nContent-Disposition: inline; filename=\"\"")]
+        [InlineData("Content-Type: image/svg+xml; name=\"\"\r\nContent-Disposition: inline")]
+        [InlineData("Content-Type: image/svg+xml\r\nContent-Disposition: inline; filename*=utf-8''%20")]
+        public async Task GetPartContent_WhenNotDownload_EmptyOrWhitespaceFileNameStillForcesAttachment(string partHeaders)
+        {
+            string rawMessage =
+                "From: from@message.com\r\n" +
+                "To: to@message.com\r\n" +
+                "Subject: subject\r\n" +
+                "MIME-Version: 1.0\r\n" +
+                partHeaders + "\r\n" +
+                "\r\n" +
+                "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(document.domain)</script></svg>";
+
+            ApiModel.Message apiMessage = new ApiModel.Message(await GetTestMessageWithRawMime(rawMessage));
+
+            var inlineResult = ApiModel.Message.GetPartContent(apiMessage, "0");
+            Assert.False(string.IsNullOrWhiteSpace(inlineResult.FileDownloadName));
+
+            var downloadResult = ApiModel.Message.GetPartContent(apiMessage, "0", download: true);
+            Assert.False(string.IsNullOrWhiteSpace(downloadResult.FileDownloadName));
         }
 
         [Theory]
