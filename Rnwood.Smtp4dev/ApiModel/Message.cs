@@ -166,22 +166,45 @@ namespace Rnwood.Smtp4dev.ApiModel
 
         }
 
+        // Raster image types that are safe to serve inline when download=false. Anything else,
+        // including image/svg+xml and text/html, is served as a download so untrusted message
+        // content can never be rendered as an active document on the app's origin.
+        private static readonly HashSet<string> InlineSafeContentTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "image/png", "image/jpeg", "image/gif", "image/webp"
+        };
+
+        private static string GetDownloadFileName(MimePart mimePart, MimeEntity contentEntity, string mimeType)
+        {
+            string fileName = mimePart.FileName;
+            if (!string.IsNullOrWhiteSpace(fileName))
+            {
+                return fileName;
+            }
+
+            string extension = MimeTypes.TryGetExtension(mimeType, out string extn) ? extn : "";
+            if (!string.IsNullOrWhiteSpace(contentEntity.ContentId))
+            {
+                return contentEntity.ContentId + extension;
+            }
+
+            return "part" + extension;
+        }
+
         internal static FileStreamResult GetPartContent(Message result, string cid, bool download= false)
         {
             var contentEntity = GetPart(result, cid);
+            var mimeType = contentEntity.ContentType?.MimeType ?? "application/text";
+            string fileDownloadName = null;
 
             if (contentEntity is MimePart mimePart && mimePart.Content != null)
             {
-                string fileDownloadName = null;
-
-                if (download)
+                if (download || !InlineSafeContentTypes.Contains(mimeType))
                 {
-                    fileDownloadName = mimePart.FileName ??
-                                       ((contentEntity.ContentId ?? "content") + (MimeTypes.TryGetExtension(mimePart.ContentType.MimeType, out string extn) ? extn : ""));
+                    fileDownloadName = GetDownloadFileName(mimePart, contentEntity, mimeType);
                 }
 
-
-                return new FileStreamResult(mimePart.Content.Open(), contentEntity.ContentType?.MimeType ?? "application/text")
+                return new FileStreamResult(mimePart.Content.Open(), mimeType)
                 {
                     FileDownloadName = fileDownloadName
                 };
@@ -192,7 +215,16 @@ namespace Rnwood.Smtp4dev.ApiModel
                 contentEntity.WriteTo(outputStream, true);
                 outputStream.Seek(0, SeekOrigin.Begin);
 
-                return new FileStreamResult(outputStream, contentEntity.ContentType?.MimeType ?? "application/text");
+                if (download || !InlineSafeContentTypes.Contains(mimeType))
+                {
+                    string extension = MimeTypes.TryGetExtension(mimeType, out string extn) ? extn : "";
+                    fileDownloadName = "part" + extension;
+                }
+
+                return new FileStreamResult(outputStream, mimeType)
+                {
+                    FileDownloadName = fileDownloadName
+                };
             }
         }
 

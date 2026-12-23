@@ -1,6 +1,6 @@
 <template>
     <div v-if="isPreviewable && contentUrl" class="messagepartpreview hfillpanel">
-        <iframe :src="contentUrl" frameborder="0" class="fill" />
+        <iframe :src="contentUrl" frameborder="0" class="fill" sandbox />
     </div>
     <div v-else class="fill nodetails centrecontents">
         <div>Not previewable.</div>
@@ -12,6 +12,8 @@
     import MessageEntitySummary from '../ApiClient/MessageEntitySummary';
     import Message from '../ApiClient/Message';
     import MessagesController from '../ApiClient/MessagesController';
+
+    const previewableContentTypes = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 
     @Component({})
     class MessagePartPreview extends Vue {
@@ -27,8 +29,8 @@
     }
 
     get isPreviewable(): boolean {
-    // Add more types as needed (e.g., text/html, text/plain, application/pdf)
-    return this.contentType.startsWith('image/') || this.contentType === 'application/pdf';
+    // Keep in sync with the server-side inline allowlist: only passive raster images are previewed.
+    return previewableContentTypes.has(this.contentType);
     }
 
     get contentUrl(): string | null {

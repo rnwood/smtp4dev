@@ -339,6 +339,12 @@ namespace Rnwood.Smtp4dev
                 await notificationsHub.OnServerLogReceived(logEntry);
             };
 
+            app.Use(async (context, next) =>
+            {
+                context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+                await next();
+            });
+
             app.UseRouting();
 
             Action<IApplicationBuilder> configure = subdir =>
