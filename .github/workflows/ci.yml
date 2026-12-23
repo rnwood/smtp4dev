@@ -175,7 +175,7 @@ jobs:
       - name: Pin .NET SDK
         shell: pwsh
         run: |
-          @{ sdk = @{ version = $env:DOTNET_VERSION; rollForward = 'latestPatch' } } | ConvertTo-Json | Set-Content -Path global.json -Encoding utf8
+          @{ sdk = @{ version = $env:DOTNET_VERSION; rollForward = 'disable' } } | ConvertTo-Json | Set-Content -Path global.json -Encoding utf8
 
       - name: Cache NuGet packages
         uses: actions/cache@v4
@@ -528,7 +528,7 @@ jobs:
       - name: Pin .NET SDK
         shell: pwsh
         run: |
-          @{ sdk = @{ version = $env:DOTNET_VERSION; rollForward = 'latestPatch' } } | ConvertTo-Json | Set-Content -Path global.json -Encoding utf8
+          @{ sdk = @{ version = $env:DOTNET_VERSION; rollForward = 'disable' } } | ConvertTo-Json | Set-Content -Path global.json -Encoding utf8
 
       - name: Cache NuGet packages
         uses: actions/cache@v4
@@ -573,7 +573,7 @@ jobs:
       - name: Pin .NET SDK
         shell: pwsh
         run: |
-          @{ sdk = @{ version = $env:DOTNET_VERSION; rollForward = 'latestPatch' } } | ConvertTo-Json | Set-Content -Path global.json -Encoding utf8
+          @{ sdk = @{ version = $env:DOTNET_VERSION; rollForward = 'disable' } } | ConvertTo-Json | Set-Content -Path global.json -Encoding utf8
 
       - name: Cache NuGet packages
         uses: actions/cache@v4
@@ -610,11 +610,14 @@ jobs:
           New-Item -ItemType Directory -Path "${{ runner.temp }}/e2e" -Force | Out-Null
           Expand-Archive -Path "${{ github.workspace }}/artifact-staging/win-x64-desktop/Rnwood.Smtp4dev.Desktop.zip" -DestinationPath "${{ runner.temp }}/e2e" -Force
 
+      - name: Build Desktop Tests
+        run: dotnet build Rnwood.Smtp4dev.Desktop.Tests/Rnwood.Smtp4dev.Desktop.Tests.csproj -c Release -m:1
+
       - name: Run Tests
         env:
           SMTP4DEV_E2E_WORKINGDIR: ${{ runner.temp }}/e2e
           SMTP4DEV_E2E_BINARY: ${{ runner.temp }}/e2e/Rnwood.Smtp4dev.Desktop
-        run: dotnet test Rnwood.Smtp4dev.Desktop.Tests --configuration Release --logger trx --results-directory "${{ runner.temp }}/test-results/Rnwood.Smtp4dev.Desktop"
+        run: dotnet test Rnwood.Smtp4dev.Desktop.Tests --configuration Release --no-build --logger trx --results-directory "${{ runner.temp }}/test-results/Rnwood.Smtp4dev.Desktop"
 
       - name: Upload Rnwood.Smtp4dev.Desktop test results
         if: ${{ always() }}
@@ -652,7 +655,7 @@ jobs:
       - name: Pin .NET SDK
         shell: pwsh
         run: |
-          @{ sdk = @{ version = $env:DOTNET_VERSION; rollForward = 'latestPatch' } } | ConvertTo-Json | Set-Content -Path global.json -Encoding utf8
+          @{ sdk = @{ version = $env:DOTNET_VERSION; rollForward = 'disable' } } | ConvertTo-Json | Set-Content -Path global.json -Encoding utf8
 
       - name: Cache NuGet packages
         uses: actions/cache@v4
@@ -845,7 +848,7 @@ jobs:
       - name: Pin .NET SDK
         shell: pwsh
         run: |
-          @{ sdk = @{ version = $env:DOTNET_VERSION; rollForward = 'latestPatch' } } | ConvertTo-Json | Set-Content -Path global.json -Encoding utf8
+          @{ sdk = @{ version = $env:DOTNET_VERSION; rollForward = 'disable' } } | ConvertTo-Json | Set-Content -Path global.json -Encoding utf8
 
       - name: Cache NuGet packages
         uses: actions/cache@v4
@@ -901,7 +904,7 @@ jobs:
       - name: Pin .NET SDK
         shell: pwsh
         run: |
-          @{ sdk = @{ version = $env:DOTNET_VERSION; rollForward = 'latestPatch' } } | ConvertTo-Json | Set-Content -Path global.json -Encoding utf8
+          @{ sdk = @{ version = $env:DOTNET_VERSION; rollForward = 'disable' } } | ConvertTo-Json | Set-Content -Path global.json -Encoding utf8
 
       - name: Cache NuGet packages
         uses: actions/cache@v4
@@ -1151,7 +1154,7 @@ jobs:
       - name: Pin .NET SDK
         shell: pwsh
         run: |
-          @{ sdk = @{ version = $env:DOTNET_VERSION; rollForward = 'latestPatch' } } | ConvertTo-Json | Set-Content -Path global.json -Encoding utf8
+          @{ sdk = @{ version = $env:DOTNET_VERSION; rollForward = 'disable' } } | ConvertTo-Json | Set-Content -Path global.json -Encoding utf8
 
       - name: Create or update GitHub release
         shell: pwsh
