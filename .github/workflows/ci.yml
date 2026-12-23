@@ -172,6 +172,11 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
+      - name: Pin .NET SDK
+        shell: pwsh
+        run: |
+          @{ sdk = @{ version = $env:DOTNET_VERSION; rollForward = 'latestPatch' } } | ConvertTo-Json | Set-Content -Path global.json -Encoding utf8
+
       - name: Cache NuGet packages
         uses: actions/cache@v4
         with:
@@ -193,7 +198,16 @@ jobs:
         run: dotnet build Rnwood.Smtp4dev/Rnwood.Smtp4dev.csproj -c Release ${{ matrix.buildArgs }} -p:version=${{ needs.init.outputs.version }}
 
       - name: Publish ${{ matrix.platformName }}
-        run: dotnet publish Rnwood.Smtp4dev/Rnwood.Smtp4dev.csproj -c Release ${{ matrix.buildArgs }} -p:version=${{ needs.init.outputs.version }} -o "${{ github.workspace }}/artifact-staging/${{ matrix.platformName }}"
+        run: dotnet publish Rnwood.Smtp4dev/Rnwood.Smtp4dev.csproj -c Release ${{ matrix.buildArgs }} -p:version=${{ needs.init.outputs.version }} -o "${{ runner.temp }}/publish/${{ matrix.platformName }}"
+
+      - name: Package ${{ matrix.platformName }}
+        shell: pwsh
+        run: |
+          $publishDir = "${{ runner.temp }}/publish/${{ matrix.platformName }}"
+          $outputDir = "${{ github.workspace }}/artifact-staging/${{ matrix.platformName }}"
+          New-Item -ItemType Directory -Path $outputDir -Force | Out-Null
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::CreateFromDirectory($publishDir, (Join-Path $outputDir 'Rnwood.Smtp4dev.zip'))
 
       - name: Extract files for E2E tests
         if: ${{ success() && matrix.runTests == true }}
@@ -511,6 +525,11 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
+      - name: Pin .NET SDK
+        shell: pwsh
+        run: |
+          @{ sdk = @{ version = $env:DOTNET_VERSION; rollForward = 'latestPatch' } } | ConvertTo-Json | Set-Content -Path global.json -Encoding utf8
+
       - name: Cache NuGet packages
         uses: actions/cache@v4
         with:
@@ -551,6 +570,11 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
+      - name: Pin .NET SDK
+        shell: pwsh
+        run: |
+          @{ sdk = @{ version = $env:DOTNET_VERSION; rollForward = 'latestPatch' } } | ConvertTo-Json | Set-Content -Path global.json -Encoding utf8
+
       - name: Cache NuGet packages
         uses: actions/cache@v4
         with:
@@ -569,7 +593,16 @@ jobs:
             npm-${{ runner.os }}-
 
       - name: Build .NET Core - win-x64-desktop
-        run: dotnet publish "Rnwood.Smtp4dev.Desktop/Rnwood.Smtp4dev.Desktop.csproj" -c Release -r win-x64 -p:version=${{ needs.init.outputs.version }} --self-contained -p:PublishSingleFile=true -o "${{ github.workspace }}/artifact-staging/win-x64-desktop"
+        run: dotnet publish "Rnwood.Smtp4dev.Desktop/Rnwood.Smtp4dev.Desktop.csproj" -c Release -r win-x64 -p:version=${{ needs.init.outputs.version }} --self-contained -p:PublishSingleFile=true -o "${{ runner.temp }}/publish/win-x64-desktop"
+
+      - name: Package win-x64-desktop
+        shell: pwsh
+        run: |
+          $publishDir = "${{ runner.temp }}/publish/win-x64-desktop"
+          $outputDir = "${{ github.workspace }}/artifact-staging/win-x64-desktop"
+          New-Item -ItemType Directory -Path $outputDir -Force | Out-Null
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::CreateFromDirectory($publishDir, (Join-Path $outputDir 'Rnwood.Smtp4dev.Desktop.zip'))
 
       - name: Extract files for E2E tests
         shell: pwsh
@@ -615,6 +648,11 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Pin .NET SDK
+        shell: pwsh
+        run: |
+          @{ sdk = @{ version = $env:DOTNET_VERSION; rollForward = 'latestPatch' } } | ConvertTo-Json | Set-Content -Path global.json -Encoding utf8
 
       - name: Cache NuGet packages
         uses: actions/cache@v4
@@ -804,6 +842,11 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
+      - name: Pin .NET SDK
+        shell: pwsh
+        run: |
+          @{ sdk = @{ version = $env:DOTNET_VERSION; rollForward = 'latestPatch' } } | ConvertTo-Json | Set-Content -Path global.json -Encoding utf8
+
       - name: Cache NuGet packages
         uses: actions/cache@v4
         with:
@@ -854,6 +897,11 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Pin .NET SDK
+        shell: pwsh
+        run: |
+          @{ sdk = @{ version = $env:DOTNET_VERSION; rollForward = 'latestPatch' } } | ConvertTo-Json | Set-Content -Path global.json -Encoding utf8
 
       - name: Cache NuGet packages
         uses: actions/cache@v4
@@ -1099,6 +1147,11 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Pin .NET SDK
+        shell: pwsh
+        run: |
+          @{ sdk = @{ version = $env:DOTNET_VERSION; rollForward = 'latestPatch' } } | ConvertTo-Json | Set-Content -Path global.json -Encoding utf8
 
       - name: Create or update GitHub release
         shell: pwsh
