@@ -3,6 +3,8 @@ name: Cleanup Releases
 on:
   release:
     types: [published]
+  repository_dispatch:
+    types: [cleanup-releases]
   workflow_dispatch:
 
 jobs:

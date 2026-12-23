@@ -131,7 +131,7 @@ npm run lint
 ### Important Files
 - `Rnwood.Smtp4dev/appsettings.json` - Main configuration with extensive documentation
 - `Rnwood.Smtp4dev/ClientApp/package.json` - Frontend dependencies and scripts
-- `azure-pipelines.yml` - CI/CD pipeline configuration
+- `.github/workflows/ci.yml` - CI/CD pipeline configuration
 - `Rnwood.Smtp4dev/ClientApp/vite.config.js` - Frontend build configuration
 - `docs/` - Documentation for users
 
@@ -229,7 +229,7 @@ type(optional-scope): description
 
 ## Integration with CI/CD
 
-The project uses Azure Pipelines (`azure-pipelines.yml`) with:
+The project uses GitHub Actions (`.github/workflows/ci.yml`) with:
 - Multi-platform builds (Windows, Linux, macOS)
 - Docker image creation
 - NuGet package publishing

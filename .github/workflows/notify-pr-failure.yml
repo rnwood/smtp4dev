@@ -1,0 +1,142 @@
+name: Notify PR Build Failure
+
+on:
+  workflow_run:
+    workflows:
+      - Build and Release
+    types:
+      - completed
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+jobs:
+  notify_on_failure:
+    name: Notify Copilot of Build Failure
+    if: ${{ github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'failure' }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - name: Comment on PR to notify Copilot
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          SOURCE_COMMIT_ID: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
+          FALLBACK_COMMIT_ID: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $repoOwner = "rnwood"
+          $repoName = "smtp4dev"
+          $prNumber = $env:PR_NUMBER
+          $runId = $env:RUN_ID
+          $runUrl = $env:RUN_URL
+          $sourceCommitId = $env:SOURCE_COMMIT_ID
+          if ([string]::IsNullOrWhiteSpace($sourceCommitId)) {
+            $sourceCommitId = $env:FALLBACK_COMMIT_ID
+          }
+          $shortSha = if ($sourceCommitId.Length -ge 7) { $sourceCommitId.Substring(0, 7) } else { $sourceCommitId }
+
+          if ([string]::IsNullOrWhiteSpace($env:GITHUB_TOKEN)) {
+            Write-Warning "GITHUB_TOKEN is unavailable; skipping Copilot failure notification."
+            exit 0
+          }
+
+          $headers = @{
+            'Authorization' = "token $env:GITHUB_TOKEN"
+            'Accept' = 'application/vnd.github.v3+json'
+            'User-Agent' = 'GitHub-Actions-Pipeline'
+          }
+
+          if ([string]::IsNullOrWhiteSpace($prNumber)) {
+            try {
+              $commitUri = "https://api.github.com/repos/$repoOwner/$repoName/commits/$($env:FALLBACK_COMMIT_ID)/pulls"
+              $associatedPrs = Invoke-RestMethod -Uri $commitUri -Headers $headers -Method Get
+              $prNumber = ($associatedPrs | Select-Object -First 1).number
+            } catch {
+              Write-Warning "Could not determine PR number from workflow run; skipping notification."
+              exit 0
+            }
+          }
+
+          # Check if PR is assigned to copilot before proceeding
+          try {
+            $prUri = "https://api.github.com/repos/$repoOwner/$repoName/pulls/$prNumber"
+            $prDetails = Invoke-RestMethod -Uri $prUri -Headers $headers -Method Get
+
+            # Check if copilot is assigned to this PR
+            $copilotAssigned = $prDetails.assignees | Where-Object { $_.login -eq "copilot" }
+
+            if (-not $copilotAssigned) {
+              Write-Host "PR #$prNumber is not assigned to @copilot. Skipping notification."
+              exit 0
+            }
+
+            Write-Host "PR #$prNumber is assigned to @copilot. Proceeding with notification."
+          } catch {
+            $statusCode = "unavailable"
+            if ($null -ne $_.Exception.Response -and $null -ne $_.Exception.Response.StatusCode) {
+              $statusCode = [string]$_.Exception.Response.StatusCode
+            }
+            Write-Warning "GitHub PR assignee lookup failed (HTTP $statusCode); proceeding with a notification attempt. Response details omitted."
+          }
+
+          $commentBody = @'
+          @copilot The build triggered by this PR has failed. **Please use the GitHub Actions API to investigate and fix the issues.**
+
+          **🚨 IMPORTANT: Only proceed if this is the most recent commit on your branch. If a newer commit exists, ignore this notification.**
+
+          **Build Details:**
+          - Run ID: __RUN_ID__
+          - Run URL: __RUN_URL__
+          - Commit: __SHORT_SHA__
+          - Build Status: FAILED
+
+          **Instructions for @copilot:**
+          1. **First verify this is the latest commit** - If __SHORT_SHA__ is not the most recent commit in this PR branch, ignore this notification
+          2. **Use GitHub Actions API / CLI to get build details and failures:**
+             ```bash
+             # Get workflow run overview
+             gh run view __RUN_ID__ --repo rnwood/smtp4dev --json status,conclusion,headSha
+
+             # List failed jobs and failed steps
+             gh run view __RUN_ID__ --repo rnwood/smtp4dev --json jobs --jq '.jobs[] | select(.conclusion == "failure") | {name: .name, failedSteps: [.steps[] | select(.conclusion == "failure") | .name]}'
+
+             # View failed logs
+             gh run view __RUN_ID__ --repo rnwood/smtp4dev --log-failed
+             ```
+          3. **Analyze the error messages** from the API responses to identify compilation errors, test failures, or other issues
+          4. **Make targeted fixes** based on the specific error messages found
+          5. **Build locally** after making fixes to verify the solution
+
+          **The GitHub Actions API provides comprehensive build failure information without requiring browser access.**
+          '@
+          $commentBody = $commentBody.Replace('__RUN_ID__', $runId).Replace('__RUN_URL__', $runUrl).Replace('__SHORT_SHA__', $shortSha)
+
+          $headers = @{
+            'Authorization' = "token $env:GITHUB_TOKEN"
+            'Accept' = 'application/vnd.github.v3+json'
+            'User-Agent' = 'GitHub-Actions-Pipeline'
+          }
+
+          $body = @{
+            body = $commentBody
+          } | ConvertTo-Json -Depth 10
+
+          $uri = "https://api.github.com/repos/$repoOwner/$repoName/issues/$prNumber/comments"
+
+          try {
+            $response = Invoke-RestMethod -Uri $uri -Method Post -Headers $headers -Body $body -ContentType 'application/json'
+            Write-Host "Successfully posted comment to PR #$prNumber"
+            Write-Host "Comment URL: $($response.html_url)"
+          } catch {
+            $statusCode = "unavailable"
+            if ($null -ne $_.Exception.Response -and $null -ne $_.Exception.Response.StatusCode) {
+              $statusCode = [string]$_.Exception.Response.StatusCode
+            }
+            Write-Warning "Failed to post Copilot failure notification to PR #$prNumber (HTTP $statusCode). Response details omitted; notification failure is non-fatal."
+          }
