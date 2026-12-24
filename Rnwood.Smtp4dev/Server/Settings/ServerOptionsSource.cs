@@ -14,6 +14,7 @@ namespace Rnwood.Smtp4dev.Server.Settings
     public record ServerOptionsSource
     {
         public string Urls { get; set; }
+        public string PublicOrigin { get; set; }
 
         public int? Port { get; set; }
         public bool? AllowRemoteConnections { get; set; }

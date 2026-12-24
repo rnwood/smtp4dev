@@ -9,9 +9,11 @@ using System.Reflection;
 using System.Text;
 using System.Threading.Tasks;
 using AngleSharp.Io;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using MimeKit.Encodings;
 using NSubstitute;
 using Rnwood.Smtp4dev.Data;
@@ -20,11 +22,235 @@ using Rnwood.Smtp4dev.Tests.DBMigrations.Helpers;
 using Xunit;
 using Rnwood.Smtp4dev.Server.Settings;
 using Rnwood.Smtp4dev.DbModel;
+using AppServerOptions = Rnwood.Smtp4dev.Server.Settings.ServerOptions;
 
 namespace Rnwood.Smtp4dev.Tests.Controllers
 {
     public class MessagesControllerTests
     {
+        [Fact]
+        public async Task Send_CrossOriginRequest_IsRejected()
+        {
+            var server = Substitute.For<ISmtp4devServer>();
+            var controller = new MessagesController(
+                Substitute.For<IMessagesRepository>(),
+                server,
+                new MimeProcessingService())
+            {
+                ControllerContext = new ControllerContext
+                {
+                    HttpContext = new DefaultHttpContext()
+                }
+            };
+            controller.Request.Scheme = "https";
+            controller.Request.Host = new HostString("smtp4dev.example");
+            controller.Request.Headers["Origin"] = "https://attacker.example";
+
+            var result = await controller.Send(
+                "recipient@example.test",
+                null,
+                null,
+                "sender@example.test",
+                false,
+                "subject",
+                "message");
+
+            var statusResult = Assert.IsType<StatusCodeResult>(result);
+            Assert.Equal(StatusCodes.Status403Forbidden, statusResult.StatusCode);
+            Assert.Empty(server.ReceivedCalls());
+        }
+
+        [Fact]
+        public async Task Send_CrossOriginRefererOnly_IsRejected()
+        {
+            var server = Substitute.For<ISmtp4devServer>();
+            var controller = new MessagesController(
+                Substitute.For<IMessagesRepository>(),
+                server,
+                new MimeProcessingService())
+            {
+                ControllerContext = new ControllerContext
+                {
+                    HttpContext = new DefaultHttpContext()
+                }
+            };
+            controller.Request.Scheme = "https";
+            controller.Request.Host = new HostString("smtp4dev.example");
+            controller.Request.Headers["Referer"] = "https://attacker.example/";
+
+            var result = await controller.Send(
+                "recipient@example.test",
+                null,
+                null,
+                "sender@example.test",
+                false,
+                "subject",
+                "message");
+
+            var statusResult = Assert.IsType<StatusCodeResult>(result);
+            Assert.Equal(StatusCodes.Status403Forbidden, statusResult.StatusCode);
+            Assert.Empty(server.ReceivedCalls());
+        }
+
+        [Fact]
+        public async Task Send_SameOriginRequest_IsAllowed()
+        {
+            var server = Substitute.For<ISmtp4devServer>();
+            var controller = new MessagesController(
+                Substitute.For<IMessagesRepository>(),
+                server,
+                new MimeProcessingService())
+            {
+                ControllerContext = new ControllerContext
+                {
+                    HttpContext = new DefaultHttpContext()
+                }
+            };
+            controller.Request.Scheme = "https";
+            controller.Request.Host = new HostString("smtp4dev.example");
+            controller.Request.Headers["Origin"] = "https://smtp4dev.example";
+
+            var result = await controller.Send(
+                "recipient@example.test",
+                null,
+                null,
+                "sender@example.test",
+                false,
+                "subject",
+                "message");
+
+            Assert.IsType<OkResult>(result);
+            Assert.Single(server.ReceivedCalls());
+        }
+
+        [Fact]
+        public async Task Send_WithoutOriginOrReferer_IsAllowedForNonBrowserClient()
+        {
+            var server = Substitute.For<ISmtp4devServer>();
+            var controller = new MessagesController(
+                Substitute.For<IMessagesRepository>(),
+                server,
+                new MimeProcessingService())
+            {
+                ControllerContext = new ControllerContext
+                {
+                    HttpContext = new DefaultHttpContext()
+                }
+            };
+
+            var result = await controller.Send(
+                "recipient@example.test",
+                null,
+                null,
+                "sender@example.test",
+                false,
+                "subject",
+                "message");
+
+            Assert.IsType<OkResult>(result);
+            Assert.Single(server.ReceivedCalls());
+        }
+
+        [Fact]
+        public async Task Send_SameOriginOriginWithCrossOriginReferer_IsRejected()
+        {
+            var server = Substitute.For<ISmtp4devServer>();
+            var controller = new MessagesController(
+                Substitute.For<IMessagesRepository>(),
+                server,
+                new MimeProcessingService())
+            {
+                ControllerContext = new ControllerContext
+                {
+                    HttpContext = new DefaultHttpContext()
+                }
+            };
+            controller.Request.Scheme = "https";
+            controller.Request.Host = new HostString("smtp4dev.example");
+            controller.Request.Headers["Origin"] = "https://smtp4dev.example";
+            controller.Request.Headers["Referer"] = "https://attacker.example/";
+
+            var result = await controller.Send(
+                "recipient@example.test",
+                null,
+                null,
+                "sender@example.test",
+                false,
+                "subject",
+                "message");
+
+            var statusResult = Assert.IsType<StatusCodeResult>(result);
+            Assert.Equal(StatusCodes.Status403Forbidden, statusResult.StatusCode);
+            Assert.Empty(server.ReceivedCalls());
+        }
+
+        [Fact]
+        public async Task Send_ConfiguredPublicOrigin_AllowsReverseProxyRequest()
+        {
+            var server = Substitute.For<ISmtp4devServer>();
+            var serverOptions = Substitute.For<IOptionsMonitor<AppServerOptions>>();
+            serverOptions.CurrentValue.Returns(new AppServerOptions { PublicOrigin = "https://smtp4dev.example" });
+            var controller = new MessagesController(
+                Substitute.For<IMessagesRepository>(),
+                server,
+                new MimeProcessingService(),
+                serverOptions)
+            {
+                ControllerContext = new ControllerContext
+                {
+                    HttpContext = new DefaultHttpContext()
+                }
+            };
+            controller.Request.Scheme = "http";
+            controller.Request.Host = new HostString("smtp4dev.internal");
+            controller.Request.Headers["Origin"] = "https://smtp4dev.example";
+
+            var result = await controller.Send(
+                "recipient@example.test",
+                null,
+                null,
+                "sender@example.test",
+                false,
+                "subject",
+                "message");
+
+            Assert.IsType<OkResult>(result);
+            Assert.Single(server.ReceivedCalls());
+        }
+
+        [Fact]
+        public async Task Reply_CrossOriginRequest_IsRejected()
+        {
+            var server = Substitute.For<ISmtp4devServer>();
+            var controller = new MessagesController(
+                Substitute.For<IMessagesRepository>(),
+                server,
+                new MimeProcessingService())
+            {
+                ControllerContext = new ControllerContext
+                {
+                    HttpContext = new DefaultHttpContext()
+                }
+            };
+            controller.Request.Scheme = "https";
+            controller.Request.Host = new HostString("smtp4dev.example");
+            controller.Request.Headers["Origin"] = "https://attacker.example";
+
+            var result = await controller.Reply(
+                Guid.NewGuid(),
+                "recipient@example.test",
+                null,
+                null,
+                "sender@example.test",
+                false,
+                "subject",
+                "message");
+
+            var statusResult = Assert.IsType<StatusCodeResult>(result);
+            Assert.Equal(StatusCodes.Status403Forbidden, statusResult.StatusCode);
+            Assert.Empty(server.ReceivedCalls());
+        }
+
         [Fact]
         public async Task GetMessage_ValidMime()
         {

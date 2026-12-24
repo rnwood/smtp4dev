@@ -17,6 +17,7 @@ namespace Rnwood.Smtp4dev.Server.Settings
         private string database = "database.db";
 
         public string Urls { get; set; }
+        public string PublicOrigin { get; set; }
 
         public int Port { get; set; } = 25;
         public bool AllowRemoteConnections { get; set; } = true;

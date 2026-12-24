@@ -21,6 +21,8 @@ using Microsoft.AspNetCore.Http;
 using MimeKit;
 using HtmlAgilityPack;
 using Serilog;
+using Microsoft.Extensions.Options;
+using AppServerOptions = Rnwood.Smtp4dev.Server.Settings.ServerOptions;
 
 namespace Rnwood.Smtp4dev.Controllers
 {
@@ -31,16 +33,86 @@ namespace Rnwood.Smtp4dev.Controllers
     {
         private readonly ILogger log = Log.ForContext<MessagesController>();
         
-        public MessagesController(IMessagesRepository messagesRepository, ISmtp4devServer server, MimeProcessingService mimeProcessingService)
+        public MessagesController(
+            IMessagesRepository messagesRepository,
+            ISmtp4devServer server,
+            MimeProcessingService mimeProcessingService,
+            IOptionsMonitor<AppServerOptions> serverOptions = null)
         {
             this.messagesRepository = messagesRepository;
             this.server = server;
             this.mimeProcessingService = mimeProcessingService;
+            this.serverOptions = serverOptions;
         }
 
         private readonly IMessagesRepository messagesRepository;
         private readonly ISmtp4devServer server;
         private readonly MimeProcessingService mimeProcessingService;
+        private readonly IOptionsMonitor<AppServerOptions> serverOptions;
+
+        private bool IsSameOriginRequest()
+        {
+            string originHeader = Request.Headers["Origin"].ToString();
+            string refererHeader = Request.Headers["Referer"].ToString();
+            string origin = originHeader;
+            if (string.IsNullOrEmpty(origin))
+            {
+                origin = refererHeader;
+            }
+
+            if (string.IsNullOrEmpty(origin))
+            {
+                // Non-browser API clients may not send either header.
+                return true;
+            }
+
+            if (!Uri.TryCreate(origin, UriKind.Absolute, out var originUri))
+            {
+                return false;
+            }
+
+            Uri requestUri;
+            string publicOrigin = serverOptions?.CurrentValue.PublicOrigin;
+            if (!string.IsNullOrWhiteSpace(publicOrigin))
+            {
+                if (!Uri.TryCreate(publicOrigin, UriKind.Absolute, out requestUri)
+                    || (requestUri.Scheme != Uri.UriSchemeHttp && requestUri.Scheme != Uri.UriSchemeHttps)
+                    || !string.IsNullOrEmpty(requestUri.UserInfo)
+                    || requestUri.AbsolutePath != "/"
+                    || !string.IsNullOrEmpty(requestUri.Query)
+                    || !string.IsNullOrEmpty(requestUri.Fragment))
+                {
+                    log.Error("ServerOptions:PublicOrigin must be an absolute HTTP(S) origin without a path, query or fragment.");
+                    return false;
+                }
+            }
+            else if (!Uri.TryCreate($"{Request.Scheme}://{Request.Host}", UriKind.Absolute, out requestUri))
+            {
+                return false;
+            }
+
+            bool originMatchesRequest = originUri.Scheme.Equals(requestUri.Scheme, StringComparison.OrdinalIgnoreCase)
+                && originUri.IdnHost.Equals(requestUri.IdnHost, StringComparison.OrdinalIgnoreCase)
+                && originUri.Port == requestUri.Port;
+            if (!originMatchesRequest)
+            {
+                return false;
+            }
+
+            if (!string.IsNullOrEmpty(originHeader) && !string.IsNullOrEmpty(refererHeader))
+            {
+                if (!Uri.TryCreate(refererHeader, UriKind.Absolute, out var refererUri))
+                {
+                    return false;
+                }
+
+                return refererUri.Scheme.Equals(requestUri.Scheme, StringComparison.OrdinalIgnoreCase)
+                    && refererUri.IdnHost.Equals(requestUri.IdnHost, StringComparison.OrdinalIgnoreCase)
+                    && refererUri.Port == requestUri.Port;
+            }
+
+            return true;
+        }
 
         /// <summary>
         /// Returns all new messages in the INBOX folder since the provided message ID. Returns only the summary without message content.
@@ -200,6 +272,11 @@ namespace Rnwood.Smtp4dev.Controllers
             [FromForm] string bodyHtml = null,
             [FromForm] List<IFormFile> attachments = null)
         {
+            if (!IsSameOriginRequest())
+            {
+                return StatusCode(StatusCodes.Status403Forbidden);
+            }
+
             // Handle different content types
             if (HttpContext.Request.ContentType?.StartsWith("text/html") == true)
             {
@@ -265,6 +342,11 @@ namespace Rnwood.Smtp4dev.Controllers
             [FromForm] string bodyHtml = null,
             [FromForm] List<IFormFile> attachments = null)
         {
+            if (!IsSameOriginRequest())
+            {
+                return StatusCode(StatusCodes.Status403Forbidden);
+            }
+
             // Handle different content types
             if (HttpContext.Request.ContentType?.StartsWith("text/html") == true)
             {
@@ -337,6 +419,11 @@ namespace Rnwood.Smtp4dev.Controllers
         [HttpPost("{id}/relay")]
         public async Task<IActionResult> RelayMessage(Guid id, [FromBody] MessageRelayOptions options)
         {
+            if (!IsSameOriginRequest())
+            {
+                return StatusCode(StatusCodes.Status403Forbidden);
+            }
+
             var message = await GetDbMessage(id, true);
             var relayResult = server.TryRelayMessage(message,
                 options?.OverrideRecipientAddresses?.Length > 0
