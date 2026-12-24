@@ -33,9 +33,9 @@ The PR title validation system automatically checks that all pull requests follo
 
 **Rules:**
 - Type must be lowercase
-- Description must not start with uppercase
+- Description must not start with an uppercase character (enforced by `subjectPattern`)
 - Scope is optional but helpful for context
-- No ending period in description
+- Avoid ending the description with a period (recommended by contributing guidelines; not enforced by the workflow pattern)
 
 ### User Experience
 
@@ -63,7 +63,7 @@ The PR title validation system automatically checks that all pull requests follo
 - `Add email template support` (missing type)
 - `feat: Add new feature` (description starts with uppercase)
 - `feature: add support` (invalid type)
-- `fix(smtp): resolve issue.` (ends with period)
+- `fix(smtp): resolve issue.` (avoid trailing period by convention)
 
 ## Troubleshooting
 

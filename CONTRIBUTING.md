@@ -67,7 +67,7 @@ type(optional-scope): description
 
 ## Development Setup
 
-Please refer to the [developer documentation](./AGENTS.md) for detailed setup instructions.
+Please refer to the [Development Guide](docs/dev/development-guide.md) for architecture, build, run and test instructions, and to [docs/dev/README.md](docs/dev/README.md) for maintainer/release documentation. AI coding agents should follow [AGENTS.md](AGENTS.md).
 
 ## Questions?
 

@@ -3,13 +3,13 @@
 
 [Website](https://smtp4dev.github.io/) · [Documentation](https://smtp4dev.github.io/docs/) · [Email testing guides](https://smtp4dev.github.io/guides/)
 
-A dummy SMTP server for Windows, Linux, Mac OS-X (and maybe elsewhere where .NET Core is available). Lets you test your application without spamming your real customers.
+A dummy SMTP server for Windows, Linux, macOS (and other platforms where .NET 10 is available). Lets you test your application without spamming your real customers.
 
 smtp4dev support many advanced features:
 - OpenAPI/Swagger API
 - IMAP and POP3 access to retrieve and delete messages
 - SMTP session logging
-- **Terminal User Interface (TUI) mode with full functionality**
+- Terminal User Interface (TUI) mode for terminal and SSH environments
 - UTF8 support
 - Viewport size switcher to simulate mobile etc
 - Multipart MIME inspector
@@ -17,7 +17,7 @@ smtp4dev support many advanced features:
 - TLS/SSL with implicit and STARTTLS modes and auto self-signed cert generation
 - Authentication
 - Multiple mailboxes along with rules to control what message goes where
-- Reply, compose and relay messages including rules to auto relay
+- Reply, compose and relay messages (requires a configured relay SMTP server), including automatic-relay rules
 - Scripting expressions including error simulation
 
 *If you're looking for the older v2 Windows only GUI version. [Grab it here](https://github.com/smtp4dev/smtp4dev.github.io/releases/tag/v2.0.10).*
@@ -29,7 +29,7 @@ There are several fake SMTP servers available for development and testing. Here'
 | Feature | smtp4dev | MailHog¹ | MailCatcher² | MailDev³ | FakeSMTP⁴ |
 |---------|----------|----------|-------------|---------|-----------|
 | **Web Interface** | ✅ Advanced | ✅ Basic | ✅ Basic | ✅ Basic | ❌ Desktop GUI |
-| **Terminal UI (TUI)** | ✅ Full-featured | ❌ | ❌ | ❌ | ❌ |
+| **Terminal UI (TUI)** | ✅ Messages and sessions | ❌ | ❌ | ❌ | ❌ |
 | **SMTP Server** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **IMAP Server** | ✅ | ❌ | ❌ | ❌ | ❌ |
 | **API (REST/OpenAPI)** | ✅ Swagger docs | ✅ Basic⁵ | ✅ RESTful⁶ | ✅ Basic⁷ | ❌ |
@@ -125,7 +125,7 @@ Analyze multipart emails with attachments using the built-in MIME inspector.
 ### Dark Mode Support
 Full dark mode support for comfortable viewing in low-light environments.
 ![Dark Mode Interface](docs/dark-mode-interface.png)
-[![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2Frnwood%2Fsmtp4dev.svg?type=shield)](https://app.fossa.com/projects/git%2Bgithub.com%2Frnwood%2Fsmtp4dev?ref=badge_shield)
+[![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2Fsmtp4dev%2Fsmtp4dev.github.io.svg?type=shield)](https://app.fossa.com/projects/git%2Bgithub.com%2Fsmtp4dev%2Fsmtp4dev.github.io?ref=badge_shield)
 
 ## Contributing
 
@@ -135,5 +135,5 @@ We welcome contributions! Before submitting a pull request, please:
 2. Sign the [Contributor License Agreement](CLA.md)
 
 ## License
-[![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2Frnwood%2Fsmtp4dev.svg?type=large)](https://app.fossa.com/projects/git%2Bgithub.com%2Frnwood%2Fsmtp4dev?ref=badge_large)
+[![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2Fsmtp4dev%2Fsmtp4dev.github.io.svg?type=large)](https://app.fossa.com/projects/git%2Bgithub.com%2Fsmtp4dev%2Fsmtp4dev.github.io?ref=badge_large)
 

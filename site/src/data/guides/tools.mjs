@@ -186,7 +186,7 @@ export default [
       },
       {
         title: 'Reset between test runs',
-        text: 'Clear captured mail with `curl -X DELETE http://localhost:5000/api/Messages/*`, or use `docker compose restart smtp4dev` for a full reset.',
+        text: 'Clear captured mail with `curl -X DELETE http://localhost:5000/api/Messages/*`. Restarting the container preserves its database; for a full reset remove the service/container and any mounted data volume (`docker compose down -v`) before starting again.',
       },
     ],
     officialDocs: [

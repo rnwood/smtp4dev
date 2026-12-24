@@ -1,20 +1,25 @@
-# Developer Documentation
+# Developer and Maintainer Documentation
 
-This directory contains documentation specifically for developers working on smtp4dev itself, including CI/CD pipeline configuration and development workflows.
+This directory is for people developing smtp4dev itself, maintaining the repository and CI/CD pipelines, or releasing packages. If you are installing or using smtp4dev, start at the [user documentation](../README.md).
 
 ## Contents
 
-- [Azure DevOps PR Notifications](azure-devops-pr-notifications.md) - Automated build failure notifications for @copilot
-- [Enhanced Coverage Reports](enhanced-coverage-reports.md) - Code coverage reporting pipeline implementation
-- [CLA Management](CLA_MANAGEMENT.md) - Contributor License Agreement system management
-- [PR Title Validation](pr-title-validation.md) - Conventional commit title enforcement system
+### Contributing and development
 
-## Pull Request Requirements
+- [Development Guide](development-guide.md) — architecture, prerequisites, build, run, frontend workflow and test commands
+- [Testing and stress tests](stress-test-memory-leak.md) — internal memory-leak/search stress-test notes
 
-All pull requests must have titles that follow the [Conventional Commits](https://www.conventionalcommits.org/) specification. This is automatically validated by the `PR Title Check` GitHub Actions workflow.
+### Maintainer and release operations
 
-See the main [Contributing Guidelines](../../CONTRIBUTING.md) for detailed requirements and examples.
+- [Maintainer and Release Guide](release-guide.md) — release process, GitHub Actions, NuGet/winget/Docker publishing and the website
+- [PR Failure Notifications](pr-failure-notifications.md) — automated build-failure comments on @copilot-assigned PRs
+- [PR Title Validation](pr-title-validation.md) — Conventional Commits title enforcement
+- [CLA Management](CLA_MANAGEMENT.md) — Contributor License Agreement automation and signature storage
 
-## For Users
+## Pull request requirements
 
-If you're looking for user documentation (installation, configuration, usage), please see the main [documentation directory](../README.md).
+All pull requests must have titles following the [Conventional Commits](https://www.conventionalcommits.org/) specification. This is validated by the `PR Title Check` workflow. See the main [Contributing Guidelines](../../CONTRIBUTING.md) for the contributor process, types and examples, and [CLA Management](CLA_MANAGEMENT.md) for the CLA requirement.
+
+## For users
+
+Installation, configuration, web UI, API, testing and client setup documentation starts at [docs/README.md](../README.md).

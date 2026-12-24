@@ -1,162 +1,171 @@
-smtp4dev is available via the following distribution methods:
-- [Windows Package Manager (winget)](#how-to-install-smtp4dev-with-winget) - *recommended for Windows users* - install with `winget install smtp4dev`.
-- [Docker/OCI container images](#how-to-run-smtp4dev-in-docker) - Linux and Windows images available.
-- [.net SDK tool](#how-to-run-smtp4dev-as-a-dotnet-global-tool) - *recommended for Mac OS users* and available on any platform where .NET SDK is available.
-- [Download from Github releases](#downloading-from-github-releases) - binaries available for Windows and Linux, and platform independent download avalable for any platform where .NET runtime is available.
+# Installation
 
-See [Getting started](Getting-Started.md) for info on how to use it once you have installed and started smtp4dev.
+smtp4dev is available through the following distribution methods:
+
+- [Windows Package Manager (winget)](#how-to-install-smtp4dev-with-winget) - console/server and desktop packages; recommended for Windows users.
+- [Docker/OCI container images](#how-to-run-smtp4dev-in-docker) - Linux and Windows images.
+- [.NET global tool](#how-to-run-smtp4dev-as-a-dotnet-global-tool) - recommended for macOS and any platform with the .NET SDK.
+- [GitHub release downloads](#downloading-from-github-releases) - standalone binaries for Windows/Linux plus the platform-independent .NET-runtime-dependent build and the Windows desktop app.
+- [Windows service](#how-to-run-smtp4dev-as-a-windows-service) and [IIS](#how-to-run-smtp4dev-in-windows-iis).
+
+See [Getting Started](Getting-Started.md) for your first run and [Configuration Reference](Configuration-Reference.md) for options.
 
 ## How to install smtp4dev with winget
 
 **Windows Package Manager (winget)** is the easiest way to install smtp4dev on Windows 10/11.
 
-```
+Console/server edition:
+
+```powershell
 winget install smtp4dev
 ```
 
 Or use the full package identifier:
 
-```
+```powershell
 winget install Rnwood.Smtp4dev
 ```
 
-After installation, you can start smtp4dev by running:
+Desktop app edition (system tray, x64 Windows):
 
+```powershell
+winget install Rnwood.Smtp4dev.Desktop
 ```
+
+After installation, start smtp4dev by running `smtp4dev` (console edition). To update or uninstall:
+
+```powershell
+winget upgrade smtp4dev
+winget uninstall smtp4dev
+```
+
+For the desktop package use `winget upgrade Rnwood.Smtp4dev.Desktop` / `winget uninstall Rnwood.Smtp4dev.Desktop`.
+
+**System Requirements (winget):**
+
+- Windows 10 1809 (build 17763) or newer
+- Windows Package Manager (winget) - usually pre-installed on Windows 11, available from Microsoft Store on Windows 10
+- Desktop package: Windows x64
+
+The console winget package supports Windows x64 and ARM64 release assets. See the [Desktop App guide](Desktop-App.md) for desktop behaviour and tray options.
+
+## Downloading from GitHub Releases
+
+Download a release from [GitHub Releases](https://github.com/smtp4dev/smtp4dev.github.io/releases) and unzip it. Release assets are:
+
+| Asset prefix in `Rnwood.Smtp4dev-<asset>-<version>.zip` | Platform |
+|---|---|
+| `win-x64` | Windows x64 standalone server/console binary |
+| `win-arm64` | Windows ARM64 standalone server/console binary |
+| `Desktop-win-x64` | Windows x64 standalone desktop app edition |
+| `linux-x64` | Linux x64 (Intel/AMD 64-bit) standalone binary |
+| `linux-arm64` | Linux ARM64 standalone binary |
+| `linux-arm` | Linux ARM 32-bit standalone binary |
+| `linux-musl-x64` | Linux x64 standalone binary for MUSL libc distributions (for example Alpine) |
+| `noruntime` | Architecture-independent .NET build; requires the [.NET 10+ runtime](https://dotnet.microsoft.com/download/dotnet-core/current/runtime) |
+
+Steps:
+
+1. Extract the archive.
+2. On Linux/macOS run `chmod +x smtp4dev`.
+3. For the `noruntime` archive, install the .NET 10 runtime and run `dotnet smtp4dev.dll` (or the supplied launcher).
+4. Run `smtp4dev` (`smtp4dev.exe` on Windows).
+5. For configuration, prefer a user settings file or command-line options rather than editing the release `appsettings.json`, which is replaced when you update. See [Configuration](Configuration.md).
+
+For the desktop edition, extract `Desktop-win-x64` and run the desktop executable; no console window is required. See [Desktop App](Desktop-App.md).
+
+## How to run smtp4dev as a dotnet global tool
+
+With the [.NET 10+ SDK](https://dotnet.microsoft.com/en-us/download/dotnet/latest) installed:
+
+```bash
+dotnet tool install -g Rnwood.Smtp4dev
+```
+
+This installs the latest non-prerelease version. Add `--prerelease` to install a pre-release build. Start it with:
+
+```bash
 smtp4dev
 ```
 
-To update smtp4dev to the latest version:
+Update with `dotnet tool update -g Rnwood.Smtp4dev`.
 
+## How to run smtp4dev in Docker
+
+Linux and Windows container images are published on [Docker Hub](https://hub.docker.com/r/rnwood/smtp4dev). To run with the web interface on port 5000, SMTP on port 25, IMAP on 143 and POP3 on 110 (all bound to localhost only):
+
+```bash
+docker run --rm -it \
+  -p 127.0.0.1:5000:80 \
+  -p 127.0.0.1:25:25 \
+  -p 127.0.0.1:143:143 \
+  -p 127.0.0.1:110:110 \
+  -v smtp4dev-data:/smtp4dev \
+  rnwood/smtp4dev:v3
 ```
-winget upgrade smtp4dev
+
+Remove `--rm -it` and add `-d` to run detached in the background. If you need non-default host ports, change the left side of each `-p` mapping, for example `-p 127.0.0.1:2525:25`. See [Docker Security](Docker-Security.md) before publishing ports on a non-loopback interface.
+
+### Tags, architectures and persistence
+
+- `latest`, `v3` and `v3.<minor>` track stable releases; `prerelease` tracks pre-release builds.
+- Multi-architecture manifests include Linux amd64, Linux ARM64, Windows ltsc2019/amd64 and Windows ltsc2022/amd64. Windows images require a compatible Windows container host; Linux images require a Linux container host.
+- The Linux image stores its database and generated certificate under `/smtp4dev` (`XDG_CONFIG_HOME=/` plus the `smtp4dev` data directory). Mount a volume there to persist data. With Docker-managed named volumes (`-v smtp4dev-data:/smtp4dev`) this is automatic.
+- The Windows image declares `VOLUME c:\smtp4dev`, but the application stores its database and user settings under `%APPDATA%\smtp4dev` inside the container profile unless `--baseappdatapath` is set. For guaranteed persistence on Windows containers, mount a volume at `c:\smtp4dev` **and** pass `--baseappdatapath=c:\smtp4dev` after the image name (for example `docker run ... rnwood/smtp4dev:v3 --baseappdatapath=c:\smtp4dev`).
+- Container images expose ports 80 (HTTP), 25 (SMTP), 143 (IMAP) and 110 (POP3). A Windows container image also exposes them; map only the ports you need.
+- See `docker-compose.yml` in the repository for a complete Compose example.
+
+## How to run smtp4dev as a Windows service
+
+Download a Windows standalone release (`win-x64` or `win-arm64`) and extract it.
+
+### Self-registration (recommended)
+
+Run the following as Administrator to install smtp4dev as a Windows service:
+
+```powershell
+smtp4dev --install-service
+sc.exe start Smtp4dev
 ```
 
 To uninstall:
 
-```
-winget uninstall smtp4dev
-```
-
-**Note:** The winget package provides the portable console version of smtp4dev. For the desktop GUI version, download it from [GitHub releases](#downloading-from-github-releases).
-
-**System Requirements:**
-- Windows 10 1809 (build 17763) or newer
-- Windows Package Manager (winget) - usually pre-installed on Windows 11, available from Microsoft Store on Windows 10
-
-
-## Downloading from github releases 
-
-If you don't want to use the dotnet global tool or Docker (see below if you know what those mean), you can download a standalone (or .NET Core runtime dependent) release from github.
-
-- Download [a release](https://github.com/smtp4dev/smtp4dev.github.io/releases) and unzip. To choose the right file, refer to the table below:
-
-| Prefix | Description |
-| -      | -           |
-| Rnwood.Smtp4dev-win-x64 | Windows x64 (Intel 64 bit) binary standalone |
-| Rnwood.Smtp4dev-noruntime | Architecture dependent version. Should run on any platform where the [.NET 10+ runtime](https://dotnet.microsoft.com/download/dotnet-core/current/runtime) is installed |
-| Rnwood.Smtp4dev-linux-x64 | Linux x64 (Intel 64 bit) binary standalone |
-| Rnwood.Smtp4dev-linux-musl-x64 | Linux x64 (Intel 64 bit) binary standalone for MUSL based distros (Alpine Linux) |
-|Rnwood.Smtp4dev-linux-arm | Linux ARM (Intel 32 bit) binary standalone |
-| Rnwood.Smtp4dev-win-arm | Windows ARM 32-bit binary standalone |
-
-- On Linux `chmod +x` the `smtp4dev` file to make it executable
-
-- Edit ``appsettings.json`` and set the port number you want the SMTP server to listen on.
-
-- Run `smtp4dev` (`.exe` on Windows). (If you downloaded the ``noruntime`` version, you need the .NET Core 3.1 (.NET 6.0 if using smtp4dev version >= 3.2.x) runtime on your machine and you should execute ``dotnet smtp4dev.dll`` to run it.)
-
-## How to run smtp4dev as a dotnet global tool
-
-If you're using the [.NET 10+ SDK](https://dotnet.microsoft.com/en-us/download/dotnet/latest) you can install smtp4dev as a global tool using the following command:
-```
-dotnet tool install -g Rnwood.Smtp4dev
-```
-The above will install the most recent non pre-release version.
-
-If you want to use the pre-release development versions, add `--prerelease`
-
-Then you can start smtp4dev by running
-```
-smtp4dev
-```
-
-## How to run smtp4dev in Docker
-Docker images for both Windows and Linux are available. To run with the web interface on port 5000 and SMTP on port 2525:
-
-```
-docker run --rm -it -p 5000:80 -p 2525:25 -p 110:110 rnwood/smtp4dev
-```
-Remove `--rm -it` if you want to leave smtp4dev running in the background, otherwise it will run until you hit CTRL+C.
-
-The above will install the most recent non pre-release version. If you want to use the pre-release development versions use ``rnwood/smtp4dev:prerelease``. Both 'latest' and 'prerelease' are cross platform tag which will work on either Windows x64 or Linux x64. To see the full list of available tags [see the Docker hub page for smtp4dev](https://hub.docker.com/r/rnwood/smtp4dev/tags/).
-
-The folder ``/smtp4dev`` will be used for the database and auto-generated TLS certificate. You can mount a directory outside of the container here for peristent storage.
-
-[An example `docker-compose.yml` can be found here.](https://github.com/smtp4dev/smtp4dev.github.io/blob/master/docker-compose.yml)
-
-
-
-
-## How to run smtp4dev as a Windows service
-
-Download one the Windows standalone versions which is applicable for your OS/architecture.
-
-### Self-registration (recommended)
-
-Run the following command as Administrator to install smtp4dev as a Windows service:
-
-```
-smtp4dev --install-service
-```
-
-Then start the service:
-
-```
-sc.exe start Smtp4dev
-```
-
-To uninstall the service, run as Administrator:
-
-```
+```powershell
 smtp4dev --uninstall-service
 ```
 
+`--install-service` registers the executable with only the `--service` argument. Additional command-line options passed to the installer are **not** persisted. The service runs as LocalSystem by default, so its user settings/data directory is under the service account's profile. Configure settings for a service deployment using a settings file/environment or register the service manually with explicit arguments, and check the Windows Event Log (`Program.cs` writes service logs there) for startup errors.
+
 ### Manual registration
 
-If you prefer to register the service manually using built-in Windows tools, run one of the following as Administrator:
-
-#### PowerShell
+Run as Administrator, replacing the executable path and adding the configuration arguments you need:
 
 ```powershell
-New-Service -Name Smtp4dev -BinaryPathName "{PathToExe} --service"
+New-Service -Name Smtp4dev -BinaryPathName '"C:\path\to\smtp4dev.exe" --service --smtpport=2525 --urls=http://localhost:5000'
 ```
 
-#### Cmd or PowerShell (sc.exe)
+Or with `sc.exe`:
 
+```cmd
+sc.exe create Smtp4dev binPath= "C:\path\to\smtp4dev.exe --service --smtpport=2525"
 ```
-sc.exe create Smtp4dev binPath= "{PathToExe} --service"
-```
+
+You can change the service account and recovery settings in Services or with `sc.exe config`. Allow the selected account to write the smtp4dev data directory.
 
 ## How to run smtp4dev in Windows IIS
 
-Make sure you have installed the [ASP.NET Core Runtime - Windows Hosting Bundle](https://dotnet.microsoft.com/permalink/dotnetcore-current-windows-runtime-bundle-installer) so that IIS can host ASP.NET Core apps.
+Install the [ASP.NET Core Runtime - Windows Hosting Bundle](https://dotnet.microsoft.com/permalink/dotnetcore-current-windows-runtime-bundle-installer) so IIS can host ASP.NET Core applications. Also install the [IIS application pre-initialisation feature](https://learn.microsoft.com/en-us/iis/get-started/whats-new-in-iis-8/iis-80-application-initialization#step-by-step-instructions).
 
-Also make sure the [IIS application pre-initialisation feature is installed](https://learn.microsoft.com/en-us/iis/get-started/whats-new-in-iis-8/iis-80-application-initialization#step-by-step-instructions).
+Download a release and unzip it. Use the `noruntime` build with the Hosting Bundle.
 
-Download a smtp4dev release and unzip. You must pick the `noruntime` version.
+1. Create a site in IIS with the root path pointing to the extracted directory (not `wwwroot` or `ClientApp`). You can host under a virtual directory, but convert it to an application.
+2. Grant the app pool identity **Modify/write** permission on the site directory and its `smtp4dev` data subdirectory. The application needs write access to create its SQLite database and user `appsettings.json` under the content root (`<site>/smtp4dev`).
+3. In the application pool advanced settings set:
+   - `.NET CLR version` to `No managed code`
+   - `Start Mode` to `AlwaysRunning`
+   - `Idle Time-out (minutes)` to `0`
+   - Recycling > `Regular Time Interval (minutes)` to `0`
+   - `Preload enabled` to `True`
+4. Browse to the binding configured in IIS. Check the `Application` event log for startup errors and the smtp4dev UI's Server Log for runtime errors.
 
-Create a site in IIS and set the root path to where you unzipped smtp4dev (do not point at `wwwroot` or `ClientApp`). You can also host in a virtual directory under another site, but don't forget to convert the directory to an application.
-
-Grant permission to the IIS app pool to read the files. The principal name is `IIS APPPOOL\<name>` where `<name>` is the name of the app pool, which is the name of the site you created unless you changed something.
-
-Edit the application pool advanced settings and ensure:
-- '.NET CLR version' is set to 'No managed code'
-- 'Start Mode' is set to 'AlwaysRunning'
-- 'Idle Time-out (minutes)' is set to '0'
-- Recycling > 'Regular Time Interval (minutes)' is set to '0'
-- 'Preload enabled' is set to 'True'.
-
-You can then access the site via the ports/hostname set in bindings that are set in IIS. If you see an error check the `Application` event log for details and you'll see any errors output from IIS.
-
-
+See [HTTPS for Web Interface](HTTPS-TLS-SSL-for-the-web-interface.md) and [Security and Authentication](Security-and-Authentication.md) before exposing IIS beyond localhost.

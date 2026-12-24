@@ -107,7 +107,7 @@ public class ScriptingHost
     {
         jsEngine.SetValue("error", (Action<int?, string>)((code, message) => throw new SmtpServerException(new SmtpResponse(code ?? (int)StandardSmtpResponseCode.TransactionFailed, message ?? ""))));
 
-        jsEngine.SetValue("delay", (Func<double, bool>)(seconds => { Thread.Sleep(seconds == -1 ? TimeSpan.MaxValue : TimeSpan.FromSeconds(seconds)); return true; }));
+        jsEngine.SetValue("delay", (Func<double, bool>)(seconds => { if (seconds < 0) { Thread.Sleep(Timeout.Infinite); } else { Thread.Sleep(TimeSpan.FromSeconds(seconds)); } return true; }));
 
         jsEngine.SetValue("random", (Func<int, int, int>)((minValue, maxValue) => Random.Shared.Next(minValue, maxValue)));
 

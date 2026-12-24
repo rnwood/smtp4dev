@@ -28,6 +28,8 @@ const DOC_NAV = [
       { paths: ['README.md'], label: 'Documentation home' },
       { paths: ['Getting-Started.md'], label: 'Getting Started' },
       { paths: ['Installation.md'], label: 'Installation' },
+      { paths: ['Web-Interface.md'], label: 'Web Interface' },
+      { paths: ['Desktop-App.md'], label: 'Desktop App' },
       { paths: ['TUI-Terminal.Gui.md', 'TUI.md'], label: 'TUI mode' },
     ],
   },
@@ -35,15 +37,14 @@ const DOC_NAV = [
     title: 'Configuration',
     items: [
       { paths: ['Configuration.md'], label: 'Configuration' },
+      { paths: ['Configuration-Reference.md'], label: 'Configuration Reference' },
       { paths: ['Configuring-Clients.md'], label: 'Configuring Clients' },
-    ],
-  },
-  {
-    title: 'Security & TLS',
-    items: [
-      { paths: ['Docker-Security.md'], label: 'Docker Security' },
       { paths: ['TLS-SSL-for-SMTP.md'], label: 'SMTP TLS / SSL' },
       { paths: ['HTTPS-TLS-SSL-for-the-web-interface.md'], label: 'HTTPS for Web Interface' },
+      { paths: ['Relay-and-Scripting.md'], label: 'Relay and Scripting' },
+      { paths: ['IMAP-and-POP3.md'], label: 'IMAP and POP3' },
+      { paths: ['Security-and-Authentication.md'], label: 'Security and Authentication' },
+      { paths: ['Docker-Security.md'], label: 'Docker Security' },
     ],
   },
   {
@@ -57,9 +58,12 @@ const DOC_NAV = [
     title: 'Contributing',
     items: [
       { paths: ['dev/README.md'], label: 'Developer docs' },
+      { paths: ['dev/development-guide.md'], label: 'Development Guide' },
+      { paths: ['dev/release-guide.md'], label: 'Maintainer and Release Guide' },
+      { paths: ['dev/pr-failure-notifications.md', 'dev/azure-devops-pr-notifications.md'], label: 'PR failure notifications' },
       { paths: ['dev/pr-title-validation.md'], label: 'PR title validation' },
-      { paths: ['dev/azure-devops-pr-notifications.md'], label: 'Azure DevOps PR notifications' },
       { paths: ['dev/CLA_MANAGEMENT.md'], label: 'CLA management' },
+      { paths: ['dev/stress-test-memory-leak.md'], label: 'Memory leak stress test' },
     ],
   },
 ];
