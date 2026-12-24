@@ -16,10 +16,10 @@ function normalizeBase(value) {
   return base.replace(/\/{2,}/g, '/');
 }
 
-export const BASE_PATH = normalizeBase(process.env.BASE_PATH || '/smtp4dev/');
-export const SITE_ORIGIN = (process.env.SITE_ORIGIN || 'https://rnwood.github.io').replace(/\/+$/, '');
+export const BASE_PATH = normalizeBase(process.env.BASE_PATH || '/');
+export const SITE_ORIGIN = (process.env.SITE_ORIGIN || 'https://smtp4dev.github.io').replace(/\/+$/, '');
 export const SITE_NAME = 'smtp4dev';
-export const GITHUB_REPO = 'rnwood/smtp4dev';
+export const GITHUB_REPO = 'smtp4dev/smtp4dev.github.io';
 export const GITHUB_URL = `https://github.com/${GITHUB_REPO}`;
 export const RELEASES_URL = `${GITHUB_URL}/releases`;
 

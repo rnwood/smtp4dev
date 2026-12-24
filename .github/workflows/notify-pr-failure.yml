@@ -101,13 +101,13 @@ jobs:
           2. **Use GitHub Actions API / CLI to get build details and failures:**
              ```bash
              # Get workflow run overview
-             gh run view __RUN_ID__ --repo rnwood/smtp4dev --json status,conclusion,headSha
+             gh run view __RUN_ID__ --repo smtp4dev/smtp4dev.github.io --json status,conclusion,headSha
 
              # List failed jobs and failed steps
-             gh run view __RUN_ID__ --repo rnwood/smtp4dev --json jobs --jq '.jobs[] | select(.conclusion == "failure") | {name: .name, failedSteps: [.steps[] | select(.conclusion == "failure") | .name]}'
+             gh run view __RUN_ID__ --repo smtp4dev/smtp4dev.github.io --json jobs --jq '.jobs[] | select(.conclusion == "failure") | {name: .name, failedSteps: [.steps[] | select(.conclusion == "failure") | .name]}'
 
              # View failed logs
-             gh run view __RUN_ID__ --repo rnwood/smtp4dev --log-failed
+             gh run view __RUN_ID__ --repo smtp4dev/smtp4dev.github.io --log-failed
              ```
           3. **Analyze the error messages** from the API responses to identify compilation errors, test failures, or other issues
           4. **Make targeted fixes** based on the specific error messages found
@@ -140,3 +140,4 @@ jobs:
             }
             Write-Warning "Failed to post Copilot failure notification to PR #$prNumber (HTTP $statusCode). Response details omitted; notification failure is non-fatal."
           }
+

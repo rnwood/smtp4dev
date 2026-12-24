@@ -1,7 +1,7 @@
 # <img src='Rnwood.Smtp4dev/ClientApp/public/logo.png' alt='logo'/>
 **smtp4dev - the fake SMTP email server for development and testing.**
 
-[Website](https://rnwood.github.io/smtp4dev/) · [Documentation](https://rnwood.github.io/smtp4dev/docs/) · [Email testing guides](https://rnwood.github.io/smtp4dev/guides/)
+[Website](https://smtp4dev.github.io/) · [Documentation](https://smtp4dev.github.io/docs/) · [Email testing guides](https://smtp4dev.github.io/guides/)
 
 A dummy SMTP server for Windows, Linux, Mac OS-X (and maybe elsewhere where .NET Core is available). Lets you test your application without spamming your real customers.
 
@@ -20,7 +20,7 @@ smtp4dev support many advanced features:
 - Reply, compose and relay messages including rules to auto relay
 - Scripting expressions including error simulation
 
-*If you're looking for the older v2 Windows only GUI version. [Grab it here](https://github.com/rnwood/smtp4dev/releases/tag/v2.0.10).*
+*If you're looking for the older v2 Windows only GUI version. [Grab it here](https://github.com/smtp4dev/smtp4dev.github.io/releases/tag/v2.0.10).*
 
 ## How smtp4dev Compares
 
@@ -80,20 +80,20 @@ There are several fake SMTP servers available for development and testing. Here'
 
 
 ## Getting Started
-[Installation Instructions](https://rnwood.github.io/smtp4dev/docs/installation/)
+[Installation Instructions](https://smtp4dev.github.io/docs/installation/)
 
-[Configuration](https://rnwood.github.io/smtp4dev/docs/configuration/)
+[Configuration](https://smtp4dev.github.io/docs/configuration/)
 
-[Configuring your programs to send mails to smtp4dev](https://rnwood.github.io/smtp4dev/docs/configuring-clients/)
+[Configuring your programs to send mails to smtp4dev](https://smtp4dev.github.io/docs/configuring-clients/)
 
-[API](https://rnwood.github.io/smtp4dev/docs/api/)
+[API](https://smtp4dev.github.io/docs/api/)
 
-[📚 **View Full Documentation**](https://rnwood.github.io/smtp4dev/docs/)
+[📚 **View Full Documentation**](https://smtp4dev.github.io/docs/)
 
-[🧭 **Email Testing Guides** — step-by-step setup for popular frameworks, apps and tools](https://rnwood.github.io/smtp4dev/guides/)
+[🧭 **Email Testing Guides** — step-by-step setup for popular frameworks, apps and tools](https://smtp4dev.github.io/guides/)
 
 ## Security
-**⚠️ Docker Users**: Please read [Docker Security Guidelines](https://rnwood.github.io/smtp4dev/docs/docker-security/) to prevent accidental public exposure of your smtp4dev instance to the world!
+**⚠️ Docker Users**: Please read [Docker Security Guidelines](https://smtp4dev.github.io/docs/docker-security/) to prevent accidental public exposure of your smtp4dev instance to the world!
 
 
 ## Screenshots
@@ -136,3 +136,4 @@ We welcome contributions! Before submitting a pull request, please:
 
 ## License
 [![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2Frnwood%2Fsmtp4dev.svg?type=large)](https://app.fossa.com/projects/git%2Bgithub.com%2Frnwood%2Fsmtp4dev?ref=badge_large)
+

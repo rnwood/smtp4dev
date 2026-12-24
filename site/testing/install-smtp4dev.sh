@@ -5,7 +5,7 @@ set -euo pipefail
 # appends its directory to GITHUB_PATH so the fixture tests can spawn it.
 version="${SMTP4DEV_VERSION:-3.19.0}"
 asset="Rnwood.Smtp4dev-linux-x64-${version}.zip"
-url="https://github.com/rnwood/smtp4dev/releases/download/${version}/${asset}"
+url="https://github.com/smtp4dev/smtp4dev.github.io/releases/download/${version}/${asset}"
 dir="${RUNNER_TEMP:-/tmp}/smtp4dev-${version}"
 
 mkdir -p "$dir"

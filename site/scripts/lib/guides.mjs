@@ -21,7 +21,7 @@ const SOURCES = [
 /** smtp4dev docs links should stay on this site (and trigger the version picker). */
 function normalizeOfficialDoc(doc) {
   let url = String(doc.url || '').trim();
-  const ghDocs = url.match(/^https?:\/\/github\.com\/rnwood\/smtp4dev\/(?:blob|tree)\/master\/docs(?:\/([^#?]+))?(?:#(.+))?$/i);
+  const ghDocs = url.match(/^https?:\/\/github\.com\/(?:rnwood\/smtp4dev|smtp4dev\/smtp4dev\.github\.io)\/(?:blob|tree)\/master\/docs(?:\/([^#?]+))?(?:#(.+))?$/i);
   if (ghDocs) {
     const file = ghDocs[1] || '';
     const hash = ghDocs[2] ? `#${ghDocs[2]}` : '';

@@ -49,7 +49,7 @@ winget uninstall smtp4dev
 
 If you don't want to use the dotnet global tool or Docker (see below if you know what those mean), you can download a standalone (or .NET Core runtime dependent) release from github.
 
-- Download [a release](https://github.com/rnwood/smtp4dev/releases) and unzip. To choose the right file, refer to the table below:
+- Download [a release](https://github.com/smtp4dev/smtp4dev.github.io/releases) and unzip. To choose the right file, refer to the table below:
 
 | Prefix | Description |
 | -      | -           |
@@ -93,7 +93,7 @@ The above will install the most recent non pre-release version. If you want to u
 
 The folder ``/smtp4dev`` will be used for the database and auto-generated TLS certificate. You can mount a directory outside of the container here for peristent storage.
 
-[An example `docker-compose.yml` can be found here.](https://github.com/rnwood/smtp4dev/blob/master/docker-compose.yml)
+[An example `docker-compose.yml` can be found here.](https://github.com/smtp4dev/smtp4dev.github.io/blob/master/docker-compose.yml)
 
 
 
@@ -158,4 +158,5 @@ Edit the application pool advanced settings and ensure:
 - 'Preload enabled' is set to 'True'.
 
 You can then access the site via the ports/hostname set in bindings that are set in IIS. If you see an error check the `Application` event log for details and you'll see any errors output from IIS.
+
 

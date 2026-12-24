@@ -190,9 +190,9 @@ export default [
       },
     ],
     officialDocs: [
-      { label: 'smtp4dev Installation (Docker)', url: 'https://github.com/rnwood/smtp4dev/blob/master/docs/Installation.md' },
-      { label: 'smtp4dev example docker-compose.yml', url: 'https://github.com/rnwood/smtp4dev/blob/master/docker-compose.yml' },
-      { label: 'smtp4dev Docker security guidelines', url: 'https://github.com/rnwood/smtp4dev/blob/master/docs/Docker-Security.md' },
+      { label: 'smtp4dev Installation (Docker)', url: 'https://github.com/smtp4dev/smtp4dev.github.io/blob/master/docs/Installation.md' },
+      { label: 'smtp4dev example docker-compose.yml', url: 'https://github.com/smtp4dev/smtp4dev.github.io/blob/master/docker-compose.yml' },
+      { label: 'smtp4dev Docker security guidelines', url: 'https://github.com/smtp4dev/smtp4dev.github.io/blob/master/docs/Docker-Security.md' },
     ],
     notes: [
       'The smtp4dev container listens for the web UI on port 80 and SMTP on port 25, so map `5000:80` and `2525:25` (not `5000:5000`).',
@@ -356,7 +356,7 @@ export default [
     officialDocs: [
       { label: 'pytest docs: Fixtures', url: 'https://docs.pytest.org/en/stable/how-to/fixtures.html' },
       { label: 'Testcontainers for Python docs', url: 'https://testcontainers-python.readthedocs.io/en/latest/' },
-      { label: 'smtp4dev docs: Using smtp4dev in Automated Tests', url: 'https://github.com/rnwood/smtp4dev/blob/master/docs/Testing.md' },
+      { label: 'smtp4dev docs: Using smtp4dev in Automated Tests', url: 'https://github.com/smtp4dev/smtp4dev.github.io/blob/master/docs/Testing.md' },
     ],
     notes: [
       "The Testcontainers import path follows smtp4dev's Testing guide (`from testcontainers.generic import GenericContainer`); other testcontainers-python releases used `from testcontainers.core.container import DockerContainer`.",
@@ -455,7 +455,7 @@ public class EmailTests : IAsyncLifetime
     officialDocs: [
       { label: 'xUnit.net getting started (v3)', url: 'https://xunit.net/docs/getting-started/v3/getting-started' },
       { label: 'Testcontainers for .NET docs', url: 'https://dotnet.testcontainers.org/' },
-      { label: 'smtp4dev docs: Using smtp4dev in Automated Tests', url: 'https://github.com/rnwood/smtp4dev/blob/master/docs/Testing.md' },
+      { label: 'smtp4dev docs: Using smtp4dev in Automated Tests', url: 'https://github.com/smtp4dev/smtp4dev.github.io/blob/master/docs/Testing.md' },
     ],
     notes: [
       '`System.Net.Mail.SmtpClient` works for tests but Microsoft recommends MailKit for new application code; either client can send to smtp4dev on port 2525 without TLS or auth.',
@@ -465,3 +465,4 @@ public class EmailTests : IAsyncLifetime
     ],
   },
 ];
+

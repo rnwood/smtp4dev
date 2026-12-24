@@ -2,7 +2,7 @@
 
 Official smtp4dev website, versioned documentation and email testing guides. The site is a static build deployed to GitHub Pages by [`.github/workflows/pages.yml`](../.github/workflows/pages.yml).
 
-**Live site:** <https://rnwood.github.io/smtp4dev/>
+**Live site:** <https://smtp4dev.github.io/>
 
 ## Quick start
 
@@ -13,10 +13,10 @@ cd site
 npm ci
 npm run build      # writes dist/
 npm test           # validates pages, links, anchors, JSON-LD, sitemap and the dialog
-npm run preview    # serves dist/ at http://localhost:4173/smtp4dev/
+npm run preview    # serves dist/ at http://localhost:4173/
 ```
 
-The build defaults to a `/smtp4dev/` base path and `https://rnwood.github.io` origin. Override with `BASE_PATH=/ npm run build` for a root deployment, or `SITE_ORIGIN=https://smtp4dev.example.com` when a custom domain is used (also update `BASE_PATH` to `/` in that case).
+The build defaults to a root base path (`/`) and the `https://smtp4dev.github.io` origin, matching the organization Pages repository `smtp4dev/smtp4dev.github.io`. For a project-page deployment elsewhere, override with `BASE_PATH=/repo/ SITE_ORIGIN=https://<user>.github.io npm run build`. For a custom domain, set `BASE_PATH=/` and `SITE_ORIGIN=https://your.domain` (and add `public/CNAME`).
 
 ## How the site is organised
 
@@ -74,7 +74,7 @@ The build validates guide data (required fields, http(s) URLs, step count, raw `
 - `TechArticle` and `BreadcrumbList` JSON-LD, canonical URL, Open Graph/Twitter tags.
 - An SMTP settings card (host `localhost`, port `2525` or configured port, no TLS, no auth) and a Docker networking hint.
 - Syntax-highlighted, copyable snippet; numbered steps; API verification snippet; official docs links; previous/next navigation and related guides.
-- Internal smtp4dev docs links (`https://github.com/rnwood/smtp4dev/blob/master/docs/Installation.md`, etc.) are automatically rewritten to unversioned website docs URLs so they go through the version dialog.
+- Internal smtp4dev docs links (for example `.../docs/Installation.md`) are automatically rewritten to latest-stable docs URLs (`/docs/v<latest>/...`) so they never open the version dialog. Unversioned URLs are only used when someone follows an external link that omits the version.
 
 To add a guide, add an object to the matching file in `src/data/guides/`, run `npm run build && npm test`, and check it in `npm run preview`. Guide metadata is also the source of truth for the home page “Field notes” teasers and the search palette.
 
@@ -117,7 +117,7 @@ Testing helpers in the fixtures use only standard library HTTP/process APIs wher
 
 GitHub Pages must be configured with **Source: GitHub Actions** (Settings → Pages). The workflow needs `pages: write` and `id-token: write`, which are set in the workflow file.
 
-If the site moves to a custom domain, set `BASE_PATH=/`, `SITE_ORIGIN=https://your.domain` in the workflow, add `public/CNAME`, and update the links in `README.md` plus the release-notes template in `.github/workflows/ci.yml`.
+The repository is the organization site repository `smtp4dev/smtp4dev.github.io`. To move to a custom domain, set `BASE_PATH=/`, `SITE_ORIGIN=https://your.domain` in the workflow, add `public/CNAME`, and update the links in `README.md` plus the release-notes template in `.github/workflows/ci.yml`.
 
 ## Content rules
 
@@ -125,3 +125,4 @@ If the site moves to a custom domain, set `BASE_PATH=/`, `SITE_ORIGIN=https://yo
 - Every guide must contain verified product configuration (exact keys/UI labels), link official documentation, and mention the Docker host exception where relevant.
 - Internal links must be generated with `href()` from `scripts/lib/common.mjs` so the base path stays portable. `npm test` fails on broken links, anchors, images, missing dialogs or sitemap drift.
 - No analytics or tracking scripts are included.
+

@@ -76,7 +76,7 @@ jobs:
             next to the title at the top of this PR.
 
             For more details, see our
-            [Contributing Guidelines](https://github.com/rnwood/smtp4dev/blob/master/CONTRIBUTING.md).
+            [Contributing Guidelines](https://github.com/smtp4dev/smtp4dev.github.io/blob/master/CONTRIBUTING.md).
 
       - name: Remove comment if title validation passes
         if: success()
@@ -84,3 +84,4 @@ jobs:
         with:
           header: pr-title-check
           delete: true
+

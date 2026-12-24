@@ -20,7 +20,7 @@ The search path of these files is printed when smtp4dev starts up. So the easies
 
 ```
 smtp4dev version 3.3.6-ci20240419116+60aff5ea69aa19c6fb9afa8573fd5f77ab40de3a
-https://github.com/rnwood/smtp4dev
+https://github.com/smtp4dev/smtp4dev.github.io
 .NET Core runtime version: .NET 10.0
 
  > For help use argument --help
@@ -33,7 +33,7 @@ User settings file: C:\Users\rob\AppData\Roaming\smtp4dev\appsettings.json
 
 Version 3.1.2 onwards will automatically reload and apply any edits to the configuration file without restarting. 
 
-[List of app settings](https://github.com/rnwood/smtp4dev/blob/master/Rnwood.Smtp4dev/appsettings.json)
+[List of app settings](https://github.com/smtp4dev/smtp4dev.github.io/blob/master/Rnwood.Smtp4dev/appsettings.json)
 
 Note that this will vary by version of smtp4dev, so for best results, open the settings file you have!
 

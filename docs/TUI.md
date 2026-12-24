@@ -27,6 +27,7 @@ F1=Help | F2=Messages | F3=Sessions | F4=Logs | F5=Refresh | F10=Exit
 ## Documentation
 
 For complete documentation, examples, and troubleshooting, see:
-https://github.com/rnwood/smtp4dev/docs
+https://github.com/smtp4dev/smtp4dev.github.io/docs
 
 Built with Spectre.Console
+

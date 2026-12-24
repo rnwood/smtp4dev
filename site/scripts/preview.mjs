@@ -30,7 +30,7 @@ const server = http.createServer((req, res) => {
   try {
     const url = new URL(req.url, `http://localhost:${PORT}`);
     let pathname = decodeURIComponent(url.pathname);
-    if (pathname === '/') {
+    if (pathname === '/' && BASE_PATH !== '/') {
       res.writeHead(302, { Location: BASE_PATH });
       return res.end();
     }
