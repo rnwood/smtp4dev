@@ -1,0 +1,17 @@
+{
+  "name": "smtp4dev-integration-nextjs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "next": "^16.0.0",
+    "nodemailer": "^7.0.9",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "vitest": "^3.2.4"
+  }
+}

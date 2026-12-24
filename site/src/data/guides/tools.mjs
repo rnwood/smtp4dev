@@ -164,7 +164,7 @@ export default [
     name: 'Docker Compose',
     short: 'Run smtp4dev as a Compose service, point your app at it by service name, and verify through its API.',
     metaTitle: 'Run smtp4dev with Docker Compose for app tests',
-    metaDescription: 'Run smtp4dev as a Docker Compose service: apps send to smtp4dev:25, host tools use localhost:2525, and tests verify mail via localhost:5000/api/messages.',
+    metaDescription: 'Run smtp4dev with Docker Compose: apps send to smtp4dev:25, host tools use localhost:2525, and tests verify mail via the smtp4dev REST API.',
     intro: "Docker Compose gives smtp4dev and your app a shared network, so the app sends to the service name `smtp4dev` on port 25 without TLS or auth. Publish smtp4dev's web and SMTP ports to localhost for your browser, host-run tools, and API checks.",
     snippet: {
       language: 'yaml',
@@ -182,11 +182,11 @@ export default [
       },
       {
         title: 'Verify via the REST API',
-        text: 'From the host run `curl http://localhost:5000/api/messages`, or open `http://localhost:5000` for the web UI. Swagger/OpenAPI docs are served at `http://localhost:5000/api`.',
+        text: 'From the host run `curl "http://localhost:5000/api/Messages?pageSize=50"`, or open `http://localhost:5000` for the web UI. The response is a JSON object whose `results` array holds message summaries; Swagger/OpenAPI docs are served at `http://localhost:5000/api`.',
       },
       {
         title: 'Reset between test runs',
-        text: 'Clear captured mail with `curl -X DELETE http://localhost:5000/api/messages`, or use `docker compose restart smtp4dev` for a full reset.',
+        text: 'Clear captured mail with `curl -X DELETE http://localhost:5000/api/Messages/*`, or use `docker compose restart smtp4dev` for a full reset.',
       },
     ],
     officialDocs: [
@@ -205,12 +205,12 @@ export default [
     name: 'GitHub Actions',
     short: 'Run smtp4dev as a GitHub Actions service container and assert captured mail from a workflow step.',
     metaTitle: 'Test emails in GitHub Actions with smtp4dev',
-    metaDescription: 'Run smtp4dev as a GitHub Actions service container, send mail from your job to localhost:2525, and assert it with curl against localhost:5000/api/messages.',
+    metaDescription: 'Run smtp4dev as a GitHub Actions service container, send mail from your job to localhost:2525, and assert it with curl against localhost:5000/api/Messages.',
     intro: 'GitHub Actions service containers give each job a fresh smtp4dev instance that steps running on the runner reach at `localhost`. Map the web and SMTP ports in `services:`, send mail from your tests, then assert on the REST API in a follow-up step.',
     snippet: {
       language: 'yaml',
       label: '.github/workflows/ci.yml',
-      code: 'jobs:\n  test:\n    runs-on: ubuntu-latest\n    services:\n      smtp4dev:\n        image: rnwood/smtp4dev:v3\n        ports:\n          - 5000:80\n          - 2525:25\n    steps:\n      - uses: actions/checkout@v5\n      - run: npm ci && npm test   # tests send SMTP to localhost:2525\n      - name: Verify email via smtp4dev API\n        run: curl -fsS http://localhost:5000/api/messages',
+      code: 'jobs:\n  test:\n    runs-on: ubuntu-latest\n    services:\n      smtp4dev:\n        image: rnwood/smtp4dev:v3\n        ports:\n          - 5000:80\n          - 2525:25\n    steps:\n      - uses: actions/checkout@v5\n      - run: npm ci && npm test   # tests send SMTP to localhost:2525\n      - name: Verify email via smtp4dev API\n        run: curl -fsS "http://localhost:5000/api/Messages?pageSize=50"',
     },
     steps: [
       {
@@ -223,11 +223,11 @@ export default [
       },
       {
         title: 'Assert through the API',
-        text: 'Call `http://localhost:5000/api/messages` from a step or from your test framework. It returns a JSON array of message summaries, and interactive Swagger/OpenAPI docs are at `http://localhost:5000/api`.',
+        text: 'Call `http://localhost:5000/api/Messages?pageSize=50` from a step or from your test framework. It returns an object whose `results` array contains message summaries (`subject`, `from`, `to`, `receivedDate` and more), and interactive Swagger/OpenAPI docs are at `http://localhost:5000/api`.',
       },
       {
         title: 'Job in a container? Use service DNS',
-        text: 'If the job uses `container:`, remove the `ports:` mapping and reach smtp4dev as `smtp4dev:25` for SMTP and `http://smtp4dev/api/messages` for the API.',
+        text: 'If the job uses `container:`, remove the `ports:` mapping and reach smtp4dev as `smtp4dev:25` for SMTP and `http://smtp4dev/api/Messages?pageSize=50` for the API.',
       },
     ],
     officialDocs: [
@@ -238,7 +238,7 @@ export default [
       'Inside a job container, `localhost` refers to that container, not the service container; use the service label (`smtp4dev`) and container ports 25 and 80.',
       'Service containers start before steps but may need a moment before accepting connections, so retry the first send or API check briefly.',
       'smtp4dev is unauthenticated by default, which is fine for ephemeral CI jobs but should never be exposed on a public host.',
-      'Call `DELETE /api/messages` from your tests to reset captured mail between test cases.',
+      'Call `DELETE /api/Messages/*` from your tests to reset captured mail between test cases.',
     ],
   },
   {
@@ -246,12 +246,12 @@ export default [
     name: 'Playwright',
     short: "Verify app-sent email in Playwright tests by polling smtp4dev's REST API with the request fixture.",
     metaTitle: 'Test email flows with Playwright and smtp4dev',
-    metaDescription: "Write a Playwright test that submits a UI form, polls localhost:5000/api/messages with the request fixture, and asserts the email subject arrived via smtp4dev.",
+    metaDescription: 'Write a Playwright test that submits a form, polls localhost:5000/api/Messages?pageSize=50 with the request fixture, and asserts the email subject arrived.',
     intro: "Playwright can drive the signup or checkout flow that sends an email, then verify delivery without a real mailbox by polling smtp4dev's REST API with the built-in `request` fixture. `expect.poll` retries the API call until the message lands or the timeout expires.",
     snippet: {
       language: 'typescript',
       label: 'tests/email.spec.ts',
-      code: "import { test, expect } from '@playwright/test';\n\ntest('signup sends welcome email', async ({ page, request }) => {\n  await request.delete('http://localhost:5000/api/messages');\n  await page.goto('/signup');\n  // ...fill in the form and submit...\n  await expect.poll(async () => {\n    const res = await request.get('http://localhost:5000/api/messages');\n    const messages: { subject: string }[] = await res.json();\n    return messages.map((m) => m.subject);\n  }, { timeout: 10_000 }).toContain('Welcome aboard');\n});",
+      code: "import { test, expect } from '@playwright/test';\n\ntest('signup sends welcome email', async ({ page, request }) => {\n  await request.delete('http://localhost:5000/api/Messages/*');\n  await page.goto('/signup');\n  // ...fill in the form and submit...\n  await expect.poll(async () => {\n    const res = await request.get('http://localhost:5000/api/Messages?pageSize=50');\n    const { results }: { results: { subject: string }[] } = await res.json();\n    return results.map((m) => m.subject);\n  }, { timeout: 10_000 }).toContain('Welcome aboard');\n});",
     },
     steps: [
       {
@@ -260,11 +260,11 @@ export default [
       },
       {
         title: 'Clear stale messages',
-        text: "At the start of the test call `request.delete('http://localhost:5000/api/messages')` so assertions only see mail from the current run.",
+        text: "At the start of the test call `request.delete('http://localhost:5000/api/Messages/*')` so assertions only see mail from the current run.",
       },
       {
         title: 'Trigger the email and poll',
-        text: "Drive the UI (or app API) to send the email, then use `expect.poll` to GET `http://localhost:5000/api/messages` until the expected `subject` appears. Use `GET /api/messages/{id}/source` for raw MIME content.",
+        text: "Drive the UI (or app API) to send the email, then use `expect.poll` to GET `http://localhost:5000/api/Messages?pageSize=50`, read the `results` array, and check the expected `subject` appears. Use `GET /api/Messages/{id}/raw` for the raw MIME content.",
       },
       {
         title: 'Run and inspect',
@@ -277,7 +277,7 @@ export default [
     ],
     notes: [
       'The `request` fixture sends HTTP from Node, so there are no browser CORS or mixed-content issues when calling the API on a different port.',
-      "Message summaries include `subject`, `from`, `to` and `receivedDate` per smtp4dev's testing docs; confirm the full schema for your version at `http://localhost:5000/api`.",
+      "Message summaries appear in the `results` array and include `subject`, `from`, `to` and `receivedDate`; confirm the full schema for your version at `http://localhost:5000/api`.",
       'If Playwright itself runs in Docker, use `host.docker.internal` instead of `localhost` for both the app\'s SMTP host and the API base URL.',
       'Use unique subjects or clear messages per test when running tests in parallel.',
     ],
@@ -287,12 +287,12 @@ export default [
     name: 'Cypress',
     short: "Assert app-sent email in Cypress by polling smtp4dev with cy.request and a small retry helper.",
     metaTitle: 'Test email flows with Cypress and smtp4dev',
-    metaDescription: 'Use Cypress cy.request to poll smtp4dev at localhost:5000/api/messages after a UI action, then assert the captured email subject arrived without a real inbox.',
-    intro: "Cypress's `cy.request()` runs in Node, so it can call smtp4dev's REST API on port 5000 without CORS restrictions. Trigger the email from the UI or app API, poll `/api/messages` with a small recursive helper, and assert on the captured message.",
+    metaDescription: 'Use Cypress cy.request to poll smtp4dev at localhost:5000/api/Messages after a UI action, then assert the captured email subject arrived without a real inbox.',
+    intro: "Cypress's `cy.request()` runs in Node, so it can call smtp4dev's REST API on port 5000 without CORS restrictions. Trigger the email from the UI or app API, poll `/api/Messages?pageSize=50` with a small recursive helper, and assert on a message in the `results` array.",
     snippet: {
       language: 'javascript',
       label: 'cypress/e2e/email.cy.js',
-      code: "function waitForEmail(subject, attempts = 20) {\n  cy.request('GET', 'http://localhost:5000/api/messages').then(({ body }) => {\n    if (!body.some((m) => m.subject === subject)) {\n      if (attempts === 0) throw new Error(`Email \"${subject}\" not received`);\n      cy.wait(500);\n      waitForEmail(subject, attempts - 1);\n    }\n  });\n}\n\nit('sends a welcome email', () => {\n  cy.request('DELETE', 'http://localhost:5000/api/messages');\n  cy.visit('/signup');\n  // ...fill in the form and submit...\n  waitForEmail('Welcome aboard');\n});",
+      code: "function waitForEmail(subject, attempts = 20) {\n  cy.request('GET', 'http://localhost:5000/api/Messages?pageSize=50').then(({ body }) => {\n    if (!body.results.some((m) => m.subject === subject)) {\n      if (attempts === 0) throw new Error(`Email \"${subject}\" not received`);\n      cy.wait(500);\n      waitForEmail(subject, attempts - 1);\n    }\n  });\n}\n\nit('sends a welcome email', () => {\n  cy.request('DELETE', 'http://localhost:5000/api/Messages/*');\n  cy.visit('/signup');\n  // ...fill in the form and submit...\n  waitForEmail('Welcome aboard');\n});",
     },
     steps: [
       {
@@ -301,11 +301,11 @@ export default [
       },
       {
         title: 'Clear messages before each test',
-        text: "Call `cy.request('DELETE', 'http://localhost:5000/api/messages')` at the start of the test so assertions only see mail from that test.",
+        text: "Call `cy.request('DELETE', 'http://localhost:5000/api/Messages/*')` at the start of the test so assertions only see mail from that test.",
       },
       {
         title: 'Trigger and poll with a retry helper',
-        text: 'Trigger the email via the UI or `cy.request`, then poll `GET http://localhost:5000/api/messages` with the recursive helper shown (the pattern Cypress documents for polling async endpoints).',
+        text: 'Trigger the email via the UI or `cy.request`, then poll `GET http://localhost:5000/api/Messages?pageSize=50` and check `body.results` with the recursive helper shown (the pattern Cypress documents for polling async endpoints).',
       },
       {
         title: 'Run and verify',
@@ -328,12 +328,12 @@ export default [
     name: 'pytest',
     short: 'Start smtp4dev from a pytest fixture and assert app-sent email through the REST API.',
     metaTitle: 'Test emails in pytest with smtp4dev',
-    metaDescription: 'Start smtp4dev from a pytest fixture with Testcontainers or a subprocess, send mail to localhost:2525, and assert it via localhost:5000/api/messages.',
-    intro: 'A pytest fixture can run smtp4dev once for the whole suite, hand tests its mapped API URL and SMTP port, and stop it at teardown. Tests send mail with `smtplib` and poll `/api/messages` with `requests` until the expected subject appears.',
+    metaDescription: 'Start smtp4dev from a pytest fixture with Testcontainers or a subprocess, send test mail to localhost, and assert it via the smtp4dev REST API.',
+    intro: 'A pytest fixture can run smtp4dev once for the whole suite, hand tests its mapped API URL and SMTP port, and stop it at teardown. Tests send mail with `smtplib`, poll `/api/Messages?pageSize=50` with `requests`, and assert on the matching message in `results`.',
     snippet: {
       language: 'python',
       label: 'test_email.py',
-      code: "import smtplib, time, requests, pytest\nfrom email.message import EmailMessage\n\n@pytest.fixture(scope=\"session\")\ndef smtp4dev():\n    from testcontainers.generic import GenericContainer\n    c = GenericContainer(\"rnwood/smtp4dev:v3\").with_exposed_ports(80, 25)\n    c.start()\n    yield f\"http://localhost:{c.get_exposed_port(80)}\", c.get_exposed_port(25)\n    c.stop()\n\ndef test_welcome_email(smtp4dev):\n    api, smtp_port = smtp4dev\n    requests.delete(f\"{api}/api/messages\")\n    msg = EmailMessage()\n    msg[\"From\"], msg[\"To\"], msg[\"Subject\"] = \"app@example.com\", \"user@example.com\", \"Welcome\"\n    msg.set_content(\"Hello from pytest\")\n    with smtplib.SMTP(\"localhost\", smtp_port) as smtp:\n        smtp.send_message(msg)\n    for _ in range(20):\n        if any(m[\"subject\"] == \"Welcome\" for m in requests.get(f\"{api}/api/messages\").json()):\n            return\n        time.sleep(0.5)\n    pytest.fail(\"Welcome email not received\")",
+      code: "import smtplib, time, requests, pytest\nfrom email.message import EmailMessage\n\n@pytest.fixture(scope=\"session\")\ndef smtp4dev():\n    from testcontainers.generic import GenericContainer\n    container = GenericContainer(\"rnwood/smtp4dev:v3\").with_exposed_ports(80, 25)\n    container.start()\n    api = f\"http://localhost:{container.get_exposed_port(80)}\"\n    for _ in range(50):\n        try:\n            if requests.get(f\"{api}/api/Messages?pageSize=50\", timeout=1).ok:\n                break\n        except requests.RequestException:\n            time.sleep(0.2)\n    yield api, container.get_exposed_port(25)\n    container.stop()\n\ndef test_welcome_email(smtp4dev):\n    api, smtp_port = smtp4dev\n    requests.delete(f\"{api}/api/Messages/*\", timeout=5).raise_for_status()\n    message = EmailMessage()\n    message[\"From\"], message[\"To\"], message[\"Subject\"] = \"app@example.com\", \"user@example.com\", \"Welcome\"\n    message.set_content(\"Hello from pytest\")\n    with smtplib.SMTP(\"localhost\", smtp_port) as smtp:\n        smtp.send_message(message)\n    for _ in range(20):\n        results = requests.get(f\"{api}/api/Messages?pageSize=50\", timeout=5).json()[\"results\"]\n        captured = next((item for item in results if item[\"subject\"] == \"Welcome\"), None)\n        if captured:\n            break\n        time.sleep(0.5)\n    else:\n        pytest.fail(\"Welcome email not received\")\n    raw = requests.get(f\"{api}/api/Messages/{captured['id']}/raw\", timeout=5).text\n    assert \"Hello from pytest\" in raw",
     },
     steps: [
       {
@@ -342,15 +342,15 @@ export default [
       },
       {
         title: 'Start smtp4dev in a fixture',
-        text: 'Use the session-scoped fixture shown, which starts `rnwood/smtp4dev:v3` and publishes container ports 80 and 25 on random host ports. Alternatively spawn the binary with `subprocess.Popen(["smtp4dev", "--smtpport=2525", "--urls=http://localhost:5000"])` and wait until `GET /api/messages` returns 200.',
+        text: 'Use the session-scoped fixture shown, which starts `rnwood/smtp4dev:v3` and publishes container ports 80 and 25 on random host ports. Alternatively spawn the binary with `subprocess.Popen(["smtp4dev", "--smtpport=2525", "--urls=http://localhost:5000"])` and wait until `GET /api/Messages?pageSize=50` returns 200.',
       },
       {
         title: 'Send and poll',
-        text: "In each test clear state with `requests.delete(f\"{api}/api/messages\")`, send with `smtplib.SMTP(\"localhost\", smtp_port)` (no STARTTLS or login), then poll `GET /api/messages` until the expected `subject` appears.",
+        text: "In each test clear state with `requests.delete(f\"{api}/api/Messages/*\")`, send with `smtplib.SMTP(\"localhost\", smtp_port)` (no STARTTLS or login), then poll `GET /api/Messages?pageSize=50` and read the `results` array until the expected `subject` appears.",
       },
       {
         title: 'CI alternatives',
-        text: "For raw-message capture in CI, launch smtp4dev with `--delivertostdout=\"*\" --exitafter=N` and parse stdout, or fetch `GET /api/messages/{id}/source` from the fixture's API for the full MIME source.",
+        text: "For raw-message capture in CI, launch smtp4dev with `--delivertostdout=\"*\" --exitafter=N` and parse stdout, or fetch `GET /api/Messages/{id}/raw` from the fixture's API for the full MIME source.",
       },
     ],
     officialDocs: [
@@ -362,6 +362,7 @@ export default [
       "The Testcontainers import path follows smtp4dev's Testing guide (`from testcontainers.generic import GenericContainer`); other testcontainers-python releases used `from testcontainers.core.container import DockerContainer`.",
       'Publishing container ports on random host ports avoids clashes with a development smtp4dev already using 2525/5000.',
       'Poll the API instead of sleeping a fixed time, since SMTP processing is asynchronous.',
+      'In smtp4dev 3.19.0 `GET /api/Messages` returns a paginated object: assert on `.json()["results"]` and clear with `DELETE /api/Messages/*` (a literal asterisk).',
       'The full interactive API reference is served at `http://localhost:5000/api` on the running container.',
     ],
   },
@@ -370,8 +371,8 @@ export default [
     name: 'xUnit (.NET)',
     short: 'Run smtp4dev from an xUnit fixture via Testcontainers and assert captured email through the API.',
     metaTitle: '.NET xUnit email tests with smtp4dev',
-    metaDescription: 'Start smtp4dev with Testcontainers or a child process in xUnit, send mail on localhost, and assert the subject via localhost:5000/api/messages in your tests.',
-    intro: "An xUnit test class can start smtp4dev once per test class through Testcontainers (or a spawned `smtp4dev` process) and expose the mapped SMTP port and API base URL. Tests send mail with `SmtpClient` or MailKit and poll `/api/messages` to assert delivery.",
+    metaDescription: 'Start smtp4dev with Testcontainers or a child process in xUnit, send test mail on localhost, then assert it via the smtp4dev REST API.',
+    intro: "An xUnit test class can start smtp4dev once per test class through Testcontainers (or a spawned `smtp4dev` process) and expose the mapped SMTP port and API base URL. Tests send mail with `SmtpClient` or MailKit, poll `/api/Messages?pageSize=50` and assert on the matching message in `results`.",
     snippet: {
       language: 'csharp',
       label: 'EmailTests.cs',
@@ -403,18 +404,23 @@ public class EmailTests : IAsyncLifetime
     [Fact]
     public async Task CapturesWelcomeEmail()
     {
+        (await _api.DeleteAsync("/api/Messages/*")).EnsureSuccessStatusCode();
+
         using var smtp = new SmtpClient("localhost", _smtpPort);
         await smtp.SendMailAsync(new MailMessage("app@example.com", "user@example.com", "Welcome", "Hello from xUnit"));
 
-        var subjects = Array.Empty<string>();
-        var found = false;
-        for (var i = 0; i < 20 && !found; i++)
+        MessageSummary? captured = null;
+        for (var attempt = 0; attempt < 20 && captured is null; attempt++)
         {
-            subjects = (await _api.GetFromJsonAsync<MessageSummary[]>("/api/messages"))!.Select(m => m.Subject).ToArray();
-            found = subjects.Contains("Welcome");
-            if (!found) await Task.Delay(500);
+            var list = await _api.GetFromJsonAsync<MessageList>("/api/Messages?pageSize=50");
+            captured = list?.Results.FirstOrDefault(m => m.Subject == "Welcome");
+            if (captured is null) await Task.Delay(500);
         }
-        Assert.True(found, $"Expected 'Welcome', got: {string.Join(", ", subjects)}");
+
+        Assert.NotNull(captured);
+        Assert.Equal("app@example.com", captured!.From);
+        var raw = await _api.GetStringAsync($"/api/Messages/{captured.Id}/raw");
+        Assert.Contains("Hello from xUnit", raw);
     }
 
     public async Task DisposeAsync()
@@ -423,7 +429,9 @@ public class EmailTests : IAsyncLifetime
         await _smtp4dev.DisposeAsync();
     }
 
-    private record MessageSummary(string Subject, string From, string To, DateTime ReceivedDate);
+    private record MessageList(MessageSummary[] Results);
+
+    private record MessageSummary(string Id, string Subject, string From, string[] To, DateTime ReceivedDate);
 }`,
     },
     steps: [
@@ -437,7 +445,7 @@ public class EmailTests : IAsyncLifetime
       },
       {
         title: 'Send mail and poll the API',
-        text: "Send a `MailMessage` with `new SmtpClient(\"localhost\", smtpPort)` (`EnableSsl = false`, no credentials) and poll `GET /api/messages` until the expected `subject` appears. The snippet's `MessageSummary` record matches the camelCase JSON fields.",
+        text: "Clear old mail with `DELETE /api/Messages/*`, send a `MailMessage` with `new SmtpClient(\"localhost\", smtpPort)` (`EnableSsl = false`, no credentials) and poll `GET /api/Messages?pageSize=50`. The snippet's `MessageList` record maps the paginated `results` array and `MessageSummary` matches its camelCase fields.",
       },
       {
         title: 'Tear down',
@@ -451,7 +459,7 @@ public class EmailTests : IAsyncLifetime
     ],
     notes: [
       '`System.Net.Mail.SmtpClient` works for tests but Microsoft recommends MailKit for new application code; either client can send to smtp4dev on port 2525 without TLS or auth.',
-      "smtp4dev's REST API returns camelCase JSON (`subject`, `from`, `to`, `receivedDate`); confirm the schema for your version in Swagger at `http://localhost:5000/api`.",
+      "smtp4dev's REST API returns camelCase JSON inside a paginated envelope (`results`, `currentPage`, `rowCount`); confirm the schema for your version in Swagger at `http://localhost:5000/api`. Use `DELETE /api/Messages/*` to clear all mail.",
       'Use random mapped host ports (`WithPortBinding(port, true)`) so tests do not clash with a development smtp4dev running on 2525/5000.',
       'Testcontainers requires a running Docker daemon, including in CI.',
     ],

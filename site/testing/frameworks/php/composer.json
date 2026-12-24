@@ -1,0 +1,18 @@
+{
+  "name": "smtp4dev/integration-php",
+  "description": "Tested PHPMailer integration tests for smtp4dev (CLI and REST API options)",
+  "type": "project",
+  "require": {
+    "php": ">=8.2",
+    "phpmailer/phpmailer": "^7.0"
+  },
+  "require-dev": {
+    "phpunit/phpunit": "^11.5"
+  },
+  "autoload": {
+    "psr-4": {
+      "MailDemo\\": "src/",
+      "MailDemo\\Tests\\": "tests/"
+    }
+  }
+}

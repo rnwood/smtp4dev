@@ -2,3 +2,25 @@ node_modules/
 dist/
 .DS_Store
 *.log
+
+# Integration test fixtures
+vendor/
+target/
+.next/
+_build/
+deps/
+var/
+.phpunit.cache/
+__pycache__/
+.pytest_cache/
+*.pyc
+.venv/
+erl_crash.dump
+appsettings.Development.json
+
+# The repository root .gitignore ignores [Ee]xpress/ build output; keep our
+# Express fixture (source and lockfile) tracked.
+!testing/frameworks/express/
+!testing/frameworks/express/**
+testing/frameworks/express/node_modules/
+testing/frameworks/express/dist/

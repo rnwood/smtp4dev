@@ -7,7 +7,8 @@ import {
   href,
   readingMinutes,
 } from './common.mjs';
-import { unversionedDocsUrl } from './docs.mjs';
+import { versionedDocsUrl } from './docs.mjs';
+import { renderIntegrationPromo } from './integration-pages.mjs';
 import { renderMarkdown, renderSnippetBlock } from './markdown.mjs';
 import {
   STAR_COUNT,
@@ -67,7 +68,7 @@ function topPickGuides(guidesData, limit = 6) {
   return picked.slice(0, limit);
 }
 
-export function renderHome({ docs, guidesData }) {
+export function renderHome({ docs, guidesData, integration }) {
   const latest = docs.latest;
   const topGuides = topPickGuides(guidesData);
   const guideCount = guidesData.guides.length;
@@ -91,6 +92,19 @@ export function renderHome({ docs, guidesData }) {
       </a>`
     )
     .join('\n');
+
+  const tag = latest.tag;
+  const asset = (name) => `${RELEASES_URL}/download/${tag}/${name}`;
+  const assets = {
+    winX64: `Rnwood.Smtp4dev-win-x64-${tag}.zip`,
+    winArm64: `Rnwood.Smtp4dev-win-arm64-${tag}.zip`,
+    desktop: `Rnwood.Smtp4dev.Desktop-win-x64-${tag}.zip`,
+    linuxX64: `Rnwood.Smtp4dev-linux-x64-${tag}.zip`,
+    linuxArm64: `Rnwood.Smtp4dev-linux-arm64-${tag}.zip`,
+    linuxArm: `Rnwood.Smtp4dev-linux-arm-${tag}.zip`,
+    linuxMusl: `Rnwood.Smtp4dev-linux-musl-x64-${tag}.zip`,
+    noRuntime: `Rnwood.Smtp4dev-noruntime-${tag}.zip`,
+  };
 
   const faqHtml = HOME_FAQS.map(
     (f) => `<details class="faq-item">
@@ -118,14 +132,14 @@ export function renderHome({ docs, guidesData }) {
           <h1>Catch every email <em>before</em> it reaches anyone.</h1>
           <p class="lede">smtp4dev is the fake SMTP server for development and testing. Point your app at localhost, watch every message land in a beautiful inspector, and never spam a real customer again.</p>
           <div class="cta-row">
-            <a class="btn btn-primary" href="${unversionedDocsUrl('')}">Get started ${icon('arrow', 16)}</a>
-            <a class="text-link" href="${unversionedDocsUrl('')}">Browse the docs ${icon('arrow', 15)}</a>
+            <a class="btn btn-primary" href="${versionedDocsUrl(latest.tag, '')}">Get started ${icon('arrow', 16)}</a>
+            <a class="text-link" href="${versionedDocsUrl(latest.tag, '')}">Browse the docs ${icon('arrow', 15)}</a>
           </div>
           <div class="install-row">
             <div class="install-cmd"><span class="prompt">$</span><span>winget install smtp4dev</span></div>
             <button class="copy-btn" type="button" data-copy="winget install smtp4dev" aria-label="Copy install command">${icon('copy', 15)}<span data-copy-label>Copy</span></button>
           </div>
-          <div class="platforms"><span>Windows</span><span>Linux</span><span>macOS</span><span>Docker</span><span>.NET tool</span><span>TUI mode</span></div>
+          <div class="platforms"><a href="#install-windows">Windows</a><a href="#install-macos">macOS</a><a href="#install-linux">Linux</a><a href="#install-docker">Docker</a><a href="#install-dotnet">.NET tool</a><a href="#install-downloads">Direct downloads</a></div>
           <div class="facts">
             <div class="fact"><b>${STAR_COUNT}</b><span>GitHub stars</span></div>
             <div class="fact"><b>${escapeHtml(latest.tag)}</b><span>Current release</span></div>
@@ -219,7 +233,7 @@ export function renderHome({ docs, guidesData }) {
         <div class="mini-guides">
           ${guideCards}
         </div>
-        <div class="teaser-cta"><a class="btn btn-ghost" href="${href('guides/')}">Browse all ${guideCount} email testing guides ${icon('arrow', 15)}</a></div>
+        <div class="teaser-cta"><a class="btn btn-ghost" href="${href('guides/')}">Browse all ${guideCount} email testing guides ${icon('arrow', 15)}</a>${integration ? `<a class="btn btn-ghost" href="${href('guides/integration-testing/')}">${integration.articles.length} tested integration testing guides ${icon('arrow', 15)}</a>` : ''}</div>
       </div>
     </section>
 
@@ -227,7 +241,7 @@ export function renderHome({ docs, guidesData }) {
       <div class="wrap">
         <div class="section-kicker"><span>Good questions</span><span>About smtp4dev</span></div>
         <div class="faq-layout">
-          <div><h2 class="display">Before you send your first test email.</h2><p class="faq-lede">New to local mail capture? These are the questions developers ask most. Still stuck? The <a href="${unversionedDocsUrl('getting-started')}">Getting Started guide</a> walks through install to first captured message.</p></div>
+          <div><h2 class="display">Before you send your first test email.</h2><p class="faq-lede">New to local mail capture? These are the questions developers ask most. Still stuck? The <a href="${versionedDocsUrl(latest.tag, 'getting-started')}">Getting Started guide</a> walks through install to first captured message.</p></div>
           <div class="faq-list">${faqHtml}</div>
         </div>
       </div>
@@ -236,30 +250,94 @@ export function renderHome({ docs, guidesData }) {
     <section class="install-band" id="install">
       <div class="wrap">
         <div class="install-head">
-          <div><div class="section-kicker light"><span>Pick your vessel</span><span>v${escapeHtml(latest.tag)} · BSD-3-Clause</span></div><h2 class="display">Start catching mail in under a minute.</h2></div>
-          <p>No account, no config file, no real recipients. Choose the install route that suits your machine and point your app at <code>localhost</code>.</p>
+          <div><div class="section-kicker light"><span>Pick your vessel</span><span>v${escapeHtml(tag)} · BSD-3-Clause</span></div><h2 class="display">Install smtp4dev on your platform.</h2></div>
+          <p>Every route below installs the same local SMTP server. Package-manager commands are copyable, and direct download links point at the v${escapeHtml(tag)} assets on GitHub Releases.</p>
         </div>
-        <div class="install-cards">
-          <div class="install-card">
-            <div class="ic-top"><span class="ic-no">01</span><span class="ic-os">Windows</span></div>
-            <h3>winget</h3>
-            <p>The quickest route on Windows 10 and 11. Install once, then run <code>smtp4dev</code>.</p>
+        <div class="platform-grid">
+          <article class="platform-card" id="install-windows">
+            <div class="pc-head"><span class="pc-os">Windows 10 / 11</span><span class="pc-method">winget</span></div>
+            <h3>Install with winget</h3>
             <div class="mini-code"><code><span>$</span> winget install smtp4dev</code><button class="copy-btn" type="button" data-copy="winget install smtp4dev" aria-label="Copy winget command">${icon('copy', 14)}<span data-copy-label>Copy</span></button></div>
-          </div>
-          <div class="install-card">
-            <div class="ic-top"><span class="ic-no">02</span><span class="ic-os">Any OS · Docker</span></div>
-            <h3>Docker</h3>
-            <p>Web UI on <code>localhost:5000</code>, SMTP on <code>localhost:2525</code>, POP3 on 110.</p>
-            <div class="mini-code"><code><span>$</span> docker run --rm -it -p 5000:80 -p 2525:25 -p 110:110 rnwood/smtp4dev</code><button class="copy-btn" type="button" data-copy="docker run --rm -it -p 5000:80 -p 2525:25 -p 110:110 rnwood/smtp4dev" aria-label="Copy Docker command">${icon('copy', 14)}<span data-copy-label>Copy</span></button></div>
-          </div>
-          <div class="install-card">
-            <div class="ic-top"><span class="ic-no">03</span><span class="ic-os">macOS · Linux · Windows</span></div>
-            <h3>.NET global tool</h3>
-            <p>For any machine with the .NET 10 SDK. Start with a non-privileged SMTP port.</p>
+            <p class="pc-note">Then run <code>smtp4dev</code>. This installs the console server; the desktop GUI is a separate download below.</p>
+            <div class="pc-links"><span>Direct downloads · v${escapeHtml(tag)}</span>
+              <a href="${asset(assets.winX64)}">Windows x64 <em>.zip</em></a>
+              <a href="${asset(assets.winArm64)}">Windows ARM64 <em>.zip</em></a>
+              <a href="${asset(assets.desktop)}">Desktop app (GUI, x64) <em>.zip</em></a>
+            </div>
+          </article>
+
+          <article class="platform-card" id="install-macos">
+            <span id="install-dotnet" class="anchor-target" aria-hidden="true"></span>
+            <div class="pc-head"><span class="pc-os">macOS · any OS with .NET 10</span><span class="pc-method">.NET tool</span></div>
+            <h3>macOS: run as a .NET global tool</h3>
             <div class="mini-code"><code><span>$</span> dotnet tool install -g Rnwood.Smtp4dev</code><button class="copy-btn" type="button" data-copy="dotnet tool install -g Rnwood.Smtp4dev" aria-label="Copy dotnet tool command">${icon('copy', 14)}<span data-copy-label>Copy</span></button></div>
-          </div>
+            <p class="pc-note">Requires the <a href="https://dotnet.microsoft.com/download/dotnet/10.0" target="_blank" rel="noopener noreferrer">.NET 10 SDK</a>. Start with <code>smtp4dev --smtpport=2525</code>.</p>
+            <div class="pc-links"><span>Direct downloads &amp; links</span>
+              <a href="${asset(assets.noRuntime)}">macOS / any OS no-runtime build <em>.zip</em></a>
+              <a href="https://dotnet.microsoft.com/download/dotnet/10.0" target="_blank" rel="noopener noreferrer">Download .NET 10 SDK <em>↗</em></a>
+              <a href="https://www.nuget.org/packages/Rnwood.Smtp4dev" target="_blank" rel="noopener noreferrer">Rnwood.Smtp4dev on NuGet <em>↗</em></a>
+            </div>
+          </article>
+
+          <article class="platform-card" id="install-linux">
+            <div class="pc-head"><span class="pc-os">Linux x64 · ARM64 · ARM · musl</span><span class="pc-method">direct</span></div>
+            <h3>Download a standalone build</h3>
+            <p class="pc-command"><span>$</span> unzip build.zip &amp;&amp; chmod +x smtp4dev &amp;&amp; ./smtp4dev</p>
+            <p class="pc-note">Self-contained builds — no .NET runtime needed. For Alpine and other musl distros use the musl build.</p>
+            <div class="pc-links"><span>Direct downloads · v${escapeHtml(tag)}</span>
+              <a href="${asset(assets.linuxX64)}">Linux x64 (glibc) <em>.zip</em></a>
+              <a href="${asset(assets.linuxArm64)}">Linux ARM64 <em>.zip</em></a>
+              <a href="${asset(assets.linuxArm)}">Linux ARM 32-bit <em>.zip</em></a>
+              <a href="${asset(assets.linuxMusl)}">Linux x64 (musl / Alpine) <em>.zip</em></a>
+            </div>
+          </article>
+
+          <article class="platform-card" id="install-docker">
+            <div class="pc-head"><span class="pc-os">Linux &amp; Windows containers</span><span class="pc-method">Docker</span></div>
+            <h3>Run the official image</h3>
+            <div class="mini-code"><code><span>$</span> docker run --rm -it -p 5000:80 -p 2525:25 -p 110:110 rnwood/smtp4dev</code><button class="copy-btn" type="button" data-copy="docker run --rm -it -p 5000:80 -p 2525:25 -p 110:110 rnwood/smtp4dev" aria-label="Copy Docker command">${icon('copy', 14)}<span data-copy-label>Copy</span></button></div>
+            <p class="pc-note">Web UI: <code>localhost:5000</code> · SMTP: <code>localhost:2525</code> · POP3: <code>110</code>. Publish ports to <code>127.0.0.1</code> on shared networks.</p>
+            <div class="pc-links"><span>Links</span>
+              <a href="https://hub.docker.com/r/rnwood/smtp4dev/tags" target="_blank" rel="noopener noreferrer">Docker Hub tags <em>↗</em></a>
+              <a href="${versionedDocsUrl(tag, 'docker-security')}">Docker security guide</a>
+              <a href="${versionedDocsUrl(tag, 'installation')}#how-to-run-smtp4dev-in-docker">Docker installation docs</a>
+            </div>
+          </article>
+
+          <article class="platform-card" id="install-noruntime">
+            <div class="pc-head"><span class="pc-os">Any OS</span><span class="pc-method">no-runtime build</span></div>
+            <h3>Bring your own .NET runtime</h3>
+            <p class="pc-command"><span>$</span> dotnet smtp4dev.dll --smtpport=2525</p>
+            <p class="pc-note">Small download for any platform with the .NET 10 runtime installed. Unzip, then run <code>dotnet smtp4dev.dll</code> from the extracted folder.</p>
+            <div class="pc-links"><span>Direct downloads &amp; links</span>
+              <a href="${asset(assets.noRuntime)}">No-runtime build <em>.zip</em></a>
+              <a href="https://dotnet.microsoft.com/download/dotnet/10.0" target="_blank" rel="noopener noreferrer">.NET 10 runtime <em>↗</em></a>
+              <a href="${RELEASES_URL}" target="_blank" rel="noopener noreferrer">All files on GitHub Releases <em>↗</em></a>
+            </div>
+          </article>
+
+          <article class="platform-card" id="install-downloads">
+            <div class="pc-head"><span class="pc-os">Every channel</span><span class="pc-method">index</span></div>
+            <h3>All downloads &amp; registries</h3>
+            <p class="pc-note">Prefer a package registry, release page or the source? Every official distribution channel is listed here.</p>
+            <div class="pc-links pc-links-2col"><span>Official links</span>
+              <a href="${asset(assets.winX64)}">Windows x64 <em>.zip</em></a>
+              <a href="${asset(assets.winArm64)}">Windows ARM64 <em>.zip</em></a>
+              <a href="${asset(assets.desktop)}">Windows Desktop GUI <em>.zip</em></a>
+              <a href="${asset(assets.linuxX64)}">Linux x64 <em>.zip</em></a>
+              <a href="${asset(assets.linuxArm64)}">Linux ARM64 <em>.zip</em></a>
+              <a href="${asset(assets.linuxArm)}">Linux ARM 32-bit <em>.zip</em></a>
+              <a href="${asset(assets.linuxMusl)}">Linux musl x64 <em>.zip</em></a>
+              <a href="${asset(assets.noRuntime)}">No-runtime build <em>.zip</em></a>
+              <a href="${RELEASES_URL}" target="_blank" rel="noopener noreferrer">GitHub Releases <em>↗</em></a>
+              <a href="https://www.nuget.org/packages/Rnwood.Smtp4dev" target="_blank" rel="noopener noreferrer">NuGet package <em>↗</em></a>
+              <a href="https://hub.docker.com/r/rnwood/smtp4dev" target="_blank" rel="noopener noreferrer">Docker Hub image <em>↗</em></a>
+              <a href="${GITHUB_URL}" target="_blank" rel="noopener noreferrer">Source on GitHub <em>↗</em></a>
+              <a href="${versionedDocsUrl(tag, 'installation')}">All installation methods</a>
+            </div>
+          </article>
         </div>
-        <div class="install-foot"><span>Using our SMTP port 2525 in examples? Start with <code>smtp4dev --smtpport=2525</code> or publish <code>-p 2525:25</code> in Docker.</span><a href="${unversionedDocsUrl('installation')}">Full installation instructions ${icon('arrow', 14)}</a></div>
+        <div class="install-foot"><span>Using our SMTP port 2525 in examples? Start with <code>smtp4dev --smtpport=2525</code> or publish <code>-p 2525:25</code> in Docker.</span><a href="${versionedDocsUrl(tag, 'installation')}">Full installation instructions ${icon('arrow', 14)}</a></div>
       </div>
     </section>
   </main>
@@ -273,7 +351,7 @@ ${renderSearchDialog()}
 
 /* ───────────────────────────── Guides index ───────────────────────────── */
 
-export function renderGuidesIndex({ docs, guidesData }) {
+export function renderGuidesIndex({ docs, guidesData, integration }) {
   const latest = docs.latest;
   const { guides, categories, categoryById } = guidesData;
   const title = `Email testing guides — configure any app for smtp4dev`;
@@ -370,6 +448,8 @@ export function renderGuidesIndex({ docs, guidesData }) {
       </div>
     </section>
 
+    ${integration ? renderIntegrationPromo(integration) : ''}
+
     <section class="guides-directory">
       <div class="wrap">
         <div class="directory-bar">
@@ -380,7 +460,7 @@ export function renderGuidesIndex({ docs, guidesData }) {
         ${sections}
         <div class="directory-missing">
           <div><div class="section-kicker"><span>Missing your stack?</span><span>It probably speaks SMTP</span></div><h2 class="display">If it can send SMTP, it can send to smtp4dev.</h2></div>
-          <div><p>Set the SMTP host to <code>localhost</code> (or <code>host.docker.internal</code> / the service name from inside a container), use port <code>2525</code> if you started smtp4dev with <code>--smtpport=2525</code>, and turn TLS and authentication off. If the app insists on credentials, any username and password are accepted by default.</p><p><a class="text-link" href="${unversionedDocsUrl('configuring-clients')}">Read the generic client configuration guide ${icon('arrow', 14)}</a></p></div>
+          <div><p>Set the SMTP host to <code>localhost</code> (or <code>host.docker.internal</code> / the service name from inside a container), use port <code>2525</code> if you started smtp4dev with <code>--smtpport=2525</code>, and turn TLS and authentication off. If the app insists on credentials, any username and password are accepted by default.</p><p><a class="text-link" href="${versionedDocsUrl(latest.tag, 'configuring-clients')}">Read the generic client configuration guide ${icon('arrow', 14)}</a></p></div>
         </div>
       </div>
     </section>
@@ -414,9 +494,10 @@ function guideToc(guide) {
   return items;
 }
 
-export function renderGuidePage({ docs, guidesData, guide }) {
+export function renderGuidePage({ docs, guidesData, guide, integration }) {
   const latest = docs.latest;
   const category = guidesData.categoryById.get(guide.category);
+  const integrationArticle = integration?.byGuideSlug.get(guide.slug);
   const title = /smtp4dev/i.test(guide.metaTitle) ? guide.metaTitle : `${guide.metaTitle} | smtp4dev`;
   let description = guide.metaDescription;
   if (description.length > 158) description = description.slice(0, 155).trimEnd() + '…';
@@ -480,7 +561,7 @@ export function renderGuidePage({ docs, guidesData, guide }) {
   const docsHtml = guide.officialDocs
     .map((d) =>
       d.internal
-        ? `<a class="source-card source-card-internal" href="${escapeHtml(d.url)}">
+        ? `<a class="source-card source-card-internal" href="${versionedDocsUrl(latest.tag, d.docSlug || '') + (d.hash || '')}">
         <span class="src-ico">${icon('book', 18)}</span>
         <span class="src-txt"><b>${escapeHtml(d.label)}</b><em>smtp4dev docs</em></span>
         ${icon('arrow', 15)}
@@ -535,6 +616,10 @@ export function renderGuidePage({ docs, guidesData, guide }) {
               <span>${icon('check', 14)} Updated for smtp4dev v${escapeHtml(latest.tag)}</span>
               <span>${icon('book', 14)} ${guide.officialDocs.length} official source${guide.officialDocs.length === 1 ? '' : 's'}</span>
             </div>
+            ${integrationArticle ? `<a class="guide-testing-link" href="${href(`guides/integration-testing/${integrationArticle.slug}/`)}">
+              <span class="gtl-ico">${icon('terminal', 18)}</span>
+              <span><b>Tested integration testing guide for ${escapeHtml(guide.name)}</b><em>Complete app + two executed tests: CLI stdout capture and REST API assertions →</em></span>
+            </a>` : ''}
           </div>
           <aside class="smtp-card hero-smtp-card" aria-label="smtp4dev SMTP settings for this guide">
             <div class="smtp-card-head"><span class="sc-dot"></span><span>SMTP settings for smtp4dev</span><em>Local</em></div>
@@ -573,7 +658,7 @@ export function renderGuidePage({ docs, guidesData, guide }) {
             <p>Open <a href="http://localhost:5000" target="_blank" rel="noopener noreferrer">http://localhost:5000</a>. Your message should appear in the <b>Messages</b> list under the mailbox it matched. Open it to inspect the rendered HTML, headers, raw source, MIME parts and HTML compatibility analysis. If it never arrived, check the <b>Sessions</b> tab to see the exact SMTP conversation.</p>
             <div class="verify-api">
               <div><b>Prefer the API?</b><span>Poll captured messages from your terminal or test suite:</span></div>
-              ${renderSnippetBlock({ language: 'bash', label: 'Terminal', code: 'curl -s http://localhost:5000/api/messages' })}
+              ${renderSnippetBlock({ language: 'bash', label: 'Terminal', code: 'curl -s "http://localhost:5000/api/Messages?pageSize=50"' })}
             </div>
           </section>
 
@@ -609,7 +694,7 @@ export function renderGuidePage({ docs, guidesData, guide }) {
               <div class="ac-kicker light">New to smtp4dev?</div>
               <b>Catch your first email in under a minute.</b>
               <div class="mini-code"><code><span>$</span> winget install smtp4dev</code><button class="copy-btn" type="button" data-copy="winget install smtp4dev" aria-label="Copy winget command">${icon('copy', 14)}<span data-copy-label>Copy</span></button></div>
-              <a href="${unversionedDocsUrl('')}">Read the documentation ${icon('arrow', 13)}</a>
+              <a href="${versionedDocsUrl(latest.tag, '')}">Read the documentation ${icon('arrow', 13)}</a>
             </div>
           </div>
         </aside>
@@ -656,7 +741,7 @@ export function render404({ docs }) {
       </div>
       <div class="not-found-card">
         <div class="postcard-top"><span>Delivery status notification</span><span>smtp4dev / 404</span></div>
-        <div class="bounce-lines"><span>550 5.1.1 The requested page does not exist.</span><span>Action: try <a href="${unversionedDocsUrl('')}">the docs</a> or <a href="${href('guides/')}">the guides</a>.</span><span>Status: never delivered to a real customer.</span></div>
+        <div class="bounce-lines"><span>550 5.1.1 The requested page does not exist.</span><span>Action: try <a href="${versionedDocsUrl(latest.tag, '')}">the docs</a> or <a href="${href('guides/')}">the guides</a>.</span><span>Status: never delivered to a real customer.</span></div>
       </div>
     </div>
   </main>
