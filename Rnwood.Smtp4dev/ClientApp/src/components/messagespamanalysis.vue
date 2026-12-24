@@ -25,7 +25,15 @@
                         {{ formatScore(message.spamScore) }}
                     </div>
                     <div class="score-meter-track" :style="{ background: meterGradient }">
+                        <div v-for="threshold in meterThresholds"
+                             :key="threshold.name + '-tick'"
+                             class="score-meter-tick"
+                             :style="{ left: threshold.percent + '%', background: threshold.color }"></div>
                         <div class="score-meter-marker" :style="{ left: scorePercent + '%' }"></div>
+                    </div>
+                    <div class="score-meter-axis">
+                        <span>0</span>
+                        <span>{{ formatScore(meterMax) }}</span>
                     </div>
                 </div>
                 <div class="score-meter-legend" v-if="meterThresholds.length > 0">
@@ -223,6 +231,25 @@
         border-radius: 2px;
         background: var(--el-text-color-primary);
         box-shadow: 0 0 0 2px var(--el-bg-color);
+        z-index: 2;
+    }
+
+    .score-meter-tick {
+        position: absolute;
+        top: -3px;
+        width: 2px;
+        height: 20px;
+        margin-left: -1px;
+        opacity: 0.9;
+        z-index: 1;
+    }
+
+    .score-meter-axis {
+        display: flex;
+        justify-content: space-between;
+        margin-top: 4px;
+        font-size: 11px;
+        color: var(--el-text-color-secondary);
     }
 
     .score-meter-marker-label {
