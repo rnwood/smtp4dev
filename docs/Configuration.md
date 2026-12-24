@@ -23,7 +23,7 @@ Configuration is loaded in this order (later wins): default `appsettings.json`, 
 
 `appsettings.json` is loaded with live reload and many changes apply without a restart (for example SMTP/IMAP options and scripting expressions). Some settings require a restart: `Urls`, `BasePath`, POP3 listener/TLS changes, and reliably enabling a previously disabled IMAP/POP3 listener. Restart smtp4dev after editing configuration when in doubt. The UI settings dialog writes only values that differ from defaults to the user settings file.
 
-[List of app settings](https://github.com/smtp4dev/smtp4dev.github.io/blob/master/Rnwood.Smtp4dev/appsettings.json) — note that this file varies by version; open the settings file in your installed version or use the [Configuration Reference](Configuration-Reference.md).
+[List of app settings](https://github.com/smtp4dev/smtp4dev/blob/master/Rnwood.Smtp4dev/appsettings.json) — note that this file varies by version; open the settings file in your installed version or use the [Configuration Reference](Configuration-Reference.md).
 
 ## Environment Variables
 

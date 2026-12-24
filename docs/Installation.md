@@ -51,7 +51,7 @@ The console winget package supports Windows x64 and ARM64 release assets. See th
 
 ## Downloading from GitHub Releases
 
-Download a release from [GitHub Releases](https://github.com/smtp4dev/smtp4dev.github.io/releases) and unzip it. Release assets are:
+Download a release from [GitHub Releases](https://github.com/smtp4dev/smtp4dev/releases) and unzip it. Release assets are:
 
 | Asset prefix in `Rnwood.Smtp4dev-<asset>-<version>.zip` | Platform |
 |---|---|

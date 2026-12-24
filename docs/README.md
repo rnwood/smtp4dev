@@ -42,6 +42,7 @@ smtp4dev is a fake SMTP server for development and testing. It captures email in
 ## Additional resources
 
 - [Website](https://smtp4dev.github.io/)
-- [GitHub Repository](https://github.com/smtp4dev/smtp4dev.github.io)
-- [Release Downloads](https://github.com/smtp4dev/smtp4dev.github.io/releases)
+- [GitHub Repository](https://github.com/smtp4dev/smtp4dev)
+- [Release Downloads](https://github.com/smtp4dev/smtp4dev/releases)
+- [Website Source Repository](https://github.com/smtp4dev/smtp4dev.github.io)
 - [Docker Hub](https://hub.docker.com/r/rnwood/smtp4dev)

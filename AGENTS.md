@@ -133,7 +133,7 @@ npm run lint
 - `Rnwood.Smtp4dev/ClientApp/package.json` - Frontend dependencies and scripts
 - `.github/workflows/ci.yml` - CI/CD pipeline configuration
 - `Rnwood.Smtp4dev/ClientApp/vite.config.js` - Frontend build configuration
-- `docs/` - Documentation for users
+- `docs/` - Documentation for users, developers and maintainers (the website is built from the separate smtp4dev/smtp4dev.github.io repo)
 
 ### Frontend Structure
 - Built with Vue.js 3, TypeScript, and Vite

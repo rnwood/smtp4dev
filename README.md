@@ -20,7 +20,7 @@ smtp4dev support many advanced features:
 - Reply, compose and relay messages (requires a configured relay SMTP server), including automatic-relay rules
 - Scripting expressions including error simulation
 
-*If you're looking for the older v2 Windows only GUI version. [Grab it here](https://github.com/smtp4dev/smtp4dev.github.io/releases/tag/v2.0.10).*
+*If you're looking for the older v2 Windows only GUI version. [Grab it here](https://github.com/smtp4dev/smtp4dev/releases/tag/v2.0.10).*
 
 ## How smtp4dev Compares
 
