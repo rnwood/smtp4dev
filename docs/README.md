@@ -14,6 +14,7 @@ smtp4dev is a fake SMTP server for development and testing. It captures email in
 
 - [Configuration](Configuration.md) - configuration overview: files, environment variables and precedence
 - [Configuration Reference](Configuration-Reference.md) - every setting, command-line option and environment variable
+- [Spam Scoring (Rspamd WebAssembly)](Spam-Scoring.md) - bundled in-process Rspamd scoring, runtime location and results
 - [Mailbox Configuration](Mailbox-Configuration.md) - recipient, header, source and authenticated-user mailbox routing
 - [Deliver to Stdout](Deliver-To-Stdout.md) - stdout capture for CI and automated tests
 - [OAuth2/XOAUTH2](OAuth2-XOAUTH2.md) - OAuth2 token validation for SMTP authentication

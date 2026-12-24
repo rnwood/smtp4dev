@@ -76,9 +76,11 @@ Base path: `/api/Messages`
 
 ### Message shapes
 
-`MessageSummary` fields: `id`, `from`, `to[]`, `receivedDate`, `subject`, `attachmentCount`, `isUnread`, `isRelayed`, `deliveredTo[]`, `hasWarnings`.
+`MessageSummary` fields: `id`, `from`, `to[]`, `receivedDate`, `subject`, `attachmentCount`, `isUnread`, `isRelayed`, `deliveredTo[]`, `hasWarnings`, `spamScore`, `spamThreshold`, `isSpam`, `spamRules[]`.
 
-`Message` detail fields: `id`, `from`, `to[]`, `cc[]`, `bcc[]`, `deliveredTo[]`, `receivedDate`, `subject`, `secureConnection`, `sessionEncoding`, `eightBitTransport`, `parts[]`, `headers[]`, `mimeParseError`, `relayError`, `warnings[]`, `hasHtmlBody`, `hasPlainTextBody`.
+`Message` detail fields: `id`, `from`, `to[]`, `cc[]`, `bcc[]`, `deliveredTo[]`, `receivedDate`, `subject`, `secureConnection`, `sessionEncoding`, `eightBitTransport`, `parts[]`, `headers[]`, `mimeParseError`, `relayError`, `warnings[]`, `hasHtmlBody`, `hasPlainTextBody`, `spamScore`, `spamThreshold`, `isSpam`, `spamRules[]`.
+
+Spam fields are populated by the bundled Rspamd WebAssembly scanner. `spamScore` and `spamThreshold` are `null` when a message was not scored (for example scoring is disabled or the runtime is unavailable); `spamRules` lists the triggered Rspamd symbol names. See [Spam Scoring](Spam-Scoring.md).
 
 Nested `part` fields: `id`, `headers`, `childParts`, `name`, `messageId`, `contentId`, `attachments`, `warnings`, `size`, `isAttachment`.
 

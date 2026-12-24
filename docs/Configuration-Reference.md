@@ -1,6 +1,6 @@
 # Configuration Reference
 
-This page is the complete reference for smtp4dev's configuration files, environment variables and command-line options. For focused guides, see [Configuration](Configuration.md), [Mailbox Configuration](Mailbox-Configuration.md), [Deliver to Stdout](Deliver-To-Stdout.md) and [OAuth2/XOAUTH2](OAuth2-XOAUTH2.md).
+This page is the complete reference for smtp4dev's configuration files, environment variables and command-line options. For focused guides, see [Configuration](Configuration.md), [Spam Scoring (Rspamd WebAssembly)](Spam-Scoring.md), [Mailbox Configuration](Mailbox-Configuration.md), [Deliver to Stdout](Deliver-To-Stdout.md) and [OAuth2/XOAUTH2](OAuth2-XOAUTH2.md).
 
 ## On this page
 
@@ -91,6 +91,7 @@ All properties below live under the `ServerOptions` section (environment prefix 
 | `HtmlValidateConfig` / `--HtmlValidateConfigfile=<path>` | `{"$schema":"https://html-validate.org/schemas/config.json","extends":["html-validate:recommended"]}` | `html-validate` configuration JSON for the HTML Validation report; CLI reads the JSON from a file path. |
 | `DisableHtmlValidation` | `false` | Disable HTML Validation report (useful for large messages). |
 | `DisableHtmlCompatibilityCheck` | `false` | Disable HTML Compatibility report. |
+| `RspamdWasmEnabled` / `--rspamdwasmenabled-` | `true` | Score received and imported messages locally with the bundled Rspamd WebAssembly runtime hosted in-process by Wasmtime. The CLI flag form sets it to `false`. If the bundled runtime is unavailable, messages are accepted unscored. See [Spam Scoring](Spam-Scoring.md). |
 | `MaxMessageSize` / `--maxmessagesize` | `null` | Maximum accepted SMTP message size in bytes; when set, advertises SIZE with that value. |
 | `DeliverToStdout` / `--delivertostdout` | `""` | `*` for all mailboxes or a comma-separated list of mailbox names whose raw messages are written to stdout. See [Deliver to Stdout](Deliver-To-Stdout.md). |
 | `ExitAfterMessages` / `--exitafter` | `null` | Exit the process after this many messages were written to stdout (used with `DeliverToStdout`). |
@@ -108,6 +109,7 @@ Additional top-level/process options:
 | `--tui` | off | Run the Terminal UI instead of the web UI. Ignored by the desktop app. |
 | `--service`, `--install-service`, `--uninstall-service` | — | Windows service hosting/installation options (not available in desktop build). |
 | `--applicationName=<name>` | unused | Reserved/hidden option; it is parsed but not used by the current application. |
+| `SMTP4DEV_RSPAMD_WASI_DIR` (environment variable) | `rspamd-wasi/` next to executable | Override the directory containing the bundled Rspamd WASI runtime (`rspamd-wasi-scan.wasm` and `runtime/`). See [Spam Scoring](Spam-Scoring.md#runtime-location). |
 
 ## Relay options
 
@@ -161,6 +163,7 @@ Logging is configured through the standard Serilog section in `appsettings.json`
   - **SMTP**: server options changes restart/reconfigure SMTP (where possible).
   - **IMAP**: changes restart IMAP if it is already running; enabling IMAP from a disabled state may require a restart.
   - **Scripting**: validation/relay expressions are re-parsed when options change.
+  - **Spam scoring**: `RspamdWasmEnabled` is read for each newly received or imported message.
   - **Desktop**: `DesktopOptions` changes update tray/minimize behaviour.
 - Some changes require a restart or do not hot-reload in every case:
   - Kestrel `Urls` and `BasePath` are read at startup and require a restart.
@@ -176,4 +179,4 @@ Logging is configured through the standard Serilog section in `appsettings.json`
 - OAuth2/XOAUTH2 authenticated sessions cannot participate in `AuthenticatedUsers`/legacy default-mailbox routing because only password-based credentials are inspected.
 - `GET /api/Server` exposes user passwords and (when editable) relay password; lock settings and protect the API/UI.
 
-For task-focused documentation, continue to [Mailbox Configuration](Mailbox-Configuration.md), [Deliver to Stdout](Deliver-To-Stdout.md) and [OAuth2/XOAUTH2](OAuth2-XOAUTH2.md).
+For task-focused documentation, continue to [Spam Scoring](Spam-Scoring.md), [Mailbox Configuration](Mailbox-Configuration.md), [Deliver to Stdout](Deliver-To-Stdout.md) and [OAuth2/XOAUTH2](OAuth2-XOAUTH2.md).

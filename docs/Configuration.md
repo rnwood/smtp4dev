@@ -37,10 +37,15 @@ Write raw captured messages to stdout for CI and automated tests, with optional 
 
 Validate OAuth2 bearer tokens for SMTP XOAUTH2 authentication against an OpenID Connect identity provider. See [OAuth2/XOAUTH2 Authentication](OAuth2-XOAUTH2.md).
 
+## Spam Scoring (Rspamd WebAssembly)
+
+smtp4dev scores received and imported messages locally with Rspamd compiled to WebAssembly and hosted in-process with Wasmtime. No external Rspamd or SpamAssassin service is required. Scoring is controlled by `RspamdWasmEnabled` (default `true`) and uses the bundled `rspamd-wasi/` runtime folder next to the executable; set `SMTP4DEV_RSPAMD_WASI_DIR` to point at a different runtime location. See [Spam Scoring (Rspamd WebAssembly)](Spam-Scoring.md) for details, platform notes and screenshots.
+
 ## Related configuration guides
 
-- [Configuration Reference](Configuration-Reference.md) — complete option and CLI reference
-- [Configuring Clients](Configuring-Clients.md) — SMTP, IMAP and POP3 client setup
+- [Configuration Reference](Configuration-Reference.md) - complete option and CLI reference
+- [Spam Scoring (Rspamd WebAssembly)](Spam-Scoring.md) - bundled Rspamd scoring, runtime assets and results
+- [Configuring Clients](Configuring-Clients.md) - SMTP, IMAP and POP3 client setup
 - [SMTP TLS/SSL](TLS-SSL-for-SMTP.md) and [HTTPS for Web Interface](HTTPS-TLS-SSL-for-the-web-interface.md)
 - [Relay and Scripting](Relay-and-Scripting.md) — outbound relay and validation expressions
 - [Security and Authentication](Security-and-Authentication.md)
