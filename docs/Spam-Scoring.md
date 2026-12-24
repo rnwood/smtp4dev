@@ -103,7 +103,7 @@ The Wasmtime NuGet package ships native runtime libraries for Windows x64/ARM64,
 
 ## Verification
 
-The repository includes `tools/verify-rspamd-wasi-scoring.py`, which waits for the smtp4dev API, sends a benign message and a phishing message over SMTP, and verifies that both are scored and classified correctly:
+The repository includes `tools/verify-rspamd-wasi-scoring.py`, which waits for the smtp4dev API, sends a benign message and a spam message over SMTP, and verifies that both are scored and classified correctly:
 
 ```bash
 python tools/verify-rspamd-wasi-scoring.py --smtp-port 2525 --api-base http://127.0.0.1:5080

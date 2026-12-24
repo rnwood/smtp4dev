@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Verify that a running smtp4dev instance scores messages with the bundled Rspamd WASM runtime.
 
-Waits for the smtp4dev HTTP API, sends benign and phishing test emails over SMTP, and polls
+Waits for the smtp4dev HTTP API, sends benign and spam test emails over SMTP, and polls
 the message list until both messages have been scored with the Wasmtime-hosted scanner.
 """
 import argparse
@@ -12,20 +12,35 @@ import time
 import urllib.request
 from email.message import EmailMessage
 
-PHISHING_HTML = """<!DOCTYPE html>
-<html>
-<head><title>Newsletter</title></head>
-<body>
-  <div class="content">
-    <h1>Weekly Newsletter</h1>
-    <p>URGENT: Verify your account now!</p>
-    <h2>Security Alert</h2>
-    <p>Your account has been compromised click here immediately</p>
-    <a class="button" href="https://phishing-site.evil/steal-credentials">Verify Now</a>
-    <p>Unsubscribe: <a href="https://phishing-site.evil/fake">click here</a></p>
-  </div>
-</body>
-</html>
+SPAM_TEXT = """Dear Friend,
+
+Compliments of the season. I am contacting you with utmost confidence
+regarding this money transfer opportunity that will be of mutual benefit
+to both of us.
+
+My name is Prince John Doe, director of the Central Bank of Nigeria.
+I am writing to you concerning the total sum of Twenty-Five Million
+United States Dollars ($25,000,000 USD) that belongs to a foreigner
+who died in a plane crash.
+
+As the beneficiary of this vast fortune, I need your honest cooperation
+to claim this money. The Government of Nigeria has approved this transfer
+to a foreign account, and you have been selected as a business partner
+to assist in this confidential transaction.
+
+This is a risk-free business proposal, and I can furnish you with
+all vital documents to prove the legitimacy of this transaction.
+Your private email and contact details are needed to proceed immediately.
+
+Please respond urgently through my private lawyer, as this requires
+your immediate attention. God gives everyone a second chance, and this
+is yours.
+
+Yours faithfully,
+Prince John Doe
+Director, Bank of Nigeria
+
+Note: This is 100% safe and no risk is involved.
 """
 
 
@@ -64,16 +79,18 @@ def main():
     ham["Subject"] = ham_subject
     ham["From"] = "sender@example.com"
     ham["To"] = "recipient@example.com"
+    ham["Date"] = "Thu, 24 Dec 2026 09:00:00 +0000"
     ham["Message-ID"] = "<ham-%d@example.com>" % stamp
     ham.set_content("Hello, this is an ordinary test message.\n")
 
-    spam_subject = "WASI Rspamd spam verification %d" % stamp
+    spam_subject = "URGENT BUSINESS ASSISTANCE NEEDED %d" % stamp
     spam = EmailMessage()
     spam["Subject"] = spam_subject
-    spam["From"] = "notification@example.com"
-    spam["To"] = "user@test.com"
+    spam["From"] = "Prince John Doe <prince@nigeria-bank.com>"
+    spam["To"] = "recipient@example.com"
+    spam["Date"] = "Thu, 26 Oct 2023 10:30:00 +0000"
     spam["Message-ID"] = "<spam-%d@example.com>" % stamp
-    spam.set_content(PHISHING_HTML, subtype="html")
+    spam.set_content(SPAM_TEXT)
 
     sent = False
     pending = {ham_subject: "ham", spam_subject: "spam"}
@@ -86,7 +103,7 @@ def main():
                     smtp.send_message(ham)
                     smtp.send_message(spam)
                 sent = True
-                print("sent ham and phishing messages", flush=True)
+                print("sent ham and spam messages", flush=True)
 
             result = get_json(
                 api_base + "/api/messages?mailboxName=Default&folderName=INBOX&pageSize=50")
@@ -114,7 +131,9 @@ def main():
                         raise AssertionError("benign message was classified as spam")
                 else:
                     if item.get("isSpam") is not True or not item.get("spamRules") or not item.get("spamSymbols"):
-                        raise AssertionError("phishing message was not classified as spam")
+                        raise AssertionError("spam message was not classified as spam")
+                    if item.get("spamAction") not in ("add header", "rewrite subject", "reject"):
+                        raise AssertionError("spam message did not trigger a spam action: %r" % item.get("spamAction"))
                 verified[kind] = summary
 
             if len(verified) == 2:
