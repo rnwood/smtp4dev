@@ -25,10 +25,10 @@ namespace Rnwood.Smtp4dev.Tests.Server
                 "greylist": 4.0
               },
               "symbols": {
-                "R_SPF_FAIL": { "name": "R_SPF_FAIL", "score": 1.0 },
-                "MIME_GOOD": { "name": "MIME_GOOD", "score": -0.1 },
+                "R_SPF_FAIL": { "name": "R_SPF_FAIL", "score": 1.0, "description": "SPF check failed" },
+                "MIME_GOOD": { "name": "MIME_GOOD", "score": -0.1, "description": "Known MIME type" },
                 "ZERO_RULE": { "name": "ZERO_RULE", "score": 0.0 },
-                "FORGED_SENDER": { "name": "FORGED_SENDER", "score": 7.5 }
+                "FORGED_SENDER": { "name": "FORGED_SENDER", "score": 7.5, "description": "Forged sender" }
               }
             }
             """;
@@ -43,6 +43,7 @@ namespace Rnwood.Smtp4dev.Tests.Server
             result.Rules.Should().Equal("FORGED_SENDER", "R_SPF_FAIL", "MIME_GOOD");
             result.Symbols.Select(s => s.Name).Should().Equal("FORGED_SENDER", "R_SPF_FAIL", "MIME_GOOD");
             result.Symbols.Select(s => s.Score).Should().Equal(7.5, 1.0, -0.1);
+            result.Symbols.Select(s => s.Description).Should().Equal("Forged sender", "SPF check failed", "Known MIME type");
         }
 
         [Fact]

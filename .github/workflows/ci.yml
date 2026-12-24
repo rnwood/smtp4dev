@@ -210,6 +210,16 @@ jobs:
       - name: Publish ${{ matrix.platformName }}
         run: dotnet publish Rnwood.Smtp4dev/Rnwood.Smtp4dev.csproj -c Release ${{ matrix.buildArgs }} -p:version=${{ needs.init.outputs.version }} -o "${{ runner.temp }}/publish/${{ matrix.platformName }}"
 
+      - name: Verify bundled Rspamd WASI runtime in publish output
+        shell: pwsh
+        run: |
+          $publishDir = "${{ runner.temp }}/publish/${{ matrix.platformName }}"
+          $wasm = Join-Path $publishDir 'rspamd-wasi/rspamd-wasi-scan.wasm'
+          $config = Join-Path $publishDir 'rspamd-wasi/runtime/usr/local/etc/rspamd/rspamd.conf'
+          if (-not (Test-Path $wasm)) { throw "Bundled Rspamd WASI module missing from ${{ matrix.platformName }} publish output: $wasm" }
+          if (-not (Test-Path $config)) { throw "Bundled Rspamd WASI runtime tree missing from ${{ matrix.platformName }} publish output: $config" }
+          Write-Host "Bundled Rspamd WASI runtime present in ${{ matrix.platformName }} publish output"
+
       - name: Package ${{ matrix.platformName }}
         shell: pwsh
         run: |

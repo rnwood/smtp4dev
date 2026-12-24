@@ -18,7 +18,7 @@ Rspamd returns a total score, a required score, a recommended action and the sym
 
 - **Action** is Rspamd's recommendation, for example `no action`, `greylist`, `add header`, `rewrite subject` or `reject`. smtp4dev treats a message as spam when Rspamd's action is `add header`, `rewrite subject` or `reject` (and the message was not skipped).
 - **Score** and **Spam threshold** show the total score and the threshold returned by Rspamd. The threshold is Rspamd's `add header` action threshold (falling back to `required_score` when that action is not configured), so it depends on your Rspamd configuration.
-- **Symbols** are listed highest score first. Symbols can have negative scores, which lower the total score of the message.
+- **Symbols** are listed highest score first, with their Rspamd description when Rspamd provides one. Symbols can have negative scores, which lower the total score of the message.
 
 smtp4dev does not manipulate the result; it displays what Rspamd returns. The result depends entirely on how Rspamd is configured and trained. See the [Rspamd documentation](https://docs.rspamd.com/) for more information about symbols and rules.
 
@@ -84,7 +84,7 @@ The directory must contain both `rspamd-wasi-scan.wasm` and the `runtime/` folde
 ## Viewing results
 
 - The message list has a **Spam** column showing the score as a green (not spam) or red (spam) badge. Hover the badge for the required score and triggered symbols.
-- Selecting a message and opening the **Spam** tab shows the classification, score, spam threshold, result, Rspamd action and the triggered symbols with their scores, highest score first.
+- Selecting a message and opening the **Spam** tab shows the classification, score, spam threshold, result, Rspamd action and the triggered symbols with their scores and descriptions, highest score first.
 - The REST API exposes `spamScore`, `spamThreshold`, `isSpam`, `spamAction`, `spamRules` and `spamSymbols` on message summaries and message details. Messages that were not scored have `spamScore: null`.
 
 ![Message list with spam scores](rspamd-wasm-message-list.png)

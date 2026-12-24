@@ -26,12 +26,13 @@
             <h3>Triggered symbols</h3>
             <el-table :data="symbolRows" stripe empty-text="No symbols were triggered">
                 <el-table-column type="index" label="#" width="60" />
-                <el-table-column prop="name" label="Symbol" />
-                <el-table-column prop="score" label="Score" width="110" align="right">
+                <el-table-column prop="name" label="Symbol" min-width="180" />
+                <el-table-column prop="score" label="Score" width="90" align="right">
                     <template #default="scope">
                         <span :class="scope.row.score < 0 ? 'negative-score' : ''">{{ formatScore(scope.row.score) }}</span>
                     </template>
                 </el-table-column>
+                <el-table-column prop="description" label="Description" min-width="220" show-overflow-tooltip />
             </el-table>
         </div>
     </div>
@@ -43,6 +44,7 @@
     interface SymbolRow {
         name: string;
         score: number;
+        description?: string;
     }
 
     @Component
@@ -56,7 +58,7 @@
             if (symbols && symbols.length > 0) {
                 return [...symbols].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
             }
-            return (this.message?.spamRules ?? []).map(name => ({ name, score: 0 }));
+            return (this.message?.spamRules ?? []).map(name => ({ name, score: 0, description: "" }));
         }
 
         formatScore(value: number | null | undefined): string {

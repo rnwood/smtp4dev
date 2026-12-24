@@ -16,6 +16,7 @@ namespace Rnwood.Smtp4dev.Server
     {
         public string Name { get; set; } = "";
         public double Score { get; set; }
+        public string Description { get; set; } = "";
     }
 
     public class RspamdScanResult
@@ -171,21 +172,36 @@ namespace Rnwood.Smtp4dev.Server
                 foreach (var symbol in symbolsElement.EnumerateObject())
                 {
                     var symbolScore = 0.0;
-                    if (symbol.Value.ValueKind == JsonValueKind.Object && symbol.Value.TryGetProperty("score", out var scoreElement))
+                    var description = "";
+                    if (symbol.Value.ValueKind == JsonValueKind.Object)
                     {
-                        if (scoreElement.ValueKind == JsonValueKind.Number)
+                        if (symbol.Value.TryGetProperty("score", out var scoreElement))
                         {
-                            scoreElement.TryGetDouble(out symbolScore);
+                            if (scoreElement.ValueKind == JsonValueKind.Number)
+                            {
+                                scoreElement.TryGetDouble(out symbolScore);
+                            }
+                            else if (scoreElement.ValueKind == JsonValueKind.String && double.TryParse(scoreElement.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed))
+                            {
+                                symbolScore = parsed;
+                            }
                         }
-                        else if (scoreElement.ValueKind == JsonValueKind.String && double.TryParse(scoreElement.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed))
+
+                        if (symbol.Value.TryGetProperty("description", out var descriptionElement) &&
+                            descriptionElement.ValueKind == JsonValueKind.String)
                         {
-                            symbolScore = parsed;
+                            description = descriptionElement.GetString() ?? "";
                         }
                     }
 
                     if (Math.Abs(symbolScore) > 0.0001)
                     {
-                        symbols.Add(new RspamdSymbol { Name = symbol.Name, Score = symbolScore });
+                        symbols.Add(new RspamdSymbol
+                        {
+                            Name = symbol.Name,
+                            Score = symbolScore,
+                            Description = description
+                        });
                     }
                 }
             }

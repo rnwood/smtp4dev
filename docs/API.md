@@ -80,7 +80,7 @@ Base path: `/api/Messages`
 
 `Message` detail fields: `id`, `from`, `to[]`, `cc[]`, `bcc[]`, `deliveredTo[]`, `receivedDate`, `subject`, `secureConnection`, `sessionEncoding`, `eightBitTransport`, `parts[]`, `headers[]`, `mimeParseError`, `relayError`, `warnings[]`, `hasHtmlBody`, `hasPlainTextBody`, `spamScore`, `spamThreshold`, `isSpam`, `spamAction`, `spamRules[]`, `spamSymbols[]`.
 
-Spam fields are populated by the bundled Rspamd WebAssembly scanner. `spamScore` and `spamThreshold` are `null` when a message was not scored (for example scoring is disabled or the runtime is unavailable); `spamThreshold` is Rspamd's `add header` action threshold (falling back to `required_score`); `spamAction` is Rspamd's recommended action; `spamRules` lists the triggered Rspamd symbol names; `spamSymbols` contains `{ name, score }` entries sorted highest score first. See [Spam Scoring](Spam-Scoring.md).
+Spam fields are populated by the bundled Rspamd WebAssembly scanner. `spamScore` and `spamThreshold` are `null` when a message was not scored (for example scoring is disabled or the runtime is unavailable); `spamThreshold` is Rspamd's `add header` action threshold (falling back to `required_score`); `spamAction` is Rspamd's recommended action; `spamRules` lists the triggered Rspamd symbol names; `spamSymbols` contains `{ name, score, description }` entries sorted highest score first (description comes from Rspamd's symbol `description` field when present). See [Spam Scoring](Spam-Scoring.md).
 
 Nested `part` fields: `id`, `headers`, `childParts`, `name`, `messageId`, `contentId`, `attachments`, `warnings`, `size`, `isAttachment`.
 
