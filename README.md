@@ -98,8 +98,6 @@ There are several fake SMTP servers available for development and testing. Here'
 
 ## Screenshots
 
-> **Note:** These screenshots are from an earlier UI build and illustrate the core views. The current interface also includes the **Server Log** tab, folder selector, EML import, updated settings/analysis views and additional preview controls. See the [Web Interface guide](https://smtp4dev.github.io/docs/web-interface/) for the current feature set.
-
 ### Main Message Interface
 The main interface showing received emails with sender, recipient, subject, and timestamps.
 ![Message List Interface](docs/message-list-interface.png)
@@ -112,8 +110,8 @@ View HTML emails with rich formatting, including viewport size simulation for te
 Comprehensive email client compatibility reports showing which HTML/CSS features are supported across different email clients.
 ![HTML Analysis View](docs/html-analysis-view.png)
 
-### Message Source & Raw Content
-Inspect the raw message source with syntax highlighting and line numbers for debugging.
+### Message Source
+Inspect the decoded HTML or plain-text message body with syntax highlighting and line numbers for debugging.
 ![Message Source View](docs/message-source-view.png)
 
 ### SMTP Session Logging
@@ -127,7 +125,7 @@ Analyze multipart emails with attachments using the built-in MIME inspector.
 ### Dark Mode Support
 Full dark mode support for comfortable viewing in low-light environments.
 ![Dark Mode Interface](docs/dark-mode-interface.png)
-[![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2Fsmtp4dev%2Fsmtp4dev.github.io.svg?type=shield)](https://app.fossa.com/projects/git%2Bgithub.com%2Fsmtp4dev%2Fsmtp4dev.github.io?ref=badge_shield)
+[![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2Fsmtp4dev%2Fsmtp4dev.svg?type=shield)](https://app.fossa.com/projects/git%2Bgithub.com%2Fsmtp4dev%2Fsmtp4dev?ref=badge_shield)
 
 ## Contributing
 
@@ -137,5 +135,5 @@ We welcome contributions! Before submitting a pull request, please:
 2. Sign the [Contributor License Agreement](CLA.md)
 
 ## License
-[![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2Fsmtp4dev%2Fsmtp4dev.github.io.svg?type=large)](https://app.fossa.com/projects/git%2Bgithub.com%2Fsmtp4dev%2Fsmtp4dev.github.io?ref=badge_large)
+[![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2Fsmtp4dev%2Fsmtp4dev.svg?type=large)](https://app.fossa.com/projects/git%2Bgithub.com%2Fsmtp4dev%2Fsmtp4dev?ref=badge_large)
 
