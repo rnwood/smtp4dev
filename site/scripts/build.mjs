@@ -42,6 +42,9 @@ function buildSearchIndex(docs, guidesData) {
       slug: page.slug,
       section: page.group || '',
       excerpt: page.excerpt,
+      // Lets the search palette stay on the current docs version only when that
+      // version actually contains the page; otherwise it opens the version picker.
+      versions: docs.versions.filter((v) => v.pages.has(page.slug)).map((v) => v.tag),
     });
   }
   for (const g of guidesData.guides) {
