@@ -12,8 +12,11 @@ smtp4dev is a fake SMTP server for development and testing. It captures email in
 
 ## Configuration
 
-- [Configuration](Configuration.md) - configuration files, environment variables, mailbox routing, stdout capture and OAuth2
+- [Configuration](Configuration.md) - configuration overview: files, environment variables and precedence
 - [Configuration Reference](Configuration-Reference.md) - every setting, command-line option and environment variable
+- [Mailbox Configuration](Mailbox-Configuration.md) - recipient, header, source and authenticated-user mailbox routing
+- [Deliver to Stdout](Deliver-To-Stdout.md) - stdout capture for CI and automated tests
+- [OAuth2/XOAUTH2](OAuth2-XOAUTH2.md) - OAuth2 token validation for SMTP authentication
 - [Configuring Clients](Configuring-Clients.md) - connect SMTP, IMAP and POP3 clients
 - [SMTP TLS/SSL](TLS-SSL-for-SMTP.md) - STARTTLS/implicit TLS and certificate options
 - [HTTPS for Web Interface](HTTPS-TLS-SSL-for-the-web-interface.md) - Kestrel HTTPS and reverse-proxy deployments
@@ -25,7 +28,9 @@ smtp4dev is a fake SMTP server for development and testing. It captures email in
 ## Integration and testing
 
 - [REST API](API.md) - endpoints, response shapes, SignalR and authentication
-- [Testing Guide](Testing.md) - programmatic startup, API/Testcontainers examples and stdout capture
+- [Testing Guide](Testing.md) - programmatic startup, API response shape and SignalR examples
+- [Testcontainers Examples](Testcontainers.md) - .NET, Java, Python and Go container setups
+- [Direct SMTP Server Component](Direct-SMTP-Server.md) - embed Rnwood.SmtpServer in .NET tests
 - [Email testing guides](https://smtp4dev.github.io/guides/) - framework-, language- and tool-specific setup guides
 - [Tested integration-testing articles](https://smtp4dev.github.io/guides/integration-testing/) - executed CLI and REST API integration tests for common frameworks
 

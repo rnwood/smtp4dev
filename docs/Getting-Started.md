@@ -23,7 +23,7 @@
 ## Next steps
 
 - [Configuration Reference](Configuration-Reference.md) - all settings, CLI options and environment variables
-- [Mailbox routing](Configuration.md#mailbox-configuration) - route messages to different mailboxes with recipient, header, source or authenticated-user filters
+- [Mailbox routing](Mailbox-Configuration.md) - route messages to different mailboxes with recipient, header, source or authenticated-user filters
 - [REST API](API.md) and [automated testing](Testing.md) - use smtp4dev in integration tests and CI
 - [IMAP and POP3](IMAP-and-POP3.md) - retrieve captured mail with a normal email client
 - [Relay and Scripting](Relay-and-Scripting.md) - send/relay mail and simulate SMTP errors with JavaScript expressions

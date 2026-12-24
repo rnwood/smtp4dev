@@ -2,6 +2,15 @@
 
 smtp4dev's web interface runs at the URL printed on startup (default <http://localhost:5000>). It has three main tabs: **Messages**, **Sessions** and **Server Log**. The layout remembers resizable pane sizes in the browser.
 
+## On this page
+
+- [Header controls](#header-controls)
+- [Messages tab](#messages-tab)
+- [Sessions tab](#sessions-tab)
+- [Server Log tab](#server-log-tab)
+- [Settings dialog](#settings-dialog)
+- [Browser notifications](#browser-notifications)
+
 ## Header controls
 
 - **Server status button**: shows whether the SMTP server is running and the port it listens on (for example `SMTP server listening on port 25`). Click to start/stop the SMTP, IMAP and POP3 servers. Errors such as port conflicts are displayed here. The button is disabled when settings are locked or the server is controlled by configuration.
