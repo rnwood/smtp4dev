@@ -1,0 +1,10 @@
+[package]
+name = "maildemo"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport"] }
+serde_json = "1"
+ureq = { version = "2.12", default-features = false, features = ["json"] }
+wait-timeout = "0.2"
