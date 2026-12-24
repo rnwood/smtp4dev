@@ -234,6 +234,7 @@
       return `${base}docs/${entry.slug ? `${entry.slug}/` : ''}`;
     }
     if (entry.type === 'guide') return `${base}guides/${entry.slug}/`;
+    if (entry.type === 'integration') return base + (entry.path || `guides/integration-testing/${entry.slug}/`);
     return base + (entry.path || '');
   }
 
@@ -312,13 +313,15 @@
       a.dataset.resultIndex = String(i);
       const kind = document.createElement('span');
       kind.className = 'sr-kind';
-      kind.textContent = entry.type === 'docs' ? 'Docs' : 'Guide';
+      kind.textContent = entry.type === 'docs' ? 'Docs' : entry.type === 'integration' ? 'Testing' : 'Guide';
       const bodyEl = document.createElement('span');
       bodyEl.className = 'sr-body';
       const b = document.createElement('b');
       b.textContent = entry.title;
       const sub = document.createElement('span');
-      sub.textContent = entry.type === 'docs' ? (entry.section ? `${entry.section} · docs` : 'Documentation') : `${entry.category || 'Guide'} · ${entry.excerpt || entry.h1 || ''}`;
+      sub.textContent = entry.type === 'docs'
+        ? (entry.section ? `${entry.section} · docs` : 'Documentation')
+        : `${entry.category || 'Guide'} · ${entry.excerpt || entry.h1 || ''}`;
       bodyEl.append(b, sub);
       const arrow = document.createElement('span');
       arrow.className = 'sr-arrow';

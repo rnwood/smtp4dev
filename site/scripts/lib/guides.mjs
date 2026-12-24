@@ -25,9 +25,10 @@ function normalizeOfficialDoc(doc) {
   if (ghDocs) {
     const file = ghDocs[1] || '';
     const hash = ghDocs[2] ? `#${ghDocs[2]}` : '';
-    if (!file) return { ...doc, url: href('docs/'), internal: true };
-    const slug = docsSlugFromPath(file);
-    return { ...doc, url: href(`docs/${slug}/`) + hash, internal: true };
+    // Store the docs slug; pages resolve it against the latest stable version
+    // so internal links never open the unversioned-link version picker.
+    if (!file) return { ...doc, internal: true, docSlug: '', hash: '' };
+    return { ...doc, internal: true, docSlug: docsSlugFromPath(file), hash };
   }
   return { ...doc, url, internal: false };
 }

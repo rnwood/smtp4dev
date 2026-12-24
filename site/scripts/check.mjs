@@ -10,6 +10,7 @@ import {
   href,
 } from './lib/common.mjs';
 import { loadGuides } from './lib/guides.mjs';
+import { loadIntegration } from './lib/integration.mjs';
 
 const errors = [];
 const fail = (msg) => errors.push(msg);
@@ -69,7 +70,7 @@ function main() {
     'index.html', '404.html', '.nojekyll', 'robots.txt', 'sitemap.xml', 'search-index.json',
     'assets/site.css', 'assets/site.js', 'assets/brand/logo.png', 'assets/brand/logo-dark.png',
     'assets/brand/favicon.png', 'assets/og-image.png', 'assets/screenshots/message-detail-view.png',
-    'guides/index.html', 'docs/index.html',
+    'guides/index.html', 'guides/integration-testing/index.html', 'docs/index.html',
   ];
   for (const f of required) {
     if (!fs.existsSync(path.join(DIST_DIR, f))) fail(`Missing required file: ${f}`);
@@ -166,7 +167,9 @@ function main() {
   {
     const $ = docs.get('index.html');
     if ($('.feature').length !== 6) fail(`Home: expected 6 feature cards, got ${$('.feature').length}`);
-    if ($('.install-card').length !== 3) fail(`Home: expected 3 install cards, got ${$('.install-card').length}`);
+    if ($('.platform-card').length !== 6) fail(`Home: expected 6 install platform cards, got ${$('.platform-card').length}`);
+    if ($('.platform-card a[href*="/releases/download/"]').length < 8) fail('Home: install platform cards are missing direct release download links');
+    if ($('.install-head').length !== 1) fail('Home: missing install section heading');
     if ($('.mini-guide').length !== 6) fail(`Home: expected 6 featured guides, got ${$('.mini-guide').length}`);
     if ($('.shot-card img').length < 3) fail('Home: screenshot gallery is empty');
     if ($('.faq-item').length !== 6) fail(`Home: expected 6 FAQ items, got ${$('.faq-item').length}`);
@@ -229,15 +232,17 @@ function main() {
   }
   if (!htmlFiles.some((f) => f === 'docs/installation/index.html')) fail('Docs: missing unversioned installation resolver page');
 
-  // Guides.
+  // Guides and tested integration-testing articles.
   const guidesData = loadGuides();
-  const guideFiles = htmlFiles.filter((f) => /^guides\/[^/]+\/index\.html$/.test(f));
+  const integration = loadIntegration(guidesData);
+  const guideFiles = htmlFiles.filter((f) => /^guides\/(?!integration-testing\/)[^/]+\/index\.html$/.test(f));
   if (guideFiles.length !== guidesData.guides.length) fail(`Guides: expected ${guidesData.guides.length} guide pages, got ${guideFiles.length}`);
   {
     const $ = docs.get('guides/index.html');
     if ($('[data-guide-card]').length !== guidesData.guides.length) fail(`Guides index: expected ${guidesData.guides.length} cards, got $('[data-guide-card]').length`);
     if ($('.guide-category').length !== guidesData.categories.length) fail(`Guides index: expected ${guidesData.categories.length} category sections`);
     if (!$('#guide-filter').length) fail('Guides index: missing filter input');
+    if ($('.integration-promo .ipc-chips a').length < 6) fail('Guides index: integration testing promo is missing');
     const ld = $('script[type="application/ld+json"]').map((_, el) => JSON.parse($(el).text())).get();
     const collection = ld.find((x) => x['@type'] === 'CollectionPage');
     if (!collection || collection.mainEntity.numberOfItems !== guidesData.guides.length) fail('Guides index: CollectionPage JSON-LD missing or wrong count');
@@ -256,8 +261,42 @@ function main() {
     if (desc.length < 110 || desc.length > 160) fail(`${rel}: meta description length ${desc.length}`);
     if ($('.guide-hero .smtp-card').length !== 1) fail(`${rel}: missing SMTP settings card`);
     if ($('.guide-aside').length !== 1 && $('.related-guides').length !== 1) fail(`${rel}: missing sidebar/related section`);
+    if (integration.byGuideSlug.has(g.slug) && $('.guide-testing-link').length !== 1) fail(`${rel}: missing link to its integration testing article`);
   }
 
+  // Tested integration-testing articles.
+  const integrationFiles = htmlFiles.filter((f) => /^guides\/integration-testing\/[^/]+\/index\.html$/.test(f));
+  if (integrationFiles.length !== integration.articles.length) fail(`Integration guides: expected ${integration.articles.length} articles, got ${integrationFiles.length}`);
+  {
+    const rel = 'guides/integration-testing/index.html';
+    const $ = docs.get(rel);
+    if ($('.it-card').length !== integration.articles.length) fail(`${rel}: expected ${integration.articles.length} cards, got ${$('.it-card').length}`);
+    if ($('.it-group').length !== integration.groups.length) fail(`${rel}: expected ${integration.groups.length} groups`);
+    if ($('.it-compare-table tbody tr').length < 4) fail(`${rel}: CLI vs API comparison table is incomplete`);
+    const ld = $('script[type="application/ld+json"]').map((_, el) => JSON.parse($(el).text())).get();
+    const collection = ld.find((x) => x['@type'] === 'CollectionPage');
+    if (!collection || collection.mainEntity.numberOfItems !== integration.articles.length) fail(`${rel}: CollectionPage JSON-LD missing or wrong count`);
+  }
+  for (const a of integration.articles) {
+    const rel = `guides/integration-testing/${a.slug}/index.html`;
+    const $ = docs.get(rel);
+    if (!$) { fail(`Missing integration article ${rel}`); continue; }
+    if ($('h1').length !== 1 || !$('h1').text().includes('smtp4dev')) fail(`${rel}: bad h1`);
+    if ($('.verified-card').length !== 1) fail(`${rel}: missing verified test run card`);
+    if ($('.it-option-cli').length !== 1 || $('.it-option-api').length !== 1) fail(`${rel}: missing CLI/API option cards`);
+    const mainText = $('.it-main').text();
+    if (!$('#cli .code-file').length || !$('#api .code-file').length) fail(`${rel}: missing CLI or API test file block`);
+    if (!mainText.includes('delivertostdout') || !mainText.includes('exitafter')) fail(`${rel}: page does not show --delivertostdout/--exitafter`);
+    if (!mainText.includes('/api/Messages')) fail(`${rel}: page does not show /api/Messages usage`);
+    if ($('#app > .code-file').length !== a.appFiles.length) fail(`${rel}: app file count mismatch`);
+    if (a.supportFiles.length && $(`#app .support-files .code-file`).length !== a.supportFiles.length) fail(`${rel}: support file count mismatch`);
+    if ($('#run .it-result-card').length !== 1) fail(`${rel}: missing actual test run card`);
+    if ($('#official-docs .source-card').length !== a.officialDocs.length) fail(`${rel}: official docs count mismatch`);
+    const desc = $('meta[name="description"]').attr('content') || '';
+    if (desc.length < 110 || desc.length > 160) fail(`${rel}: meta description length ${desc.length}`);
+    const ld = $('script[type="application/ld+json"]').map((_, el) => JSON.parse($(el).text())).get();
+    if (!ld.some((x) => x['@type'] === 'TechArticle' && x.headline === a.metaTitle && x.dateModified === a.verifiedDate)) fail(`${rel}: missing TechArticle JSON-LD`);
+  }
   // Search index.
   {
     const index = JSON.parse(fs.readFileSync(path.join(DIST_DIR, 'search-index.json'), 'utf8'));
@@ -278,6 +317,11 @@ function main() {
     }
     for (const e of guideEntries) {
       if (!htmlSet.has(`guides/${e.slug}/index.html`)) fail(`Search index: guide entry ${e.slug} has no page`);
+    }
+    const integrationEntries = entries.filter((e) => e.type === 'integration');
+    if (integrationEntries.length !== integration.articles.length) fail(`Search index: expected ${integration.articles.length} integration entries, got ${integrationEntries.length}`);
+    for (const e of integrationEntries) {
+      if (!htmlSet.has(`guides/integration-testing/${e.slug}/index.html`)) fail(`Search index: integration entry ${e.slug} has no page`);
     }
   }
 

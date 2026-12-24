@@ -121,12 +121,12 @@ export function siteHeader({ active = '', latestVersion }) {
       ${navItem('features', 'Features', `${href('')}#features`)}
       ${navItem('screenshots', 'Screenshots', `${href('')}#screenshots`)}
       ${navItem('guides', 'Guides', href('guides/'))}
-      ${navItem('docs', 'Docs', unversionedDocsUrl(''))}
+      ${navItem('docs', 'Docs', versionedDocsUrl(latestVersion, ''))}
       ${navItem('github', 'GitHub', GITHUB_URL, true)}
     </nav>
     <div class="nav-right">
       <a class="stars" href="${GITHUB_URL}" target="_blank" rel="noopener noreferrer" aria-label="${STAR_COUNT} GitHub stars">★ <b>${STAR_COUNT}</b> stars</a>
-      <a class="btn btn-primary head-cta" href="${unversionedDocsUrl('')}">Get started ${icon('arrow', 15)}</a>
+      <a class="btn btn-primary head-cta" href="${versionedDocsUrl(latestVersion, '')}">Get started ${icon('arrow', 15)}</a>
     </div>
   </div>
 </header>`;
@@ -144,8 +144,8 @@ export function siteFooter({ latestVersion }) {
       <a href="${href('')}#features">Features</a>
       <a href="${href('')}#screenshots">Screenshots</a>
       <a href="${href('guides/')}">Email testing guides</a>
-      <a href="${unversionedDocsUrl('')}">Documentation</a>
-      <a href="${unversionedDocsUrl('installation')}">Installation</a>
+      <a href="${versionedDocsUrl(latestVersion, '')}">Documentation</a>
+      <a href="${versionedDocsUrl(latestVersion, 'installation')}">Installation</a>
     </div>
     <div class="footer-col">
       <h4>Project</h4>

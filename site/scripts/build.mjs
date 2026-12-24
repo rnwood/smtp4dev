@@ -16,6 +16,8 @@ import {
 } from './lib/common.mjs';
 import { docsOutputPath, prepareDocs } from './lib/docs.mjs';
 import { loadGuides } from './lib/guides.mjs';
+import { loadIntegration } from './lib/integration.mjs';
+import { renderIntegrationArticle, renderIntegrationIndex } from './lib/integration-pages.mjs';
 import { render404, renderGuidePage, renderGuidesIndex, renderHome } from './lib/pages.mjs';
 import { renderDocsPage } from './lib/templates.mjs';
 
@@ -28,7 +30,7 @@ function buildAssets() {
   writeFile('.nojekyll', '');
 }
 
-function buildSearchIndex(docs, guidesData) {
+function buildSearchIndex(docs, guidesData, integration) {
   const latest = docs.latest;
   const entries = [];
   const orderedSlugs = latest.flatNav.map((item) => item.slug);
@@ -57,6 +59,17 @@ function buildSearchIndex(docs, guidesData) {
       keywords: [g.name, g.slug, g.metaTitle, g.intro].join(' '),
     });
   }
+  for (const a of integration.articles) {
+    entries.push({
+      type: 'integration',
+      title: a.metaTitle,
+      slug: a.slug,
+      path: `guides/integration-testing/${a.slug}/`,
+      category: a.groupMeta.title,
+      excerpt: a.cardText,
+      keywords: [a.name, a.displayName, a.testRunner, a.intro, 'integration testing', 'CLI', 'API'].join(' '),
+    });
+  }
   writeFile('search-index.json', JSON.stringify({ generatedAt: new Date().toISOString(), entries }, null, 2));
   return entries;
 }
@@ -65,7 +78,7 @@ function xmlEscape(value) {
   return String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 }
 
-function buildSitemap({ docs, guidesData }) {
+function buildSitemap({ docs, guidesData, integration }) {
   const latest = docs.latest;
   const today = new Date().toISOString().slice(0, 10);
   const urls = [];
@@ -75,6 +88,8 @@ function buildSitemap({ docs, guidesData }) {
   add('', latest.date, 'weekly', '1.0');
   add('guides/', today, 'weekly', '0.9');
   for (const g of guidesData.guides) add(`guides/${g.slug}/`, today, 'monthly', '0.7');
+  add('guides/integration-testing/', today, 'weekly', '0.8');
+  for (const a of integration.articles) add(`guides/integration-testing/${a.slug}/`, today, 'monthly', '0.7');
   add(`docs/v${latest.tag}/`, latest.date, 'weekly', '0.8');
   for (const item of latest.flatNav) add(`docs/v${latest.tag}/${item.slug ? item.slug + '/' : ''}`, latest.date, 'monthly', '0.6');
   writeFile(
@@ -140,18 +155,24 @@ function main() {
 
   const docs = prepareDocs();
   const guidesData = loadGuides();
+  const integration = loadIntegration(guidesData);
 
-  writeFile('index.html', renderHome({ docs, guidesData }));
+  writeFile('index.html', renderHome({ docs, guidesData, integration }));
   const docsCount = buildDocs(docs);
 
-  writeFile('guides/index.html', renderGuidesIndex({ docs, guidesData }));
+  writeFile('guides/index.html', renderGuidesIndex({ docs, guidesData, integration }));
   for (const guide of guidesData.guides) {
-    writeFile(path.join('guides', guide.slug, 'index.html'), renderGuidePage({ docs, guidesData, guide }));
+    writeFile(path.join('guides', guide.slug, 'index.html'), renderGuidePage({ docs, guidesData, guide, integration }));
+  }
+
+  writeFile('guides/integration-testing/index.html', renderIntegrationIndex({ docs, guidesData, integration }));
+  for (const article of integration.articles) {
+    writeFile(path.join('guides', 'integration-testing', article.slug, 'index.html'), renderIntegrationArticle({ docs, guidesData, integration, article }));
   }
 
   writeFile('404.html', render404({ docs }));
-  const searchEntries = buildSearchIndex(docs, guidesData);
-  buildSitemap({ docs, guidesData });
+  const searchEntries = buildSearchIndex(docs, guidesData, integration);
+  buildSitemap({ docs, guidesData, integration });
 
   const latest = docs.latest;
   console.log(`smtp4dev website built in ${Date.now() - started} ms`);
@@ -159,6 +180,7 @@ function main() {
   console.log(`  origin:    ${SITE_ORIGIN}`);
   console.log(`  docs:      ${docs.versions.length} versions (latest v${latest.tag}), ${docsCount} HTML pages`);
   console.log(`  guides:    ${guidesData.guides.length} guides in ${guidesData.categories.length} categories`);
+  console.log(`  testing:   ${integration.articles.length} tested integration guides (CLI + API), ${integration.articles.length * 2} executed tests`);
   console.log(`  search:    ${searchEntries.length} entries`);
   console.log(`  indexable: home, guides, ${latest.pages.size} latest docs pages, ${guidesData.guides.length} guides`);
   console.log(`  output:    ${DIST_DIR}`);

@@ -78,6 +78,24 @@ The build validates guide data (required fields, http(s) URLs, step count, raw `
 
 To add a guide, add an object to the matching file in `src/data/guides/`, run `npm run build && npm test`, and check it in `npm run preview`. Guide metadata is also the source of truth for the home page “Field notes” teasers and the search palette.
 
+### Tested integration-testing articles
+
+`/guides/integration-testing/` contains one article per framework in the Languages & frameworks category (ASP.NET Core, Express, Next.js, NestJS, Django, Flask, FastAPI, Laravel, Symfony, Rails, Spring Boot, Go, Rust, Phoenix/Elixir, Python/pytest and PHP/PHPUnit). Each article shows **both** options:
+
+1. **CLI** — spawn `smtp4dev --delivertostdout="*" --exitafter=1 …`, send through the framework, and parse the raw MIME message from stdout.
+2. **REST API** — run smtp4dev with HTTP enabled, `DELETE /api/Messages/*`, send, poll `GET /api/Messages?pageSize=50` (`results`), then assert `/api/Messages/{id}/raw` and `/plaintext`.
+
+The code shown on every article is read at build time from the matching fixture under `site/testing/frameworks/<slug>/` — it is not hand-copied into the article data. `.github/workflows/integration-articles.yml` runs all 16 fixtures in a matrix on Ubuntu against the real smtp4dev release binary (Linux x64) and fails if a fixture breaks. `scripts/lib/integration.mjs` validates that every CLI test uses `--delivertostdout`/`--exitafter` and every API test touches `/api/Messages` and `/api/Messages/*`.
+
+Adding or changing an article:
+
+1. Create/edit `site/testing/frameworks/<slug>/` with the app, CLI test and API test (fixtures use `SMTP4DEV_BIN` if set, otherwise `smtp4dev` on `PATH`; keep CLI on SMTP 2525 and API on SMTP 2526 / HTTP 5001).
+2. Add the metadata entry in `site/src/data/integration/index.mjs` (lists the files to display, summaries, notes, official docs and the verified result).
+3. Run the fixture locally (`bash site/testing/run-fixture.sh <slug>` on Linux/macOS or the equivalent command from the article), then `npm run build && npm test` and `npm run preview`.
+4. Confirm the framework guide (`guideSlug`) now shows its “Tested integration testing guide” callout and the search palette includes the Testing entry.
+
+Testing helpers in the fixtures use only standard library HTTP/process APIs where possible (`HttpClient` in .NET/Java, `fetch` in Node, `urllib` in Python, `ureq` in Rust, `Net::HTTP` in Ruby, `:httpc` in Elixir) so the examples stay close to what a reader can paste into their own suite.
+
 ### Search
 
 `/search-index.json` is built from the latest docs pages and all guides. The search palette opens from the docs search button or `Ctrl/Cmd+K` on any page, supports arrow keys and Enter, and targets the current docs version when opened from a versioned docs page. On home/guides pages docs hits use the unversioned URL so the version dialog appears.
