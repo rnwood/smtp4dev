@@ -51,6 +51,10 @@
     <Copy SourceFiles="@(BundledRspamdWasiRuntime)" DestinationFiles="@(BundledRspamdWasiRuntime->'$(PublishDir)rspamd-wasi\runtime\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
   </Target>
 
+  <Target Name="CopyBundledHarperWasiRuntime" AfterTargets="Publish" Condition="Exists('$(MSBuildProjectDirectory)\..\harper-wasi\harper-wasi-scan.wasm')">
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\..\harper-wasi\harper-wasi-scan.wasm" DestinationFolder="$(PublishDir)harper-wasi" SkipUnchangedFiles="true" />
+  </Target>
+
   <Target Name="CopyMainApp" BeforeTargets="BeforeBuild">
     <Message Importance="high" Text="Publishing Rnwood.Smtp4dev to $(MSBuildProjectDirectory)\$(BaseIntermediateOutputPath)\server" />
     <MSBuild Projects="../Rnwood.Smtp4dev/Rnwood.Smtp4dev.csproj" Targets="Publish" Properties="Configuration=$(Configuration);Platform=$(Platform);RuntimeIdentifier=$(RuntimeIdentifier);SelfContained=$(SelfContained);PublishDir=$(MSBuildProjectDirectory)\$(BaseIntermediateOutputPath)\server"></MSBuild>

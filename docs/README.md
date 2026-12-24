@@ -7,6 +7,7 @@ smtp4dev is a fake SMTP server for development and testing. It captures email in
 - [Getting Started](Getting-Started.md) - run smtp4dev and send your first email
 - [Installation](Installation.md) - Windows, macOS, Linux, Docker, Windows service and IIS
 - [Web Interface](Web-Interface.md) - messages, sessions, server log, settings, compose/reply/relay, HTML preview and MIME inspection
+- [Grammar Check](Grammar-Check.md) - server-side Harper WebAssembly grammar checking and HTML analysis APIs
 - [Desktop App](Desktop-App.md) - Windows tray application
 - [TUI Mode](TUI-Terminal.Gui.md) - terminal interface for server and SSH environments
 

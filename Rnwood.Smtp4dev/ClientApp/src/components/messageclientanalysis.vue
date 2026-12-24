@@ -46,7 +46,15 @@
     import MessagesController from "../ApiClient/MessagesController";
     import Message from "../ApiClient/Message";
     import HubConnectionManager from "../ApiClient/HubConnectionManager";
-    import { HtmlCompatibilityWorkerManager, type CompatibilityWarning } from "../workers/HtmlCompatibilityWorkerManager";
+
+    interface CompatibilityWarning {
+        message: string;
+        feature: string;
+        type: string;
+        browsers: string[];
+        url: string;
+        isError: boolean;
+    }
 
     @Component
     class MessageClientAnalysis extends Vue {
@@ -60,7 +68,6 @@
         error: Error | null = null;
         loading = false;
         isHtmlCompatibilityCheckDisabled = false;
-        private workerManager = new HtmlCompatibilityWorkerManager();
 
         warnings: CompatibilityWarning[] = [];
 
@@ -101,11 +108,7 @@
                     this.isHtmlCompatibilityCheckDisabled = server.disableHtmlCompatibilityCheck;
                     
                     if (!this.isHtmlCompatibilityCheckDisabled) {
-                        const html = await new MessagesController().getMessageHtml(this.message.id);
-                        
-                        // Use web worker for compatibility checking
-                        const compatibilityResults = await this.workerManager.checkCompatibility(html);
-                        this.warnings = compatibilityResults;
+                        this.warnings = await new MessagesController().getMessageHtmlCompatibility(this.message.id);
                     }
                 }
             } catch (e: any) {
@@ -118,10 +121,6 @@
         async created() {
 
             this.loadMessage();
-        }
-
-        async destroyed() {
-            this.workerManager.destroy();
         }
 
     }

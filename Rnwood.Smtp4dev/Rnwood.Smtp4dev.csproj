@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+<Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -34,7 +34,7 @@
     <PackageReference Include="DeepEqual" Version="5.1.0" />
     <PackageReference Include="DotNet.Glob" Version="3.1.3" />
     <PackageReference Include="HtmlAgilityPack" Version="1.12.4" />
-    <PackageReference Include="Jint" Version="3.0.1" />
+    <PackageReference Include="Jint" Version="4.18.2" />
     <PackageReference Include="Linq.Expression.Optimizer" Version="1.0.42" />
     <PackageReference Include="LinqKit" Version="1.3.11" />
     <PackageReference Include="MailKit" Version="4.18.2" />
@@ -203,6 +203,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\imapserver\New.LumiSoft.Net\Rnwood.LumiSoft.Net.csproj" />
+    <ProjectReference Include="..\Rnwood.Smtp4dev.HtmlChecks\Rnwood.Smtp4dev.HtmlChecks.csproj" />
     <ProjectReference Include="..\smtpserver\Rnwood.SmtpServer\Rnwood.SmtpServer.csproj" />
   </ItemGroup>
 
@@ -242,6 +243,8 @@
   <PropertyGroup>
     <BundledRspamdWasiSource>$(MSBuildProjectDirectory)\..\rspamd-wasi</BundledRspamdWasiSource>
     <BundledRspamdWasiAvailable Condition="Exists('$(BundledRspamdWasiSource)\rspamd-wasi-scan.wasm')">true</BundledRspamdWasiAvailable>
+    <BundledHarperWasiSource>$(MSBuildProjectDirectory)\..\harper-wasi</BundledHarperWasiSource>
+    <BundledHarperWasiAvailable Condition="Exists('$(BundledHarperWasiSource)\harper-wasi-scan.wasm')">true</BundledHarperWasiAvailable>
   </PropertyGroup>
 
   <Target Name="CopyBundledRspamdWasiRuntimeToOutput" AfterTargets="Build" Condition="'$(BundledRspamdWasiAvailable)' == 'true'">
@@ -260,6 +263,14 @@
     </ItemGroup>
     <Copy SourceFiles="@(BundledRspamdWasiModule)" DestinationFolder="$(PublishDir)rspamd-wasi" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(BundledRspamdWasiRuntime)" DestinationFiles="@(BundledRspamdWasiRuntime->'$(PublishDir)rspamd-wasi\runtime\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="CopyBundledHarperWasiRuntimeToOutput" AfterTargets="Build" Condition="'$(BundledHarperWasiAvailable)' == 'true'">
+    <Copy SourceFiles="$(BundledHarperWasiSource)\harper-wasi-scan.wasm" DestinationFolder="$(OutputPath)harper-wasi" SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="CopyBundledHarperWasiRuntime" AfterTargets="Publish" Condition="'$(BundledHarperWasiAvailable)' == 'true'">
+    <Copy SourceFiles="$(BundledHarperWasiSource)\harper-wasi-scan.wasm" DestinationFolder="$(PublishDir)harper-wasi" SkipUnchangedFiles="true" />
   </Target>
 
 </Project>

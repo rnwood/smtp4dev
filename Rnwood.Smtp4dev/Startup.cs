@@ -262,6 +262,8 @@ namespace Rnwood.Smtp4dev
             services.AddScoped<MimeProcessingService>();
             services.AddSingleton<RspamdService>();
             services.AddSingleton<MessageSpamScorer>();
+            services.AddSingleton<HarperService>();
+            services.AddSingleton<ServerHtmlChecksService>();
             services.AddSingleton(Program.ServerLogService);
 
             services.AddSingleton<Func<RelayOptions, SmtpClient>>(relayOptions =>

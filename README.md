@@ -20,6 +20,7 @@ smtp4dev support many advanced features:
 - Reply, compose and relay messages (requires a configured relay SMTP server), including automatic-relay rules
 - Scripting expressions including error simulation
 - Bundled Rspamd spam scoring via WebAssembly (runs in-process with Wasmtime, no external service)
+- Server-side grammar checking in the message view with bundled Harper WebAssembly
 
 *If you're looking for the older v2 Windows only GUI version. [Grab it here](https://github.com/smtp4dev/smtp4dev/releases/tag/v2.0.10).*
 
@@ -132,6 +133,10 @@ Messages are scored locally by Rspamd compiled to WebAssembly and hosted in-proc
 ![Message List with Spam Scores](docs/rspamd-wasm-message-list.png)
 ![Spam Analysis Tab](docs/rspamd-wasm-spam-analysis.png)
 ![Rspamd WebAssembly Setting](docs/rspamd-wasm-settings.png)
+
+### Grammar Check with Harper WebAssembly
+Check the grammar of received messages on the server with bundled Harper WebAssembly. The Grammar tab lists issue types, messages and suggested replacements, and clicking an issue highlights it in the preview. Grammar, HTML compatibility and HTML validation checks are also available through the REST API. No message content leaves the machine. See [Grammar Check](docs/Grammar-Check.md).
+![Grammar Analysis Tab](docs/harper-grammar-analysis.png)
 [![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2Fsmtp4dev%2Fsmtp4dev.svg?type=shield)](https://app.fossa.com/projects/git%2Bgithub.com%2Fsmtp4dev%2Fsmtp4dev?ref=badge_shield)
 
 ## Contributing

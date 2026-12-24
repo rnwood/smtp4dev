@@ -60,6 +60,9 @@ Base path: `/api/Messages`
 | `GET /api/Messages/{id}/source` | Decoded HTML body if present, otherwise decoded plain-text body (no headers). |
 | `GET /api/Messages/{id}/plaintext` | Decoded plain-text body. |
 | `GET /api/Messages/{id}/html` | HTML body with `cid:` image URLs rewritten to part content URLs. |
+| `GET /api/Messages/{id}/grammar` | Check the message body grammar with the bundled Harper WebAssembly runtime. Returns `{ lints: [{ message, kind, problemText, suggestions, start, end }], count }`. |
+| `GET /api/Messages/{id}/html-compatibility` | Check the HTML body for email-client compatibility issues. Returns an array of compatibility warnings, or an empty array when there is no HTML body or the check is disabled. |
+| `GET /api/Messages/{id}/html-validation` | Validate the HTML body with the configured `HtmlValidateConfig` rules. Returns an array of validation messages, or an empty array when there is no HTML body, the check is disabled or there are no findings. |
 | `GET /api/Messages/{id}/download` | Download the message as an `.eml` file (`message/rfc822`). |
 | `GET /api/Messages/{id}/part/{partId}/content?download=false` | Download/inline a MIME part. Raster images (`png`, `jpeg`, `gif`, `webp`) may be inline when `download=false`; other types are attachments. `download=true` forces attachment disposition. |
 | `GET /api/Messages/{id}/part/{partId}/source` | Decoded text of a MIME part. |

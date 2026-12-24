@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
+    "build:server-checks": "esbuild server-checks-entry.ts --bundle --format=iife --platform=browser --target=es2020 --alias:path=./path-shim.js --outfile=../../Rnwood.Smtp4dev.HtmlChecks/server-checks.bundle.js",
     "lint": "eslint --ext .js,.vue .",
     "preview": "vite preview",
     "test": "jest"
@@ -30,6 +31,7 @@
     "cross-env": "^10.0.0",
     "device-sizes": "^1.2.3",
     "element-plus": "^2.7.0",
+    "esbuild": "^0.25.12",
     "eslint": "^8.57.0",
     "eslint-plugin-vue": "^9",
     "html-validate": "^10.0.0",

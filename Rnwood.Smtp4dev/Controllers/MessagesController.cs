@@ -16,6 +16,8 @@ using Rnwood.Smtp4dev.Server.Settings;
 using Org.BouncyCastle.Cms;
 using StreamLib;
 using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.Options;
 using Rnwood.SmtpServer;
 using Microsoft.AspNetCore.Http;
 using MimeKit;
@@ -31,17 +33,25 @@ namespace Rnwood.Smtp4dev.Controllers
     {
         private readonly ILogger log = Log.ForContext<MessagesController>();
         
-        public MessagesController(IMessagesRepository messagesRepository, ISmtp4devServer server, MimeProcessingService mimeProcessingService, MessageSpamScorer spamScorer = null)
+        public MessagesController(IMessagesRepository messagesRepository, ISmtp4devServer server, MimeProcessingService mimeProcessingService,
+            HarperService harperService = null, ServerHtmlChecksService htmlChecksService = null, IOptionsMonitor<Server.Settings.ServerOptions> serverOptions = null,
+            MessageSpamScorer spamScorer = null)
         {
             this.messagesRepository = messagesRepository;
             this.server = server;
             this.mimeProcessingService = mimeProcessingService;
+            this.harperService = harperService;
+            this.htmlChecksService = htmlChecksService;
+            this.serverOptions = serverOptions;
             this.spamScorer = spamScorer;
         }
 
         private readonly IMessagesRepository messagesRepository;
         private readonly ISmtp4devServer server;
         private readonly MimeProcessingService mimeProcessingService;
+        private readonly HarperService harperService;
+        private readonly ServerHtmlChecksService htmlChecksService;
+        private readonly IOptionsMonitor<Server.Settings.ServerOptions> serverOptions;
         private readonly MessageSpamScorer spamScorer;
 
         /// <summary>
@@ -409,6 +419,90 @@ namespace Rnwood.Smtp4dev.Controllers
         public async Task<string> GetPartSourceRaw(Guid id, string partid)
         {
             return ApiModel.Message.GetPartSource(await GetMessage(id), partid);
+        }
+
+        /// <summary>
+        /// Checks the message body grammar with the bundled Harper WebAssembly runtime.
+        /// </summary>
+        [HttpGet("{id}/grammar")]
+        [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(HarperScanResult), Description = "")]
+        [SwaggerResponse(System.Net.HttpStatusCode.NotFound, typeof(void), Description = "If the message does not exist")]
+        [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
+        public async Task<ActionResult<HarperScanResult>> GetMessageGrammar(Guid id)
+        {
+            var dbMessage = await messagesRepository.TryGetMessageById(id, false);
+            if (dbMessage == null)
+            {
+                return NotFound();
+            }
+
+            if (harperService == null)
+            {
+                return Ok(new HarperScanResult
+                {
+                    Status = "unavailable",
+                    Error = "The bundled Harper WASI grammar runtime is not available."
+                });
+            }
+
+            var apiMessage = new ApiModel.Message(dbMessage);
+            string text = apiMessage.MimeMessage != null
+                ? mimeProcessingService.ExtractBodyText(apiMessage.MimeMessage)
+                : Encoding.UTF8.GetString(dbMessage.Data ?? Array.Empty<byte>());
+
+            return Ok(await harperService.CheckAsync(text));
+        }
+
+        /// <summary>
+        /// Checks the HTML body compatibility using the server-side HTML compatibility checker.
+        /// </summary>
+        [HttpGet("{id}/html-compatibility")]
+        [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(List<HtmlCompatibilityWarning>), Description = "")]
+        [SwaggerResponse(System.Net.HttpStatusCode.NotFound, typeof(void), Description = "If the message does not exist")]
+        [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
+        public async Task<ActionResult<List<HtmlCompatibilityWarning>>> GetMessageHtmlCompatibility(Guid id)
+        {
+            var dbMessage = await messagesRepository.TryGetMessageById(id, false);
+            if (dbMessage == null)
+            {
+                return NotFound();
+            }
+
+            var apiMessage = new ApiModel.Message(dbMessage);
+            if (!apiMessage.HasHtmlBody || htmlChecksService == null || serverOptions?.CurrentValue.DisableHtmlCompatibilityCheck == true)
+            {
+                return Ok(new List<HtmlCompatibilityWarning>());
+            }
+
+            string html = apiMessage.MimeMessage?.HtmlBody ?? "";
+            return Ok(await htmlChecksService.CheckCompatibilityAsync(html));
+        }
+
+        /// <summary>
+        /// Validates the HTML body using the server-side HTML validator.
+        /// </summary>
+        [HttpGet("{id}/html-validation")]
+        [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(object), Description = "")]
+        [SwaggerResponse(System.Net.HttpStatusCode.NotFound, typeof(void), Description = "If the message does not exist")]
+        [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
+        public async Task<ActionResult<JsonElement>> GetMessageHtmlValidation(Guid id)
+        {
+            var dbMessage = await messagesRepository.TryGetMessageById(id, false);
+            if (dbMessage == null)
+            {
+                return NotFound();
+            }
+
+            var apiMessage = new ApiModel.Message(dbMessage);
+            if (!apiMessage.HasHtmlBody || htmlChecksService == null || serverOptions?.CurrentValue.DisableHtmlValidation == true)
+            {
+                using var empty = JsonDocument.Parse("[]");
+                return Ok(empty.RootElement.Clone());
+            }
+
+            string html = apiMessage.MimeMessage?.HtmlBody ?? "";
+            string config = serverOptions?.CurrentValue.HtmlValidateConfig ?? "{}";
+            return Ok(await htmlChecksService.ValidateHtmlAsync(html, config));
         }
 
         /// <summary>

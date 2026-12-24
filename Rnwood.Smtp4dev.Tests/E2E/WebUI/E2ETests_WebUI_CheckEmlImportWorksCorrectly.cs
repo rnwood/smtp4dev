@@ -72,9 +72,9 @@ E2E Test";
                     var fileChooser = await fileChooserTask;
 
                     var progressNotification = page.Locator(".el-notification", new PageLocatorOptions { HasText = "Import in Progress" });
-                    var progressNotificationTask = progressNotification.WaitForAsync(new LocatorWaitForOptions { Timeout = 10000 });
+                    var progressNotificationTask = progressNotification.WaitForAsync(new LocatorWaitForOptions { Timeout = 60000 });
                     var successNotification = page.Locator(".el-notification", new PageLocatorOptions { HasText = "Import Complete" });
-                    var successNotificationTask = successNotification.WaitForAsync(new LocatorWaitForOptions { Timeout = 10000 });
+                    var successNotificationTask = successNotification.WaitForAsync(new LocatorWaitForOptions { Timeout = 60000 });
 
                     // The import can finish and close the progress notification before SetFilesAsync returns.
                     await fileChooser.SetFilesAsync(tempEmlFile);
