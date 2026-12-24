@@ -24,7 +24,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           path-to-signatures: 'signatures/version1/cla.json'
-          path-to-document: 'https://github.com/smtp4dev/smtp4dev.github.io/blob/master/CLA.md'
+          path-to-document: 'https://github.com/smtp4dev/smtp4dev/blob/master/CLA.md'
           # branch should not be protected
           branch: 'clas'
           allowlist: rnwood,dependabot[bot],copilot,Copilot,copilot-swe-agent[bot],renovate[bot],renovate,web-flow
@@ -37,7 +37,7 @@ jobs:
             
             Before we can merge your pull request, we need you to sign our Contributor License Agreement (CLA).
             
-            📝 **Please read the CLA**: [Contributor License Agreement](https://github.com/smtp4dev/smtp4dev.github.io/blob/master/CLA.md)
+            📝 **Please read the CLA**: [Contributor License Agreement](https://github.com/smtp4dev/smtp4dev/blob/master/CLA.md)
             
             ✍️ **To sign the CLA**, please comment on this PR with exactly:
             ```

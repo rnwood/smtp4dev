@@ -12,6 +12,8 @@ This guide is for contributors building, running and testing smtp4dev locally. F
 
 ## Repository layout
 
+This repository (`smtp4dev/smtp4dev`) contains the application, tests and product documentation. The public documentation website is a separate repository, [`smtp4dev/smtp4dev.github.io`](https://github.com/smtp4dev/smtp4dev.github.io).
+
 | Path | Purpose |
 |---|---|
 | `Rnwood.Smtp4dev/` | ASP.NET Core host, REST API, SignalR hub, SMTP/IMAP/POP3 servers, TUI and Vue 3 client (`ClientApp/`) |
@@ -20,10 +22,10 @@ This guide is for contributors building, running and testing smtp4dev locally. F
 | `Rnwood.Smtp4dev.Desktop.Tests/` | Desktop tests |
 | `smtpserver/Rnwood.SmtpServer*` | Standalone embeddable SMTP server library and its tests |
 | `imapserver/` | IMAP server library used by smtp4dev |
-| `docs/` | User, developer and maintainer documentation (rendered by the website) |
-| `site/` | Static website/documentation generator and content for guides |
-| `site/testing/` | Reproducible framework fixtures used by integration-testing articles and CI |
-| `.github/workflows/` | CI, release, packaging, Pages and repository automation |
+| `docs/` | User, developer and maintainer documentation source (rendered by the separate website repo) |
+| `.github/workflows/` | CI, release, packaging and repository automation |
+
+The separate website repository contains the static site generator, home page, guides, tested framework fixtures, and the `pages.yml`/`integration-articles.yml` workflows. It reads `docs/` and stable git tags from this repository when building.
 
 Key files:
 
@@ -55,7 +57,7 @@ Notes:
 - The default SMTP port is 25; using 2525 avoids needing privileges/avoiding port conflicts.
 - The `--` separates `dotnet run` options from smtp4dev application arguments.
 - The desktop project is Windows-only and may fail to build on Linux/macOS.
-- To build the frontend separately, see below.
+- The website is built and tested from the separate `smtp4dev.github.io` repository.
 
 ### Frontend development
 
@@ -90,20 +92,17 @@ dotnet test smtpserver/Rnwood.SmtpServer.Tests/Rnwood.SmtpServer.Tests.csproj -c
 - E2E tests use Playwright and may require a browser installation.
 - The full memory stress test is intentionally skipped unless enabled manually; see [stress-test-memory-leak.md](stress-test-memory-leak.md).
 
-### Website and documentation checks
+## Documentation changes
 
-```bash
-cd site
-npm install
-npm run build
-npm test
-```
+Product documentation Markdown lives under `docs/` in this repository. The website repository clones this repo (including tags) to render versioned docs and runs repository docs checks (`npm run check:docs`) against it.
 
-The website build is described in [site/README.md](../../site/README.md). Documentation pages under `docs/` are rendered from git tags; edit `docs/` on your branch and run the repository docs checks (see `site/README.md`), but remember the versioned website picks up changed docs when a stable release tag is created.
+- Edit `docs/` here, then validate Markdown links/fences/config coverage with the website repo's `npm test` (or `npm run check:docs`).
+- The live versioned docs snapshot is published from the newest stable tag, so docs changes become live after a new stable release tag is created (and the website Pages workflow is run/dispatched).
+- Website-only changes (home page, guides, layouts, framework fixtures) belong in `smtp4dev/smtp4dev.github.io`.
 
 ### Integration-testing articles
 
-The `site/testing/frameworks/` fixtures and `.github/workflows/integration-articles.yml` execute real CLI/API tests for the 16 frameworks covered under `/guides/integration-testing/`. When changing API behaviour or fixture code, run that workflow or the relevant fixture locally using `site/testing/run-fixture.sh`.
+The tested framework fixtures (`testing/frameworks/`) and `.github/workflows/integration-articles.yml` live in the website repository. They execute real CLI/API tests for the 16 frameworks covered under `/guides/integration-testing/`. When changing API behaviour or fixture code in the website repo, run that workflow or the relevant fixture locally using `testing/run-fixture.sh <slug>`.
 
 ## Manual validation
 
@@ -118,7 +117,6 @@ The `site/testing/frameworks/` fixtures and `.github/workflows/integration-artic
 
 - Keep new configuration options in `ServerOptionsSource`/`ServerOptions`, the CLI parser/help, `appsettings.json` comments, the web settings UI, and [Configuration Reference](../Configuration-Reference.md).
 - Keep API changes aligned with controller XML comments, [API.md](../API.md) and the typed client under `ClientApp/src/ApiClient/`.
-- Use `href()`/existing patterns when updating the static website; run `npm test` in `site/`.
 - Update or add tests for behavioural changes and preserve CLI compatibility.
 
 ## Related
@@ -126,4 +124,4 @@ The `site/testing/frameworks/` fixtures and `.github/workflows/integration-artic
 - [Contributing Guidelines](../../CONTRIBUTING.md)
 - [Maintainer and Release Guide](release-guide.md)
 - [User documentation](../README.md)
-- [Repository website development notes](../../site/README.md)
+- [Website repository](https://github.com/smtp4dev/smtp4dev.github.io)

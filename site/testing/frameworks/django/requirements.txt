@@ -1,3 +1,0 @@
-Django>=5.2
-pytest>=8.3
-pytest-django>=4.9

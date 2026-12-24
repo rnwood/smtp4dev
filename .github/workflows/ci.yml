@@ -14,7 +14,6 @@ on:
     paths-ignore:
       - 'docs/**'
       - 'README.md'
-      - 'site/**'
   workflow_dispatch:
 
 permissions:
@@ -1165,7 +1164,7 @@ jobs:
       id-token: write
       actions: read
     env:
-      GH_REPO: smtp4dev/smtp4dev.github.io
+      GH_REPO: smtp4dev/smtp4dev
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       TAG: ${{ needs.init.outputs.tag }}
       VERSION: ${{ needs.init.outputs.version }}
@@ -1220,7 +1219,7 @@ jobs:
 
           # Recreate the Azure DevOps GitHubRelease task's auto-generated changelog section.
           try {
-              $releases = gh api "repos/smtp4dev/smtp4dev.github.io/releases?per_page=100" | ConvertFrom-Json
+              $releases = gh api "repos/smtp4dev/smtp4dev/releases?per_page=100" | ConvertFrom-Json
           } catch {
               $releases = @()
               Write-Warning "Could not load previous releases for changelog generation: $_"
@@ -1232,7 +1231,7 @@ jobs:
 
           if ($null -ne $previousRelease) {
               try {
-                  $compare = gh api "repos/smtp4dev/smtp4dev.github.io/compare/$($previousRelease.tag_name)...$($env:GITHUB_SHA)" | ConvertFrom-Json
+                  $compare = gh api "repos/smtp4dev/smtp4dev/compare/$($previousRelease.tag_name)...$($env:GITHUB_SHA)" | ConvertFrom-Json
                   $commitLines = @($compare.commits | ForEach-Object {
                       $message = ($_.commit.message -split "`r?`n")[0]
                       "* $($_.sha) $message"
@@ -1257,14 +1256,14 @@ jobs:
           $notesPath = Join-Path $env:RUNNER_TEMP 'release-notes.md'
           Set-Content -Path $notesPath -Value $releaseNotes -Encoding utf8
 
-          gh release view $tag --repo smtp4dev/smtp4dev.github.io --json tagName *> $null
+          gh release view $tag --repo smtp4dev/smtp4dev --json tagName *> $null
           $releaseExists = ($LASTEXITCODE -eq 0)
 
           $assetDirectory = Join-Path $env:GITHUB_WORKSPACE 'artifact-staging'
           $assets = @(Get-ChildItem -Path $assetDirectory -Recurse -File -Filter 'Rnwood.Smtp4dev*.zip' | ForEach-Object { $_.FullName })
 
           if (-not $releaseExists) {
-              $createArgs = @('release', 'create', $tag, '--repo', 'smtp4dev/smtp4dev.github.io', '--target', $env:GITHUB_SHA, '--title', $tag, '--notes-file', $notesPath)
+              $createArgs = @('release', 'create', $tag, '--repo', 'smtp4dev/smtp4dev', '--target', $env:GITHUB_SHA, '--title', $tag, '--notes-file', $notesPath)
               if ($isPreRelease) {
                   $createArgs += '--prerelease'
               }
@@ -1273,10 +1272,10 @@ jobs:
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } else {
               $prereleaseValue = $isPreRelease.ToString().ToLowerInvariant()
-              & gh release edit $tag --repo smtp4dev/smtp4dev.github.io --title $tag --notes-file $notesPath "--prerelease=$prereleaseValue"
+              & gh release edit $tag --repo smtp4dev/smtp4dev --title $tag --notes-file $notesPath "--prerelease=$prereleaseValue"
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
               if ($assets.Count -gt 0) {
-                  & gh release upload $tag @assets --repo smtp4dev/smtp4dev.github.io --clobber
+                  & gh release upload $tag @assets --repo smtp4dev/smtp4dev --clobber
                   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
               }
           }
@@ -1292,7 +1291,7 @@ jobs:
           # Events created with GITHUB_TOKEN do not trigger `release: published` workflows, so
           # dispatch the workflows explicitly. repository_dispatch events are permitted for GITHUB_TOKEN.
           $cleanupPayload = @{ event_type = 'cleanup-releases' } | ConvertTo-Json -Compress
-          $cleanupPayload | gh api repos/smtp4dev/smtp4dev.github.io/dispatches --method POST --input -
+          $cleanupPayload | gh api repos/smtp4dev/smtp4dev/dispatches --method POST --input -
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           if ($env:IS_RELEASE_BUILD -eq 'true' -and $env:TAG -notmatch '-ci') {
@@ -1300,7 +1299,7 @@ jobs:
                   event_type = 'winget-stable'
                   client_payload = @{ version = $env:TAG }
               } | ConvertTo-Json -Depth 5 -Compress
-              $wingetPayload | gh api repos/smtp4dev/smtp4dev.github.io/dispatches --method POST --input -
+              $wingetPayload | gh api repos/smtp4dev/smtp4dev/dispatches --method POST --input -
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
 

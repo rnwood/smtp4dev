@@ -196,7 +196,7 @@ namespace Rnwood.Smtp4dev
             string[] envelope = [
         $"{blue}┌────────────.{reset}",
             $"{blue}|\\          / \\{reset}    {yellow}version {version}",
-            $"{blue}| \\        /   \\{reset}   {yellow}https://github.com/smtp4dev/smtp4dev.github.io",
+            $"{blue}| \\        /   \\{reset}   {yellow}https://github.com/smtp4dev/smtp4dev",
             $"{blue}|  {bold}{white}smtp4dev{reset}{blue}    /{reset}  {yellow}{System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}",
             $"{blue}|             /{reset}",
             $"{blue}└────────────'{reset}",
@@ -211,7 +211,7 @@ namespace Rnwood.Smtp4dev
 
 
             _log.Information("smtp4dev version {version}", version);
-            _log.Information("https://github.com/smtp4dev/smtp4dev.github.io");
+            _log.Information("https://github.com/smtp4dev/smtp4dev");
             _log.Information(".NET Core runtime version: {netcoreruntime}", System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription);
 
 

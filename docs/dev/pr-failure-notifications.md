@@ -13,9 +13,9 @@ The workflow is defined in `.github/workflows/notify-pr-failure.yml` and is trig
    - the workflow run ID and URL;
    - the short source commit SHA and instructions to verify it is the latest commit on the branch;
    - commands to inspect the run, failed jobs/steps and failed logs via the GitHub CLI/API:
-     - `gh run view <RUN_ID> --repo smtp4dev/smtp4dev.github.io --json status,conclusion,headSha`
-     - `gh run view <RUN_ID> --repo smtp4dev/smtp4dev.github.io --json jobs --jq '.jobs[] | select(.conclusion == "failure") | {name: .name, failedSteps: [.steps[] | select(.conclusion == "failure") | .name]}'`
-     - `gh run view <RUN_ID> --repo smtp4dev/smtp4dev.github.io --log-failed`
+     - `gh run view <RUN_ID> --repo smtp4dev/smtp4dev --json status,conclusion,headSha`
+     - `gh run view <RUN_ID> --repo smtp4dev/smtp4dev --json jobs --jq '.jobs[] | select(.conclusion == "failure") | {name: .name, failedSteps: [.steps[] | select(.conclusion == "failure") | .name]}'`
+     - `gh run view <RUN_ID> --repo smtp4dev/smtp4dev --log-failed`
 
 The notification is advisory; a failure to post the comment is logged as a warning and does not fail the workflow.
 
@@ -34,7 +34,7 @@ No custom PAT is required. The workflow must be present on the default branch fo
 
 ## Configuration and maintenance
 
-- Repository owner/name constants in the script must match the current repository (`smtp4dev/smtp4dev.github.io`). Update them if the repository is renamed or moved to another organization.
+- Repository owner/name constants in the script must match the current repository (`smtp4dev/smtp4dev`). Update them if the repository is renamed or moved to another organization.
 - The PR assignee check looks for `login -eq "copilot"`; update it if the assistant account changes.
 - The workflow deliberately relies on the GitHub Actions API/CLI instead of Azure DevOps. Earlier documentation described an `azure-pipelines.yml`/`NotifyOnFailure` stage; that pipeline no longer exists.
 

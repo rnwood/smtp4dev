@@ -2,7 +2,7 @@
     <el-container class="fill hfillpanel">
         <el-header height="35" style="display:flex; flex-wrap:wrap; align-items: end; column-gap: 12px;">
             <div style="flex: 0 0 content">
-                <a href="https://github.com/smtp4dev/smtp4dev.github.io/" target="_blank">
+                <a href="https://github.com/smtp4dev/smtp4dev/" target="_blank">
 
                     <UseDark v-slot="{ isDark }">
                         <img height="35" :src="isDark ? './logo-dark.png' : './logo.png'" class="logo" alt="smtp4dev" />
@@ -147,10 +147,10 @@
                     window.open("/api");
                     break;
                 case "help":
-                    window.open("https://github.com/smtp4dev/smtp4dev.github.io/blob/master/docs/README.md");
+                    window.open("https://github.com/smtp4dev/smtp4dev/blob/master/docs/README.md");
                     break;
                 case "issues":
-                    window.open("https://github.com/smtp4dev/smtp4dev.github.io/issues");
+                    window.open("https://github.com/smtp4dev/smtp4dev/issues");
                     break;
 
                 default:

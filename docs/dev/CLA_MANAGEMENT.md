@@ -83,4 +83,4 @@ Comment `recheck` on the pull request.
 
 - The workflow runs with `pull_request_target` and write permissions; do not add untrusted PR code execution to this workflow.
 - `GITHUB_TOKEN` is provided by GitHub Actions; no extra PAT is required.
-- The CLA document is at the repository root ([CLA.md](../../CLA.md)); the workflow link points to `smtp4dev/smtp4dev.github.io/blob/master/CLA.md`. Update that URL if the repository moves.
+- The CLA document is at the repository root ([CLA.md](../../CLA.md)); the workflow link points to `smtp4dev/smtp4dev/blob/master/CLA.md`. Update that URL if the repository moves.
