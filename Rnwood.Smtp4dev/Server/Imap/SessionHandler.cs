@@ -271,7 +271,18 @@ namespace Rnwood.Smtp4dev.Server
                             EightBitTransport = source.EightBitTransport,
                             HasBareLineFeed = source.HasBareLineFeed,
                             MimeMetadata = source.MimeMetadata,
-                            BodyText = source.BodyText
+                            BodyText = source.BodyText,
+                            SpamScore = source.SpamScore,
+                            SpamThreshold = source.SpamThreshold,
+                            SpamIsSpam = source.SpamIsSpam,
+                            SpamAction = source.SpamAction,
+                            SpamRules = source.SpamRules,
+                            SpamSymbols = source.SpamSymbols,
+                            SpamThresholds = source.SpamThresholds,
+                            AnalysisStatus = source.AnalysisStatus,
+                            AnalysisWarningCount = source.AnalysisWarningCount,
+                            AnalysisSummaryJson = source.AnalysisSummaryJson,
+                            AnalysisResultsJson = source.AnalysisResultsJson
                         };
                         dbContext.Messages.Add(copiedMessage);
                     }

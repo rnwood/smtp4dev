@@ -75,6 +75,26 @@ namespace Rnwood.Smtp4dev.DbModel
         public string SpamThresholds { get; set; }
 
         /// <summary>
+        /// Current analysis status for the message (pending, partial, complete, failed, or null for not analysed).
+        /// </summary>
+        public string AnalysisStatus { get; set; }
+
+        /// <summary>
+        /// Rolled-up count of warnings/errors across all message analysis checks.
+        /// </summary>
+        public int AnalysisWarningCount { get; set; }
+
+        /// <summary>
+        /// Compact JSON roll-up summary used by the message list and real-time UI updates.
+        /// </summary>
+        public string AnalysisSummaryJson { get; set; }
+
+        /// <summary>
+        /// Full JSON results for each analysis check and unified findings.
+        /// </summary>
+        public string AnalysisResultsJson { get; set; }
+
+        /// <summary>
         /// JSON metadata extracted from MIME message including CC recipients, attachment filenames, etc.
         /// </summary>
         public string MimeMetadata { get; set; }

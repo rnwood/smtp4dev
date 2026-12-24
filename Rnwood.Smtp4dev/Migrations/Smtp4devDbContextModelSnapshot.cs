@@ -71,6 +71,18 @@ namespace Rnwood.Smtp4dev.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("AnalysisResultsJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AnalysisStatus")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AnalysisSummaryJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("AnalysisWarningCount")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("AttachmentCount")
                         .HasColumnType("INTEGER");
 

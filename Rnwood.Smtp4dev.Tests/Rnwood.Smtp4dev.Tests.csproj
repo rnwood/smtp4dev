@@ -27,6 +27,14 @@
     <Copy SourceFiles="$(MSBuildProjectDirectory)\..\harper-wasi\harper-wasi-scan.wasm" DestinationFolder="$(OutputPath)harper-wasi" SkipUnchangedFiles="true" />
   </Target>
 
+  <Target Name="CopyBundledRspamdWasiRuntimeToTestOutput" AfterTargets="Build" Condition="Exists('$(MSBuildProjectDirectory)\..\rspamd-wasi\rspamd-wasi-scan.wasm')">
+    <ItemGroup>
+      <BundledRspamdTestRuntime Include="$(MSBuildProjectDirectory)\..\rspamd-wasi\runtime\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\..\rspamd-wasi\rspamd-wasi-scan.wasm" DestinationFolder="$(OutputPath)rspamd-wasi" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(BundledRspamdTestRuntime)" DestinationFiles="@(BundledRspamdTestRuntime->'$(OutputPath)rspamd-wasi\runtime\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+
   <ItemGroup>
     <PackageReference Include="AwesomeAssertions" Version="9.6.0" />
     <PackageReference Include="MailKit" Version="4.18.2" />

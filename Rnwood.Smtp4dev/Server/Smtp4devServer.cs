@@ -720,10 +720,6 @@ namespace Rnwood.Smtp4dev.Server
                 }
             }
             
-            // Score with the bundled Rspamd WASI scanner before persisting so the UI receives
-            // the score with the message. Failures are logged and ignored; the message is still stored unscored.
-            scope.ServiceProvider.GetService<MessageSpamScorer>()?.ScoreMessage(message);
-
             var relayResult = TryRelayMessage(message, null);
             message.RelayError = string.Join("\n", relayResult.Exceptions.Select(e => e.Key + ": " + e.Value.Message));
             
@@ -749,6 +745,7 @@ namespace Rnwood.Smtp4dev.Server
             TrimMessages(dbContext, new List<Mailbox>() {message.Mailbox});
             dbContext.SaveChanges();
             notificationsHub.OnMessagesChanged(targetMailboxWithRecipients.Key.Name).Wait();
+            scope.ServiceProvider.GetService<MessageAnalysisQueue>()?.Enqueue(message.Id);
             log.Information("Message processing completed. MessageId: {messageId}, Mailbox: {mailbox}, ImapUid: {imapUid}", 
                 message.Id, message.Mailbox.Name, message.ImapUid);
 

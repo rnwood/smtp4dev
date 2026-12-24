@@ -35,7 +35,7 @@ namespace Rnwood.Smtp4dev.Controllers
         
         public MessagesController(IMessagesRepository messagesRepository, ISmtp4devServer server, MimeProcessingService mimeProcessingService,
             HarperService harperService = null, ServerHtmlChecksService htmlChecksService = null, IOptionsMonitor<Server.Settings.ServerOptions> serverOptions = null,
-            MessageSpamScorer spamScorer = null)
+            MessageAnalysisQueue analysisQueue = null)
         {
             this.messagesRepository = messagesRepository;
             this.server = server;
@@ -43,7 +43,7 @@ namespace Rnwood.Smtp4dev.Controllers
             this.harperService = harperService;
             this.htmlChecksService = htmlChecksService;
             this.serverOptions = serverOptions;
-            this.spamScorer = spamScorer;
+            this.analysisQueue = analysisQueue;
         }
 
         private readonly IMessagesRepository messagesRepository;
@@ -52,7 +52,7 @@ namespace Rnwood.Smtp4dev.Controllers
         private readonly HarperService harperService;
         private readonly ServerHtmlChecksService htmlChecksService;
         private readonly IOptionsMonitor<Server.Settings.ServerOptions> serverOptions;
-        private readonly MessageSpamScorer spamScorer;
+        private readonly MessageAnalysisQueue analysisQueue;
 
         /// <summary>
         /// Returns all new messages in the INBOX folder since the provided message ID. Returns only the summary without message content.
@@ -422,6 +422,82 @@ namespace Rnwood.Smtp4dev.Controllers
         }
 
         /// <summary>
+        /// Returns the rolled-up analysis result for the message, including spam, grammar, HTML compatibility,
+        /// HTML validation and MIME findings. Queues analysis if it has not started yet.
+        /// </summary>
+        [HttpGet("{id}/analysis")]
+        [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(MessageAnalysisDetails), Description = "")]
+        [SwaggerResponse(System.Net.HttpStatusCode.NotFound, typeof(void), Description = "If the message does not exist")]
+        [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
+        public async Task<ActionResult<MessageAnalysisDetails>> GetMessageAnalysis(Guid id)
+        {
+            var dbMessage = await messagesRepository.TryGetMessageById(id, false);
+            if (dbMessage == null)
+            {
+                return NotFound();
+            }
+
+            string status = dbMessage.AnalysisStatus;
+            if (string.IsNullOrWhiteSpace(status) || status == AnalysisStatuses.NotAnalyzed || status == AnalysisStatuses.Pending)
+            {
+                if (analysisQueue != null)
+                {
+                    analysisQueue.Enqueue(id);
+                    status = AnalysisStatuses.Pending;
+                }
+            }
+
+            return Ok(MessageAnalysisJson.BuildDetails(dbMessage, status));
+        }
+
+        /// <summary>
+        /// Queues (or re-queues) analysis for the message.
+        /// </summary>
+        [HttpPost("{id}/analysis")]
+        [SwaggerResponse(System.Net.HttpStatusCode.Accepted, typeof(MessageAnalysisDetails), Description = "Analysis queued")]
+        [SwaggerResponse(System.Net.HttpStatusCode.NotFound, typeof(void), Description = "If the message does not exist")]
+        [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
+        public async Task<ActionResult<MessageAnalysisDetails>> QueueMessageAnalysis(Guid id)
+        {
+            var dbMessage = await messagesRepository.TryGetMessageById(id, true);
+            if (dbMessage == null)
+            {
+                return NotFound();
+            }
+
+            string previousStatus = dbMessage.AnalysisStatus;
+            string previousSummary = dbMessage.AnalysisSummaryJson;
+            string previousResults = dbMessage.AnalysisResultsJson;
+            int previousWarningCount = dbMessage.AnalysisWarningCount;
+
+            dbMessage.AnalysisStatus = AnalysisStatuses.Pending;
+            dbMessage.AnalysisSummaryJson = null;
+            dbMessage.AnalysisResultsJson = null;
+            dbMessage.AnalysisWarningCount = 0;
+            if (messagesRepository.DbContext != null)
+            {
+                await messagesRepository.DbContext.SaveChangesAsync();
+            }
+
+            bool queued = analysisQueue == null || analysisQueue.Enqueue(id, forceRerun: true);
+            if (!queued)
+            {
+                dbMessage.AnalysisStatus = previousStatus;
+                dbMessage.AnalysisSummaryJson = previousSummary;
+                dbMessage.AnalysisResultsJson = previousResults;
+                dbMessage.AnalysisWarningCount = previousWarningCount;
+                if (messagesRepository.DbContext != null)
+                {
+                    await messagesRepository.DbContext.SaveChangesAsync();
+                }
+
+                return new ObjectResult("The background analysis queue is unavailable.") { StatusCode = 503 };
+            }
+
+            return Accepted(MessageAnalysisJson.BuildDetails(dbMessage, AnalysisStatuses.Pending));
+        }
+
+        /// <summary>
         /// Checks the message body grammar with the bundled Harper WebAssembly runtime.
         /// </summary>
         [HttpGet("{id}/grammar")]
@@ -702,14 +778,10 @@ namespace Rnwood.Smtp4dev.Controllers
 
                 dbMessage.ImapUid = ImapUidAllocator.AllocateNextUid(dbContext);
 
-                if (spamScorer != null)
-                {
-                    await spamScorer.ScoreMessageAsync(dbMessage);
-                }
-
-                // Add to database
+                // Add to database first so the imported message appears immediately; analysis runs in the background.
                 dbContext.Messages.Add(dbMessage);
                 await dbContext.SaveChangesAsync();
+                analysisQueue?.Enqueue(dbMessage.Id);
 
                 return Ok(dbMessage.Id);
             }

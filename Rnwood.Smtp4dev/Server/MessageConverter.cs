@@ -105,7 +105,8 @@ namespace Rnwood.Smtp4dev.Server
                 SessionEncoding = message.EightBitTransport ? Encoding.UTF8.WebName : Encoding.Latin1.WebName,
                 HasBareLineFeed = message.HasBareLineFeed,
                 MimeMetadata = JsonSerializer.Serialize(mimeMetadata),
-                BodyText = bodyText
+                BodyText = bodyText,
+                AnalysisStatus = AnalysisStatuses.Pending
             };
 
             var parts = new Message(result).Parts;

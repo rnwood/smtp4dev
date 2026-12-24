@@ -19,8 +19,7 @@ smtp4dev support many advanced features:
 - Multiple mailboxes along with rules to control what message goes where
 - Reply, compose and relay messages (requires a configured relay SMTP server), including automatic-relay rules
 - Scripting expressions including error simulation
-- Bundled Rspamd spam scoring via WebAssembly (runs in-process with Wasmtime, no external service)
-- Server-side grammar checking in the message view with bundled Harper WebAssembly
+- Background message analysis (spam, grammar, HTML compatibility and HTML validation) with rolled-up warnings in the message list and Analysis tab, exposed through the REST API
 
 *If you're looking for the older v2 Windows only GUI version. [Grab it here](https://github.com/smtp4dev/smtp4dev/releases/tag/v2.0.10).*
 
@@ -128,15 +127,12 @@ Analyze multipart emails with attachments using the built-in MIME inspector.
 Full dark mode support for comfortable viewing in low-light environments.
 ![Dark Mode Interface](docs/dark-mode-interface.png)
 
-### Spam Scoring with Bundled Rspamd WebAssembly
-Messages are scored locally by Rspamd compiled to WebAssembly and hosted in-process with Wasmtime. The message list shows spam scores and the Spam tab shows the score, threshold, Rspamd action and triggered symbols with scores. No external Rspamd or SpamAssassin service is required, and the default Rspamd configuration can be overridden with `SpamScoringConfigPath`. See [Spam Scoring](docs/Spam-Scoring.md).
-![Message List with Spam Scores](docs/rspamd-wasm-message-list.png)
-![Spam Analysis Tab](docs/rspamd-wasm-spam-analysis.png)
+### Background Message Analysis
+Messages appear in the list immediately and are analysed in the background with bundled Rspamd and Harper WebAssembly runtimes plus server-side HTML checks. The unified **Warnings** column shows the rolled-up warning count with details on hover and updates live when analysis completes. The **Analysis** tab contains Spam, Grammar, HTML Compatibility and HTML Validation results; clicking a grammar issue highlights it in the message preview. No message content leaves the machine, and all results are available through `GET /api/Messages/{id}/analysis`. See [Spam Scoring](docs/Spam-Scoring.md) and [Grammar Check](docs/Grammar-Check.md).
+![Message List with Warnings](docs/rspamd-wasm-message-list.png)
+![Analysis Tab](docs/rspamd-wasm-spam-analysis.png)
+![Grammar Analysis](docs/harper-grammar-analysis.png)
 ![Rspamd WebAssembly Setting](docs/rspamd-wasm-settings.png)
-
-### Grammar Check with Harper WebAssembly
-Check the grammar of received messages on the server with bundled Harper WebAssembly. The Grammar tab lists issue types, messages and suggested replacements, and clicking an issue highlights it in the preview. Grammar, HTML compatibility and HTML validation checks are also available through the REST API. No message content leaves the machine. See [Grammar Check](docs/Grammar-Check.md).
-![Grammar Analysis Tab](docs/harper-grammar-analysis.png)
 [![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2Fsmtp4dev%2Fsmtp4dev.svg?type=shield)](https://app.fossa.com/projects/git%2Bgithub.com%2Fsmtp4dev%2Fsmtp4dev?ref=badge_shield)
 
 ## Contributing

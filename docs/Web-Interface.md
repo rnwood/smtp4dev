@@ -32,7 +32,7 @@ smtp4dev's web interface runs at the URL printed on startup (default <http://loc
 - **Import EML** imports one or more `.eml` files into the selected mailbox via `PUT /api/Messages`; progress and completion are shown as notifications.
 - **Delete**, **Mark all as read**, **Refresh** and **Clear** (delete all messages in the selected mailbox, with confirmation).
 
-Rows show unread status (bold), warning icons, relay status, attachment counts and the **Spam** score badge (green for not spam, red for spam; hover for the spam threshold and triggered symbols). Click a message to open it; mailbox, folder, message and session URLs are bookmarkable routes.
+Rows show unread status (bold), relay status, attachment counts and a unified **Warnings** column. The column shows the rolled-up warning count across MIME, Spam, Grammar, HTML Compatibility and HTML Validation; hover the count for grouped details. New messages appear immediately with a loading indicator while background analysis runs, then update live when results are ready. Click a message to open it; mailbox, folder, message and session URLs are bookmarkable routes.
 
 ### Composing, replying and relaying
 
@@ -51,8 +51,7 @@ The message view has these tabs:
 - **Headers**: sortable table of headers.
 - **Parts**: expandable MIME part tree. Selecting a part shows tabs for **Preview** (raster images only), **Headers**, **Source** and **Source (Encoded)**, with open/download buttons.
 - **Attachments**: quick list/buttons for attachments and inline parts.
-- **Spam**: Rspamd WebAssembly scoring result with classification, a score meter against the configured thresholds, score, spam threshold, Rspamd action and triggered symbols with their scores and descriptions (highest score first). See [Spam Scoring](Spam-Scoring.md).
-- **Grammar**: server-side Harper WebAssembly grammar check of the message body with issue types, messages and suggested replacements. Click an issue to highlight it in the message preview. See [Grammar Check](Grammar-Check.md).
+- **Analysis**: rolled-up server-side message analysis with sub-tabs for **Spam**, **Grammar**, **HTML Compatibility** and **HTML Validation**. The tab label shows the total warning count, each sub-tab shows its category count, and results update live after background analysis completes. Spam shows the classification, score meter, thresholds, action and triggered symbols; Grammar lists issues and suggestions and lets you click an issue to highlight it in the message preview. See [Spam Scoring](Spam-Scoring.md) and [Grammar Check](Grammar-Check.md).
 - **Source**: syntax-highlighted decoded message body (HTML if present, otherwise plain text) with an Open button that calls `/api/Messages/{id}/source`.
 
 Warnings shown in the message view include MIME parse errors, relay errors, bare line feeds, duplicate/missing content headers and attachment issues.
@@ -66,10 +65,14 @@ For HTML messages, the preview toolbar provides:
 - **Sanitisation alert**: HTML is sanitized in the preview iframe by default. The alert offers a per-view `Disable (DANGER!)` action; `DisableMessageSanitisation=true` disables sanitization globally (only use with trusted messages).
 - Links open in a new tab; `cid:` images are rewritten to the part content endpoint.
 
-The **Analysis** tab contains two reports:
+The **Analysis** tab contains four reports:
 
+- **Spam**: Rspamd WebAssembly scoring result with classification, score meter, thresholds, action and triggered symbols.
+- **Grammar**: Harper WebAssembly grammar issues, suggestions and click-to-highlight in the preview.
 - **HTML Compatibility**: lists CSS/HTML features used by the email, affected browser families and links to compatibility references.
 - **HTML Validation**: lists validation messages with line/column and source snippets, using `html-validate` with `HtmlValidateConfig`.
+
+All checks run automatically in the background after a message is stored. The full rolled-up result is exposed by `GET /api/Messages/{id}/analysis`.
 
 Set `DisableHtmlCompatibilityCheck=true` or `DisableHtmlValidation=true` to turn off expensive checks for large messages. `HtmlValidateConfig` or `--HtmlValidateConfigfile=<path>` customizes validation rules.
 

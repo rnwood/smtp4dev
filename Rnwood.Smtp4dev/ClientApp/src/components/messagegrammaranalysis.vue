@@ -4,13 +4,12 @@
             <div>No message selected.</div>
         </div>
         <div v-else class="grammarreport pad">
-            <div v-if="loading" class="fill nodetails centrecontents">
+            <div v-if="isPending" class="fill nodetails centrecontents">
                 <el-icon class="is-loading"><Loading /></el-icon>
                 <span>Checking grammar...</span>
             </div>
-            <el-alert v-else-if="error" type="error" title="Grammar check failed" :description="error" show-icon :closable="false" />
-            <el-alert v-else-if="status === 'unavailable'" type="info" title="Grammar checking is unavailable" :description="checkError || 'The bundled Harper WASI grammar runtime is not available.'" show-icon :closable="false" />
-            <el-alert v-else-if="status === 'failed'" type="error" title="Grammar check failed" :description="checkError" show-icon :closable="false" />
+            <el-alert v-else-if="grammarCheck?.status === 'failed'" type="error" title="Grammar check failed" show-icon :closable="false" />
+            <el-alert v-else-if="grammarCheck?.status === 'disabled' || grammarCheck?.status === 'skipped'" type="info" title="Grammar checking is unavailable for this message" show-icon :closable="false" />
             <template v-else>
                 <el-alert v-if="lints.length === 0" type="success" title="No grammar issues found" show-icon :closable="false" />
                 <template v-else>
@@ -45,9 +44,9 @@
     </div>
 </template>
 <script lang="ts">
-    import { Component, Prop, Vue, Watch, Emit, toNative } from "vue-facing-decorator";
+    import { Component, Prop, Vue, Emit, toNative } from "vue-facing-decorator";
     import Message from "../ApiClient/Message";
-    import MessagesController from "../ApiClient/MessagesController";
+    import type { MessageAnalysisDetails } from "../ApiClient/MessageAnalysis";
 
     interface GrammarLint {
         message: string;
@@ -64,60 +63,30 @@
         @Prop({ default: null })
         message: Message | null | undefined;
 
-        loading = false;
-        error: string | null = null;
-        status = "complete";
-        checkError: string | null = null;
-        lints: GrammarLint[] = [];
-        private requestId = 0;
+        @Prop({ default: null })
+        analysis: MessageAnalysisDetails | null | undefined;
 
-        mounted() {
-            this.load();
+        get grammarCheck() {
+            return this.analysis?.checks?.grammar;
         }
 
-        @Watch("message")
-        onMessageChanged() {
-            this.load();
+        get isPending(): boolean {
+            if (!this.analysis) {
+                return true;
+            }
+            if (this.analysis.status === "pending" || this.analysis.status === "notAnalyzed") {
+                return true;
+            }
+            return !this.grammarCheck || this.grammarCheck.status === "pending";
+        }
+
+        get lints(): GrammarLint[] {
+            return (this.grammarCheck?.lints ?? []) as GrammarLint[];
         }
 
         @Emit("show-issue")
         onLintClick(row: GrammarLint) {
             return row;
-        }
-
-        async load() {
-            const message = this.message;
-            if (!message) {
-                this.lints = [];
-                this.error = null;
-                this.status = "complete";
-                this.checkError = null;
-                return;
-            }
-
-            const requestId = ++this.requestId;
-            this.loading = true;
-            this.error = null;
-            this.status = "complete";
-            this.checkError = null;
-            this.lints = [];
-
-            try {
-                const result = await new MessagesController().getMessageGrammar(message.id);
-                if (requestId === this.requestId) {
-                    this.status = result.status ?? "complete";
-                    this.checkError = result.error ?? null;
-                    this.lints = result.lints ?? [];
-                }
-            } catch (e: any) {
-                if (requestId === this.requestId) {
-                    this.error = e?.message ?? String(e);
-                }
-            } finally {
-                if (requestId === this.requestId) {
-                    this.loading = false;
-                }
-            }
         }
     }
 
