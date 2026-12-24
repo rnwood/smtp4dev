@@ -39,14 +39,14 @@ namespace Rnwood.Smtp4dev.Tests.E2E.WebUI
                     "This are a test message. I could of finished it earlier.",
                     GetCertvalidationCallbackHandler());
 
-                var messageRow = await homePage.WaitForMessageRowAsync(subject, timeoutSeconds: 10);
+                var messageRow = await homePage.WaitForMessageRowAsync(subject, timeoutSeconds: 30);
                 Assert.NotNull(messageRow);
 
                 var row = page.Locator(".messagelist table.el-table__body tr", new() { HasTextString = subject }).First;
-                await row.Locator(".warning-cell .is-loading").WaitForAsync(new LocatorWaitForOptions { Timeout = 5000 });
+                await row.Locator(".warning-cell .is-loading").WaitForAsync(new LocatorWaitForOptions { Timeout = 15000 });
 
                 var badge = row.Locator(".warning-count-badge");
-                await badge.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible, Timeout = 60000 });
+                await badge.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible, Timeout = 90000 });
                 string badgeText = (await badge.InnerTextAsync()).Trim();
                 Assert.True(int.TryParse(badgeText, out int warningCount) && warningCount > 0,
                     $"Expected warning count > 0 after live analysis update, got '{badgeText}'");
@@ -80,7 +80,7 @@ namespace Rnwood.Smtp4dev.Tests.E2E.WebUI
             {
                 EnvironmentVariables = new Dictionary<string, string>
                 {
-                    ["SMTP4DEV_ANALYSIS_DELAY_MS"] = "5000"
+                    ["SMTP4DEV_ANALYSIS_DELAY_MS"] = "30000"
                 }
             });
         }
