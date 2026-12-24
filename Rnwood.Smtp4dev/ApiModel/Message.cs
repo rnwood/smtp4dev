@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 using MimeKit;
 using Rnwood.Smtp4dev.Migrations;
+using Rnwood.Smtp4dev.Server;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -108,6 +109,19 @@ namespace Rnwood.Smtp4dev.ApiModel
                 {
                     Warnings.Add(new MessageWarning { Details = $"Non unique MIME Content-Id headers found: {string.Join(", ", duplicateCids.Select(cid => string.Concat("'", cid, "'")))}" });
                 }
+            }
+
+            AnalysisStatus = string.IsNullOrWhiteSpace(dbMessage.AnalysisStatus) ? AnalysisStatuses.NotAnalyzed : dbMessage.AnalysisStatus;
+            var analysisSummary = MessageAnalysisJson.ParseSummary(dbMessage.AnalysisSummaryJson);
+            if (analysisSummary != null)
+            {
+                Analysis = analysisSummary;
+                WarningCount = analysisSummary.WarningCount;
+            }
+            else
+            {
+                WarningCount = Warnings.Count > 0 || dbMessage.HasBareLineFeed ? 1 : 0;
+                Analysis = MessageAnalysisJson.CreateFallbackSummary(AnalysisStatus, WarningCount);
             }
         }
 
@@ -322,12 +336,18 @@ namespace Rnwood.Smtp4dev.ApiModel
 
         public List<MessageWarning> Warnings { get; set; } = new List<MessageWarning>();
 
+        public int WarningCount { get; set; }
+
+        public string AnalysisStatus { get; set; } = AnalysisStatuses.NotAnalyzed;
+
+        public AnalysisSummary Analysis { get; set; } = new AnalysisSummary();
+
         [JsonIgnore]
         internal MimeMessage MimeMessage { get; set; }
 
         internal byte[] Data { get; set; }
 
         [JsonIgnore]
-        string ICacheByKey.CacheKey => Id.ToString() + "v6";
+        string ICacheByKey.CacheKey => Id.ToString() + AnalysisStatus + WarningCount + "v7";
     }
 }

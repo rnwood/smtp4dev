@@ -34,6 +34,14 @@ namespace Rnwood.Smtp4dev.Hubs
             }
         }
 
+        public async Task OnMessageAnalysisChanged(Guid messageId, string mailbox, object analysis)
+        {
+            if (Clients != null)
+            {
+                await Clients.All.SendAsync("messageanalysischanged", new { messageId, mailbox, analysis });
+            }
+        }
+
         public async Task OnFoldersChanged(string mailbox)
         {
             if (Clients != null)

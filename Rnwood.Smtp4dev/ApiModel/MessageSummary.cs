@@ -17,6 +17,8 @@ namespace Rnwood.Smtp4dev.ApiModel
 
     public class MessageSummary : ICacheByKey
     {
+        private string analysisCacheKey = "";
+
         public MessageSummary(DbModel.Message dbMessage)
         {
             Id = dbMessage.Id;
@@ -36,6 +38,7 @@ namespace Rnwood.Smtp4dev.ApiModel
             SpamRules = ParseSpamRules(dbMessage.SpamRules);
             SpamSymbols = ParseSpamSymbols(dbMessage.SpamSymbols, SpamRules);
             SpamThresholds = ParseSpamThresholds(dbMessage.SpamThresholds);
+            SetAnalysis(dbMessage.AnalysisStatus, dbMessage.AnalysisWarningCount, dbMessage.AnalysisSummaryJson, HasWarnings);
         }
         
         public MessageSummary(DbModel.Projections.MessageSummaryProjection messagesSummaryProjection)
@@ -63,6 +66,27 @@ namespace Rnwood.Smtp4dev.ApiModel
 
             HasWarnings = messagesSummaryProjection.HasBareLineFeed
             || (mimeMetadata?.HasDuplicatedContentIds.GetValueOrDefault() ?? false);
+
+            SetAnalysis(messagesSummaryProjection.AnalysisStatus, messagesSummaryProjection.AnalysisWarningCount,
+                messagesSummaryProjection.AnalysisSummaryJson, HasWarnings);
+        }
+
+        private void SetAnalysis(string analysisStatus, int analysisWarningCount, string analysisSummaryJson, bool fallbackHasWarnings)
+        {
+            AnalysisStatus = string.IsNullOrWhiteSpace(analysisStatus) ? AnalysisStatuses.NotAnalyzed : analysisStatus;
+            var summary = MessageAnalysisJson.ParseSummary(analysisSummaryJson);
+            if (summary != null)
+            {
+                Analysis = summary;
+                WarningCount = summary.WarningCount;
+                analysisCacheKey = analysisSummaryJson;
+            }
+            else
+            {
+                WarningCount = fallbackHasWarnings ? 1 : 0;
+                Analysis = MessageAnalysisJson.CreateFallbackSummary(AnalysisStatus, WarningCount);
+                analysisCacheKey = AnalysisStatus + ":" + WarningCount;
+            }
         }
 
         public bool IsRelayed { get; set; }
@@ -80,6 +104,12 @@ namespace Rnwood.Smtp4dev.ApiModel
         public bool IsUnread { get; set; }
 
         public bool HasWarnings { get; set; }
+
+        public int WarningCount { get; set; }
+
+        public string AnalysisStatus { get; set; } = AnalysisStatuses.NotAnalyzed;
+
+        public AnalysisSummary Analysis { get; set; } = new AnalysisSummary();
 
         public double? SpamScore { get; set; }
 
@@ -158,6 +188,6 @@ namespace Rnwood.Smtp4dev.ApiModel
         }
 
         [JsonIgnore]
-        string ICacheByKey.CacheKey => Id.ToString() + IsUnread + IsRelayed + HasWarnings + SpamScore + SpamThreshold + IsSpam + SpamAction + string.Join(",", SpamRules ?? Array.Empty<string>()) + string.Join(",", SpamSymbols?.Select(s => s.Name + ":" + s.Score) ?? Array.Empty<string>()) + string.Join(",", SpamThresholds?.Select(t => t.Key + ":" + t.Value) ?? Array.Empty<string>()) + "v8";
+        string ICacheByKey.CacheKey => Id.ToString() + IsUnread + IsRelayed + HasWarnings + WarningCount + SpamScore + SpamThreshold + IsSpam + SpamAction + string.Join(",", SpamRules ?? Array.Empty<string>()) + string.Join(",", SpamSymbols?.Select(s => s.Name + ":" + s.Score) ?? Array.Empty<string>()) + string.Join(",", SpamThresholds?.Select(t => t.Key + ":" + t.Value) ?? Array.Empty<string>()) + analysisCacheKey + "v9";
     }
 }

@@ -1,60 +1,46 @@
 ﻿<template>
 
-    <div class="vfillpanel" v-loading="loading">
-
-        <el-alert v-if="error" type="error">
-            {{error.message}}
-
-            <el-button v-on:click="loadMessage">Retry</el-button>
-        </el-alert>
+    <div class="vfillpanel" v-loading="isPending">
 
         <div v-if="message && !message.hasHtmlBody" class="fill nodetails centrecontents">
             <div>Message has no HTML body</div>
         </div>
 
-        <div v-if="message?.hasHtmlBody && isHtmlCompatibilityCheckDisabled" class="fill nodetails centrecontents">
-            <div>HTML compatibility check is disabled</div>
-        </div>
-
-        <el-table class="fill table" stripe :data="warnings" v-if="message?.hasHtmlBody && !isHtmlCompatibilityCheckDisabled" empty-text="There are no warnings">
-            <el-table-column prop="feature" label="Feature" width="180">
-                <template #default="scope">
-                    <span style="font-family: Courier New, Courier, monospace">{{scope.row.feature}}</span>
-                </template>
-            </el-table-column>
-            <el-table-column prop="type" label="Type" width="180">
-                <template #default="scope">
-                    <a v-if="scope.row.url" target="_blank" :href="scope.row.url">{{scope.row.type}}</a>
-                    <span v-if="!scope.row.url">{{scope.row.type}}</span>
-                </template>
-            </el-table-column>
-            <el-table-column prop="browser" label="Browsers">
-                <template #default="scope">
-                    <div style="display: flex; flex-wrap: wrap; gap: 5px;">
-                        <el-tag v-for="browser in scope.row.browsers" :type="scope.row.isError ? 'danger' : 'warning'" :key="browser">{{browser}}</el-tag>
-                    </div>
-                </template>
-            </el-table-column>
-        </el-table>
+        <template v-else-if="!isPending">
+            <div v-if="compatibilityCheck?.status === 'disabled'" class="fill nodetails centrecontents">
+                <div>HTML compatibility check is disabled</div>
+            </div>
+            <el-alert v-else-if="compatibilityCheck?.status === 'failed'" type="error" title="HTML compatibility check failed" show-icon :closable="false" />
+            <el-alert v-else-if="compatibilityCheck?.status === 'skipped'" type="info" title="HTML compatibility checking is unavailable for this message" show-icon :closable="false" />
+            <el-table v-else class="fill table" stripe :data="warnings" empty-text="There are no warnings">
+                <el-table-column prop="feature" label="Feature" width="180">
+                    <template #default="scope">
+                        <span style="font-family: Courier New, Courier, monospace">{{scope.row.feature}}</span>
+                    </template>
+                </el-table-column>
+                <el-table-column prop="type" label="Type" width="180">
+                    <template #default="scope">
+                        <a v-if="scope.row.url" target="_blank" :href="scope.row.url">{{scope.row.type}}</a>
+                        <span v-if="!scope.row.url">{{scope.row.type}}</span>
+                    </template>
+                </el-table-column>
+                <el-table-column prop="browser" label="Browsers">
+                    <template #default="scope">
+                        <div style="display: flex; flex-wrap: wrap; gap: 5px;">
+                            <el-tag v-for="browser in scope.row.browsers" :type="scope.row.isError ? 'danger' : 'warning'" :key="browser">{{browser}}</el-tag>
+                        </div>
+                    </template>
+                </el-table-column>
+            </el-table>
+        </template>
     </div>
-
 
 </template>
 <script lang="ts">
-    import { Component, Vue, Prop, Watch, toNative, Emit } from 'vue-facing-decorator'
+    import { Component, Prop, Vue, toNative } from "vue-facing-decorator";
 
-    import MessagesController from "../ApiClient/MessagesController";
     import Message from "../ApiClient/Message";
-    import HubConnectionManager from "../ApiClient/HubConnectionManager";
-
-    interface CompatibilityWarning {
-        message: string;
-        feature: string;
-        type: string;
-        browsers: string[];
-        url: string;
-        isError: boolean;
-    }
+    import type { HtmlCompatibilityWarning, MessageAnalysisDetails } from "../ApiClient/MessageAnalysis";
 
     @Component
     class MessageClientAnalysis extends Vue {
@@ -63,66 +49,25 @@
         message: Message | null | undefined;
 
         @Prop({ default: null })
-        connection: HubConnectionManager | null = null;
+        analysis: MessageAnalysisDetails | null | undefined;
 
-        error: Error | null = null;
-        loading = false;
-        isHtmlCompatibilityCheckDisabled = false;
-
-        warnings: CompatibilityWarning[] = [];
-
-        @Watch("message")
-        async onMessageChanged(value: Message | null, oldValue: Message | null) {
-
-            await this.loadMessage();
+        get compatibilityCheck() {
+            return this.analysis?.checks?.htmlCompatibility;
         }
 
-        @Watch("connection")
-        onConnectionChanged() {
-            if (this.connection) {
-                this.connection.onServerChanged( async () => {
-                    await this.loadMessage();
-                });
+        get isPending(): boolean {
+            if (!this.analysis) {
+                return true;
             }
-        }
-
-        @Watch("warnings")
-        onWarningsChanged() {
-            this.fireWarningCountChanged()
-        }
-
-        @Emit("warning-count-changed")
-        fireWarningCountChanged() {
-            return this.warnings?.length ?? 0;
-        }
-
-        async loadMessage() {
-
-            this.warnings = [];
-            this.error = null;
-            this.loading = true;
-
-            try {
-                if (this.message != null && this.message.hasHtmlBody && this.connection) {
-                    const server = await this.connection.getServer();
-                    this.isHtmlCompatibilityCheckDisabled = server.disableHtmlCompatibilityCheck;
-                    
-                    if (!this.isHtmlCompatibilityCheckDisabled) {
-                        this.warnings = await new MessagesController().getMessageHtmlCompatibility(this.message.id);
-                    }
-                }
-            } catch (e: any) {
-                this.error = e;
-            } finally {
-                this.loading = false;
+            if (this.analysis.status === "pending" || this.analysis.status === "notAnalyzed") {
+                return true;
             }
+            return !this.compatibilityCheck || this.compatibilityCheck.status === "pending";
         }
 
-        async created() {
-
-            this.loadMessage();
+        get warnings(): HtmlCompatibilityWarning[] {
+            return this.compatibilityCheck?.warnings ?? [];
         }
-
     }
 
     export default toNative(MessageClientAnalysis)

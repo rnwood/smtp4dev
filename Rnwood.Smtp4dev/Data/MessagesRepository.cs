@@ -14,12 +14,15 @@ namespace Rnwood.Smtp4dev.Data
         private readonly ITaskQueue taskQueue;
         private readonly NotificationsHub notificationsHub;
         private readonly Smtp4devDbContext dbContext;
+        private readonly MessageAnalysisQueue analysisQueue;
 
-        public MessagesRepository(ITaskQueue taskQueue, NotificationsHub notificationsHub, Smtp4devDbContext dbContext)
+        public MessagesRepository(ITaskQueue taskQueue, NotificationsHub notificationsHub, Smtp4devDbContext dbContext,
+            MessageAnalysisQueue analysisQueue = null)
         {
             this.taskQueue = taskQueue;
             this.notificationsHub = notificationsHub;
             this.dbContext = dbContext;
+            this.analysisQueue = analysisQueue;
         }
 
         public Smtp4devDbContext DbContext => this.dbContext;
@@ -44,9 +47,18 @@ namespace Rnwood.Smtp4dev.Data
         {
             return taskQueue.QueueTask(() =>
             {
+                if (string.IsNullOrWhiteSpace(message.AnalysisStatus))
+                {
+                    message.AnalysisStatus = ApiModel.AnalysisStatuses.Pending;
+                }
+
                 dbContext.Messages.Add(message);
                 dbContext.SaveChanges();
                 notificationsHub.OnMessagesChanged(message.Mailbox.Name).Wait();
+                if (message.AnalysisStatus == ApiModel.AnalysisStatuses.Pending)
+                {
+                    analysisQueue?.Enqueue(message.Id);
+                }
             }, false);
         }
 
@@ -99,6 +111,9 @@ namespace Rnwood.Smtp4dev.Data
                     SpamRules = m.SpamRules,
                     SpamSymbols = m.SpamSymbols,
                     SpamThresholds = m.SpamThresholds,
+                    AnalysisStatus = m.AnalysisStatus,
+                    AnalysisWarningCount = m.AnalysisWarningCount,
+                    AnalysisSummaryJson = m.AnalysisSummaryJson,
                     MimeMetadata = m.MimeMetadata,
                     BodyText = m.BodyText
                 }).AsNoTracking();

@@ -60,7 +60,9 @@ Base path: `/api/Messages`
 | `GET /api/Messages/{id}/source` | Decoded HTML body if present, otherwise decoded plain-text body (no headers). |
 | `GET /api/Messages/{id}/plaintext` | Decoded plain-text body. |
 | `GET /api/Messages/{id}/html` | HTML body with `cid:` image URLs rewritten to part content URLs. |
-| `GET /api/Messages/{id}/grammar` | Check the message body grammar with the bundled Harper WebAssembly runtime. Returns `{ lints: [{ message, kind, problemText, suggestions, start, end }], count }`. |
+| `GET /api/Messages/{id}/analysis` | Unified background analysis result: `{ messageId, status, warningCount, summary, warnings[], checks }`. Status is `notAnalyzed`, `pending`, `partial`, `complete` or `failed`. Queues analysis when it has not started. |
+| `POST /api/Messages/{id}/analysis` | Queue a fresh analysis (ignoring cached results) and return `202 Accepted` with the pending analysis shape. |
+| `GET /api/Messages/{id}/grammar` | Raw on-demand check of the message body grammar with the bundled Harper WebAssembly runtime. Returns `{ lints: [{ message, kind, problemText, suggestions, start, end }], count }`. |
 | `GET /api/Messages/{id}/html-compatibility` | Check the HTML body for email-client compatibility issues. Returns an array of compatibility warnings, or an empty array when there is no HTML body or the check is disabled. |
 | `GET /api/Messages/{id}/html-validation` | Validate the HTML body with the configured `HtmlValidateConfig` rules. Returns an array of validation messages, or an empty array when there is no HTML body, the check is disabled or there are no findings. |
 | `GET /api/Messages/{id}/download` | Download the message as an `.eml` file (`message/rfc822`). |
@@ -79,9 +81,13 @@ Base path: `/api/Messages`
 
 ### Message shapes
 
-`MessageSummary` fields: `id`, `from`, `to[]`, `receivedDate`, `subject`, `attachmentCount`, `isUnread`, `isRelayed`, `deliveredTo[]`, `hasWarnings`, `spamScore`, `spamThreshold`, `spamThresholds`, `isSpam`, `spamAction`, `spamRules[]`, `spamSymbols[]`.
+`MessageSummary` fields: `id`, `from`, `to[]`, `receivedDate`, `subject`, `attachmentCount`, `isUnread`, `isRelayed`, `deliveredTo[]`, `hasWarnings`, `warningCount`, `analysisStatus`, `analysis`, `spamScore`, `spamThreshold`, `spamThresholds`, `isSpam`, `spamAction`, `spamRules[]`, `spamSymbols[]`.
 
-`Message` detail fields: `id`, `from`, `to[]`, `cc[]`, `bcc[]`, `deliveredTo[]`, `receivedDate`, `subject`, `secureConnection`, `sessionEncoding`, `eightBitTransport`, `parts[]`, `headers[]`, `mimeParseError`, `relayError`, `warnings[]`, `hasHtmlBody`, `hasPlainTextBody`, `spamScore`, `spamThreshold`, `spamThresholds`, `isSpam`, `spamAction`, `spamRules[]`, `spamSymbols[]`.
+`analysis` on a summary is a compact roll-up: `{ status, warningCount, categories: { mime, spam, grammar, htmlCompatibility, htmlValidation } }` where each category has `{ status, count, summary, details[] }`. Details are capped to the first few items per category; use `GET /api/Messages/{id}/analysis` for the full result. While analysis is pending, `analysisStatus` is `pending` and the warning count is not final.
+
+`Message` detail fields: `id`, `from`, `to[]`, `cc[]`, `bcc[]`, `deliveredTo[]`, `receivedDate`, `subject`, `secureConnection`, `sessionEncoding`, `eightBitTransport`, `parts[]`, `headers[]`, `mimeParseError`, `relayError`, `warnings[]`, `hasHtmlBody`, `hasPlainTextBody`, `warningCount`, `analysisStatus`, `analysis`, `spamScore`, `spamThreshold`, `spamThresholds`, `isSpam`, `spamAction`, `spamRules[]`, `spamSymbols[]`.
+
+The unified analysis response `GET /api/Messages/{id}/analysis` returns `{ messageId, status, warningCount, summary, warnings: [{ category, severity, title, detail, data }], checks: { mime, spam, grammar, htmlCompatibility, htmlValidation } }`. Each check has a `status` of `pending`, `complete`, `failed`, `disabled` or `skipped`. Spam findings only count toward `warningCount` when the message was classified as spam; non-spam scores appear in the compact spam category summary/details. MIME, grammar, HTML compatibility and HTML validation findings are counted according to their severity (`warning`/`error`). Analysis is queued automatically after SMTP receipt or EML import; existing unanalysed messages are backfilled in the background.
 
 Spam fields are populated by the bundled Rspamd WebAssembly scanner. `spamScore` and `spamThreshold` are `null` when a message was not scored (for example scoring is disabled or the runtime is unavailable); `spamThreshold` is Rspamd's `add header` action threshold (falling back to `required_score`); `spamThresholds` maps Rspamd action names (for example `greylist`, `add header`, `reject`) to their configured thresholds; `spamAction` is Rspamd's recommended action; `spamRules` lists the triggered Rspamd symbol names; `spamSymbols` contains `{ name, score, description }` entries sorted highest score first (description comes from Rspamd's symbol `description` field when present). See [Spam Scoring](Spam-Scoring.md).
 

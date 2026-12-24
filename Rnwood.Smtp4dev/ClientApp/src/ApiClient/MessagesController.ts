@@ -4,6 +4,7 @@ import FileStreamResult from './FileStreamResult';
 import MessageRelayOptions from './MessageRelayOptions';
 import axios from "axios";
 import PagedResult from './PagedResult';
+import type { MessageAnalysisDetails } from './MessageAnalysis';
 
 export default class MessagesController {
 
@@ -191,6 +192,19 @@ export default class MessagesController {
     public async getMessagePlainText(id: string): Promise<string> {
 
         return (await axios.get(this.getMessagePlainText_url(id), null || undefined)).data as string;
+    }
+
+    // get: api/Messages/${encodeURIComponent(id)}/analysis
+    public getMessageAnalysis_url(id: string): string {
+        return `${this.apiBaseUrl}/${encodeURIComponent(id)}/analysis`;
+    }
+
+    public async getMessageAnalysis(id: string): Promise<MessageAnalysisDetails> {
+        return (await axios.get(this.getMessageAnalysis_url(id), null || undefined)).data as MessageAnalysisDetails;
+    }
+
+    public async requestMessageAnalysis(id: string): Promise<MessageAnalysisDetails> {
+        return (await axios.post(this.getMessageAnalysis_url(id), null || undefined)).data as MessageAnalysisDetails;
     }
 
     // get: api/Messages/${encodeURIComponent(id)}/grammar

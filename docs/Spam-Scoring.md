@@ -9,8 +9,9 @@ smtp4dev can score received and imported messages locally with Rspamd compiled t
   - `rspamd-wasi/rspamd-wasi-scan.wasm` - the Rspamd scanner module.
   - `rspamd-wasi/runtime/` - Rspamd configuration, maps, Lua modules and other runtime data preopened read-only at `/` inside WASI.
 - smtp4dev compiles the WebAssembly module once at startup and runs each scan in a fresh WASI store with a temporary input/output directory.
-- Messages are scored before they are stored, so the message list and message view receive the score immediately. Imported `.eml` messages are scored as well.
-- If the runtime is missing or cannot be initialised, smtp4dev logs a warning and continues accepting messages without scores. Scoring failures never reject or drop a message.
+- Messages are stored and shown in the message list immediately. Spam scoring, grammar, HTML compatibility and HTML validation run in a background analysis worker after ingest; the UI shows an analysis-in-progress indicator and updates the message row live when results are ready.
+- Imported `.eml` messages are analysed as well.
+- If the runtime is missing or cannot be initialised, smtp4dev logs a warning and continues accepting messages without scores. Scoring failures never reject or drop a message and are shown as a failed check status in the analysis result.
 
 ## Understanding Rspamd results
 
@@ -41,7 +42,7 @@ Disable it with any configuration source:
 - Command line: `--spamscoringenabled-` (the flag form sets it to `false`).
 - `appsettings.json`: `"SpamScoringEnabled": false`.
 
-The setting applies to newly received or imported messages; existing messages keep the score stored when they were processed.
+The setting applies when a message is analysed. Newly received/imported messages and messages queued for analysis use the current setting; previously stored scores remain available on old messages until they are re-analysed.
 
 ## Overriding the default Rspamd configuration
 
@@ -83,19 +84,20 @@ The directory must contain both `rspamd-wasi-scan.wasm` and the `runtime/` folde
 
 ## Viewing results
 
-- The message list has a **Spam** column showing the score as a green (not spam) or red (spam) badge. Hover the badge for the required score and triggered symbols.
-- Selecting a message and opening the **Spam** tab shows the classification, a score meter against the configured Rspamd thresholds, score, spam threshold, result, Rspamd action and the triggered symbols with their scores and descriptions, highest score first.
-- The REST API exposes `spamScore`, `spamThreshold`, `spamThresholds`, `isSpam`, `spamAction`, `spamRules` and `spamSymbols` on message summaries and message details. Messages that were not scored have `spamScore: null`.
+- The message list has one unified **Warnings** column with a rolled-up warning count. Hover the count for details grouped by category (MIME, Spam, Grammar, HTML Compatibility and HTML Validation). While analysis is running the cell shows a loading indicator; it updates live when analysis completes.
+- Selecting a message and opening **Analysis -> Spam** shows the classification, a score meter against the configured Rspamd thresholds, score, spam threshold, result, Rspamd action and the triggered symbols with their scores and descriptions, highest score first.
+- Spam only counts toward the rolled-up warning total when Rspamd classified the message as spam; a non-spam score is still shown as informational detail in the tooltip and Analysis view.
+- The REST API exposes `warningCount`, `analysisStatus` and the compact `analysis` summary on message summaries, plus `GET /api/Messages/{id}/analysis` for full findings and per-check results. The legacy `spamScore`, `spamThreshold`, `spamThresholds`, `isSpam`, `spamAction`, `spamRules` and `spamSymbols` fields remain available on message summaries and details. Messages that were not scored have `spamScore: null`.
 
-![Message list with spam scores](rspamd-wasm-message-list.png)
+![Message list with unified warnings](rspamd-wasm-message-list.png)
 
-![Spam analysis tab](rspamd-wasm-spam-analysis.png)
+![Spam analysis under the Analysis tab](rspamd-wasm-spam-analysis.png)
 
 ![Spam scoring setting](rspamd-wasm-settings.png)
 
 ## Performance
 
-Scoring runs synchronously before a message is stored, so the message list and API only see the message once the scan has finished. On a development machine, a warm scan adds roughly 1.5-2 seconds per message compared with scoring disabled; the first message after startup also pays one-time Wasmtime/Rspamd initialisation (several seconds). Disable `SpamScoringEnabled` if you need the lowest possible message latency.
+Analysis runs in a background worker after the message is stored, so receiving or importing a message no longer waits for scoring or other checks before the message appears in the list and API. On a development machine, a warm Rspamd scan takes roughly 1.5-2 seconds per message; the first message after startup also pays one-time Wasmtime/Rspamd initialisation (several seconds). Background analysis concurrency is bounded and the worker runs spam, grammar and HTML checks independently. Disable `SpamScoringEnabled` or individual HTML checks if you need the lowest possible analysis load.
 
 ## Platform notes
 

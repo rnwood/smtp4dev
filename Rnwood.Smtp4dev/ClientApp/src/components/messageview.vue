@@ -119,7 +119,7 @@
                     </el-tabs>
                 </el-tab-pane>
 
-                <el-tab-pane label="Analysis" id="analysis" name="analysis">
+                <el-tab-pane label="Analysis" id="analysis" name="analysis" class="hfillpanel">
                     <template #label>
 
                         <el-icon><FirstAidKit /></el-icon>&nbsp;Analysis
@@ -127,46 +127,39 @@
 
                     </template>
 
-                    <el-tabs value="clients">
-                        <el-tab-pane label="HTML Compatibility" id="clients" class="hfillpanel">
+                    <el-tabs v-model="selectedAnalysisTab" class="fill hfillpanel">
+                        <el-tab-pane label="Spam" name="spam" class="hfillpanel">
+                            <template #label>
+                                Spam
+                                <el-tag v-if="analysisCategoryCount('spam')" style="margin-left: 6px;" type="warning" size="small" effect="dark" round><el-icon><WarnTriangleFilled /></el-icon> {{analysisCategoryCount('spam')}}</el-tag>
+                            </template>
+                            <messagespamanalysis class="fill" :message="message" :analysis="analysisDetails"></messagespamanalysis>
+                        </el-tab-pane>
+
+                        <el-tab-pane label="Grammar" name="grammar" class="hfillpanel">
+                            <template #label>
+                                Grammar
+                                <el-tag v-if="analysisCategoryCount('grammar')" style="margin-left: 6px;" type="warning" size="small" effect="dark" round><el-icon><WarnTriangleFilled /></el-icon> {{analysisCategoryCount('grammar')}}</el-tag>
+                            </template>
+                            <messagegrammaranalysis class="fill" :message="message" :analysis="analysisDetails" @show-issue="onGrammarIssue"></messagegrammaranalysis>
+                        </el-tab-pane>
+
+                        <el-tab-pane label="HTML Compatibility" name="htmlCompatibility" class="hfillpanel">
                             <template #label>
                                 HTML Compatibility
-                                <el-tag v-if="analysisWarningCount.clients" style="margin-left: 6px;" type="warning" size="small" effect="dark" round><el-icon><WarnTriangleFilled /></el-icon> {{analysisWarningCount.clients ? analysisWarningCount.clients : ''}}</el-tag>
-
+                                <el-tag v-if="analysisCategoryCount('htmlCompatibility')" style="margin-left: 6px;" type="warning" size="small" effect="dark" round><el-icon><WarnTriangleFilled /></el-icon> {{analysisCategoryCount('htmlCompatibility')}}</el-tag>
                             </template>
-                            <messageclientanalysis class="fill" :connection="connection" :message="message" @warning-count-changed="n => this.analysisWarningCount.clients=n"></messageclientanalysis>
+                            <messageclientanalysis class="fill" :message="message" :analysis="analysisDetails"></messageclientanalysis>
                         </el-tab-pane>
 
-                        <el-tab-pane label="HTML Validation" id="html" class="hfillpanel">
+                        <el-tab-pane label="HTML Validation" name="htmlValidation" class="hfillpanel">
                             <template #label>
                                 HTML Validation
-                                <el-tag v-if="analysisWarningCount.html" style="margin-left: 6px;" type="warning" size="small" effect="dark" round><el-icon><WarnTriangleFilled /></el-icon> {{analysisWarningCount.html ? analysisWarningCount.html : ''}}</el-tag>
+                                <el-tag v-if="analysisCategoryCount('htmlValidation')" style="margin-left: 6px;" type="warning" size="small" effect="dark" round><el-icon><WarnTriangleFilled /></el-icon> {{analysisCategoryCount('htmlValidation')}}</el-tag>
                             </template>
-                            <messagehtmlvalidation class="fill" :connection="connection" :message="message" @warning-count-changed="n => this.analysisWarningCount.html=n"></messagehtmlvalidation>
+                            <messagehtmlvalidation class="fill" :connection="connection" :message="message" :analysis="analysisDetails"></messagehtmlvalidation>
                         </el-tab-pane>
                     </el-tabs>
-                </el-tab-pane>
-
-                <el-tab-pane label="Spam" id="spam" name="spam" class="hfillpanel">
-                    <template #label>
-                        <el-icon><WarnTriangleFilled /></el-icon>&nbsp;Spam
-                        <el-tag v-if="message && message.spamScore != null"
-                                style="margin-left: 6px;"
-                                :type="message.isSpam ? 'danger' : 'success'"
-                                size="small"
-                                effect="dark"
-                                round>
-                            {{ message.spamScore.toFixed(1) }}
-                        </el-tag>
-                    </template>
-                    <messagespamanalysis class="fill" :message="message"></messagespamanalysis>
-                </el-tab-pane>
-
-                <el-tab-pane label="Grammar" id="grammar" name="grammar" class="hfillpanel">
-                    <template #label>
-                        <el-icon><EditPen /></el-icon>&nbsp;Grammar
-                    </template>
-                    <messagegrammaranalysis class="fill" :message="message" @show-issue="onGrammarIssue"></messagegrammaranalysis>
                 </el-tab-pane>
 
                 <el-tab-pane label="Source" id="source" name="source" class="fill vfillpanel">
@@ -273,6 +266,7 @@
     import MessageGrammarAnalysis from "@/components/messagegrammaranalysis.vue";
     import { ElMessageBox, ElNotification } from 'element-plus';
     import ServerController from '../ApiClient/ServerController';
+    import type { MessageAnalysisDetails } from "../ApiClient/MessageAnalysis";
     import MessageViewPlainText from "./messageviewplaintext.vue";
     import MessageCompose from "@/components/messagecompose.vue";
     import MessagePartPreview from "@/components/messagepartpreview.vue";
@@ -303,20 +297,34 @@
         @Prop({})
         messageSummary: MessageSummary | null = null;
         selectedTabId = "view";
+        selectedAnalysisTab = "spam";
         highlightIssue: any | null = null;
         message: Message | null = null;
         selectedPart: MessageEntitySummary | null = null;
         warnings: MessageWarning[] = [];
-        analysisWarningCount = { clients: 0, html: 0 };
+        analysisDetails: MessageAnalysisDetails | null = null;
+        analysisLoading = false;
+        private analysisRequestId = 0;
 
         @Watch("connection")
         async onConnectionChanged() {
             if (this.connection) {
                 this.isRelayAvailable = !!await (await this.connection?.getServer())?.relaySmtpServer;
+                this.connection.on("messageanalysischanged", (payload: any) => {
+                    this.onMessageAnalysisChanged(payload);
+                });
             }
         }
 
-        get totalAnalysisWarningCount() { return Object.values(this.analysisWarningCount).reduce((a, c) => a + c) }
+        get totalAnalysisWarningCount() {
+            return this.message?.analysis?.warningCount ?? this.message?.warningCount ?? 0;
+        }
+
+        analysisCategoryCount(key: string): number {
+            return this.message?.analysis?.categories?.[key]?.count
+                ?? this.analysisDetails?.summary?.categories?.[key]?.count
+                ?? 0;
+        }
 
         error: Error | null = null;
         loading = false;
@@ -357,6 +365,8 @@
                     );
                     this.selectedPart = this.message.parts[0];
                     this.setWarnings();
+                    this.analysisDetails = null;
+                    this.loadAnalysis(this.message.id);
 
                     if (this.messageSummary.isUnread) {
                         var currentMessageSummary = this.messageSummary;
@@ -381,6 +391,42 @@
             } finally {
                 this.loading = false;
             }
+        }
+
+        async loadAnalysis(messageId: string) {
+            const requestId = ++this.analysisRequestId;
+            this.analysisLoading = true;
+            try {
+                const details = await new MessagesController().getMessageAnalysis(messageId);
+                if (requestId === this.analysisRequestId) {
+                    this.analysisDetails = details;
+                    if (this.message) {
+                        this.message.analysis = details.summary ?? this.message.analysis;
+                        this.message.analysisStatus = details.status;
+                        this.message.warningCount = details.warningCount;
+                    }
+                }
+            } catch (e) {
+                console.warn("Failed to load message analysis:", e);
+            } finally {
+                if (requestId === this.analysisRequestId) {
+                    this.analysisLoading = false;
+                }
+            }
+        }
+
+        onMessageAnalysisChanged(payload: any) {
+            if (!payload || !payload.messageId || !this.message || payload.messageId !== this.message.id) {
+                return;
+            }
+
+            if (payload.analysis) {
+                this.message.analysis = payload.analysis;
+                this.message.analysisStatus = payload.analysis.status;
+                this.message.warningCount = payload.analysis.warningCount;
+            }
+
+            this.loadAnalysis(this.message.id);
         }
 
         async setWarnings() {

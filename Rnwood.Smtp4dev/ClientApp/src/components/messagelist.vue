@@ -1,4 +1,4 @@
-﻿<template>
+<template>
     <div class="messagelist">
 
         <el-dialog v-model="composeDialogVisible" title="Send" destroy-on-close append-to-body align-center width="80%">
@@ -143,35 +143,45 @@
                        :title="scope.row.attachmentCount + ' attachments'"></i>
                 </template>
             </el-table-column>
-            <el-table-column property="hasWarnings"
-                             label=""
-                             width="28">
+            <el-table-column property="warningCount"
+                             label="Warnings"
+                             width="104">
                 <template #default="scope">
-                    <el-tooltip effect="light"
-                                content="Message has warnings"
-                                placement="top-start">
-                        <el-icon v-if="scope.row.hasWarnings" style="color: orange;">
-                            <Warning />
-                        </el-icon>
-                    </el-tooltip>
-                </template>
-            </el-table-column>
-            <el-table-column property="spamScore"
-                             label="Spam"
-                             width="76"
-                             sortable="custom">
-                <template #default="scope">
-                    <el-tooltip v-if="scope.row.spamScore != null"
-                                effect="light"
+                    <el-popover trigger="hover"
                                 placement="top-start"
-                                :content="spamTooltip(scope.row)">
-                        <el-tag :type="scope.row.isSpam ? 'danger' : 'success'"
-                                size="small"
-                                effect="dark"
-                                round>
-                            {{ scope.row.spamScore.toFixed(1) }}
-                        </el-tag>
-                    </el-tooltip>
+                                :width="380"
+                                :show-after="250"
+                                popper-class="message-warnings-popover">
+                        <template #reference>
+                            <div class="warning-cell">
+                                <el-icon v-if="isAnalysisPending(scope.row)" class="is-loading"><Loading /></el-icon>
+                                <template v-else>
+                                    <el-icon v-if="getWarningCount(scope.row) > 0" style="color:#e6a23c;"><Warning /></el-icon>
+                                    <span :class="['warning-count-badge', getWarningCount(scope.row) > 0 ? 'has-warnings' : 'no-warnings']">{{ getWarningCount(scope.row) }}</span>
+                                </template>
+                            </div>
+                        </template>
+                        <div class="warning-details">
+                            <div class="warning-details-title">Message analysis</div>
+                            <div v-if="isAnalysisPending(scope.row)" class="warning-pending">Analysis in progress…</div>
+                            <template v-else>
+                                <div v-if="scope.row.analysisStatus === 'notAnalyzed'" class="warning-pending">Not analysed yet</div>
+                                <div v-for="(category, key) in (scope.row.analysis?.categories || {})" :key="key" class="warning-category">
+                                    <div class="warning-category-header">
+                                        <strong>{{ categoryLabel(String(key)) }}</strong>
+                                        <span>{{ categoryStatusText(category) }}</span>
+                                    </div>
+                                    <div v-if="category.summary" class="warning-category-summary">{{ category.summary }}</div>
+                                    <ul v-if="category.details && category.details.length" class="warning-category-list">
+                                        <li v-for="(detail, idx) in category.details" :key="idx">{{ detail }}</li>
+                                    </ul>
+                                </div>
+                                <div v-if="!scope.row.analysis?.categories || Object.keys(scope.row.analysis.categories).length === 0" class="warning-pending">
+                                    {{ scope.row.hasWarnings ? 'Message has warnings' : 'No warnings found' }}
+                                </div>
+                            </template>
+                        </div>
+                    </el-popover>
                 </template>
             </el-table-column>
         </el-table>
@@ -286,10 +296,46 @@
             return cellValue?.toLocaleString();
         }
 
-        spamTooltip(row: MessageSummary): string {
-            const required = row.spamThreshold != null ? ` (threshold ${row.spamThreshold.toFixed(1)})` : "";
-            const rules = row.spamRules?.length ? `\nRules: ${row.spamRules.join(", ")}` : "";
-            return `Spam score ${row.spamScore!.toFixed(1)}${required}${rules}`;
+        getWarningCount(row: MessageSummary): number {
+            return row.warningCount ?? row.analysis?.warningCount ?? (row.hasWarnings ? 1 : 0);
+        }
+
+        isAnalysisPending(row: MessageSummary): boolean {
+            return row.analysisStatus === "pending" || row.analysis?.status === "pending";
+        }
+
+        categoryLabel(key: string): string {
+            switch (key) {
+                case "mime": return "MIME";
+                case "spam": return "Spam";
+                case "grammar": return "Grammar";
+                case "htmlCompatibility": return "HTML Compatibility";
+                case "htmlValidation": return "HTML Validation";
+                default: return key;
+            }
+        }
+
+        categoryStatusText(category: any): string {
+            if (!category) {
+                return "";
+            }
+            if (category.status === "complete") {
+                return `${category.count} warning${category.count === 1 ? "" : "s"}`;
+            }
+            return category.status;
+        }
+
+        onMessageAnalysisChanged(payload: any) {
+            if (!payload || !payload.messageId || !payload.analysis) {
+                return;
+            }
+
+            const message = this.messages.find(m => m.id === payload.messageId);
+            if (message) {
+                message.analysis = payload.analysis;
+                message.analysisStatus = payload.analysis.status;
+                message.warningCount = payload.analysis.warningCount;
+            }
         }
 
 
@@ -690,6 +736,10 @@
                         (sourceItem: MessageSummary, targetItem: MessageSummary) => {
                             targetItem.isUnread = sourceItem.isUnread;
                             targetItem.isRelayed = sourceItem.isRelayed;
+                            targetItem.hasWarnings = sourceItem.hasWarnings;
+                            targetItem.warningCount = sourceItem.warningCount;
+                            targetItem.analysisStatus = sourceItem.analysisStatus;
+                            targetItem.analysis = sourceItem.analysis;
                             targetItem.spamScore = sourceItem.spamScore;
                             targetItem.spamThreshold = sourceItem.spamThreshold;
                             targetItem.isSpam = sourceItem.isSpam;
@@ -859,6 +909,9 @@
                 this.connection.on("messageschanged", async () => {
                     await this.refresh(true, true);
                 });
+                this.connection.on("messageanalysischanged", (payload: any) => {
+                    this.onMessageAnalysisChanged(payload);
+                });
                 this.connection.on("folderschanged", async (mailbox: string) => {
                     if (mailbox === this.selectedMailbox) {
                         await this.loadFolders();
@@ -880,3 +933,66 @@
 
     export default toNative(MessageList)
 </script>
+
+<style scoped>
+    .warning-cell {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        cursor: default;
+    }
+
+    .warning-count-badge {
+        font-size: 12px;
+        font-weight: 600;
+        min-width: 18px;
+        text-align: center;
+        border-radius: 9px;
+        padding: 0 5px;
+        line-height: 18px;
+    }
+
+    .warning-count-badge.has-warnings {
+        color: #8a4b00;
+        background: #fdf6ec;
+        border: 1px solid #f3d19e;
+    }
+
+    .warning-count-badge.no-warnings {
+        color: var(--el-text-color-secondary);
+    }
+
+    :global(.message-warnings-popover .warning-details) {
+        font-size: 12px;
+    }
+
+    :global(.message-warnings-popover .warning-details-title) {
+        font-weight: 600;
+        margin-bottom: 8px;
+    }
+
+    :global(.message-warnings-popover .warning-pending) {
+        color: var(--el-text-color-secondary);
+    }
+
+    :global(.message-warnings-popover .warning-category) {
+        margin-top: 8px;
+    }
+
+    :global(.message-warnings-popover .warning-category-header) {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+    }
+
+    :global(.message-warnings-popover .warning-category-summary) {
+        margin-top: 2px;
+        color: var(--el-text-color-secondary);
+    }
+
+    :global(.message-warnings-popover .warning-category-list) {
+        margin: 4px 0 0;
+        padding-left: 16px;
+        color: var(--el-text-color-secondary);
+    }
+</style>
