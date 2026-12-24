@@ -35,9 +35,10 @@ Users are configured in `ServerOptions:Users` (or **Settings → Users**):
 
 Set `WebAuthenticationRequired=true` (`--webauthenticationrequired`) and configure at least one user:
 
-- The web UI, REST API, Swagger explorer and SignalR hub use **HTTP Basic authentication** (realm `smtp4dev`).
+- REST API endpoints and the SignalR hub require **HTTP Basic authentication** (realm `smtp4dev`); the web UI prompts for credentials when it calls the API.
 - Send credentials with `Authorization: Basic base64(username:password)`, or `curl -u username:password`.
 - HTTP Basic is not encryption. Use HTTPS (Kestrel or a TLS reverse proxy) whenever credentials cross a network.
+- The static Swagger UI (`/api/index.html`) and OpenAPI schema (`/api/v1/swagger.json`) are currently registered before the authentication middleware and are reachable without credentials even when `WebAuthenticationRequired=true`. They do not expose captured data or credentials, but do not rely on authentication to hide the API schema.
 - Swagger UI does not configure a separate API key/OAuth scheme; use HTTP Basic credentials from the browser session or an HTTP client with an `Authorization` header. The OpenAPI schema at `/api/v1/swagger.json` itself does not document a security scheme.
 
 If `WebAuthenticationRequired=false` (default), no login is required even if users exist.

@@ -10,8 +10,9 @@ The root `/api` URL redirects to `/api/index.html`. The OpenAPI document is serv
 
 ## Authentication and CORS
 
-- By default the web UI, REST API, Swagger explorer and SignalR hub are **unauthenticated**.
-- Set `WebAuthenticationRequired=true` and configure at least one entry in `ServerOptions:Users` to require HTTP Basic authentication. Supply credentials with `Authorization: Basic ...` or `curl -u username:password`.
+- By default the REST API, web UI data calls, Swagger explorer and SignalR hub are **unauthenticated**.
+- Set `WebAuthenticationRequired=true` and configure at least one entry in `ServerOptions:Users` to require HTTP Basic authentication on API endpoints, web UI data requests and the SignalR hub. Supply credentials with `Authorization: Basic ...` or `curl -u username:password`.
+- Note: the static Swagger UI (`/api/index.html`) and OpenAPI schema (`/api/v1/swagger.json`) are served before the authentication middleware and remain reachable without credentials even when web authentication is enabled. They expose API shape only, not captured email or user data; do not rely on authentication to hide the API schema.
 - All configured users have full access to the API, including `POST /api/Server` when settings are editable.
 - `GET /api/Server` returns configured users and, when settings are editable, the relay password. Protect API access and use HTTPS/reverse-proxy TLS in any shared environment.
 - There is **no CORS support**. Browser applications on another origin cannot call the API or SignalR hub directly; call it from a test runner/backend or proxy it through your application's origin.
