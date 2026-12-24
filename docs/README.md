@@ -29,6 +29,6 @@ Welcome to the smtp4dev documentation! This documentation will help you get star
 
 ## Additional Resources
 
-- [GitHub Repository](https://github.com/rnwood/smtp4dev)
-- [Release Downloads](https://github.com/rnwood/smtp4dev/releases)
+- [GitHub Repository](https://github.com/smtp4dev/smtp4dev.github.io)
+- [Release Downloads](https://github.com/smtp4dev/smtp4dev.github.io/releases)
 - [Docker Hub](https://hub.docker.com/r/rnwood/smtp4dev)
