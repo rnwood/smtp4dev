@@ -30,7 +30,9 @@ namespace Rnwood.Smtp4dev.ApiModel
             SpamScore = dbMessage.SpamScore;
             SpamThreshold = dbMessage.SpamThreshold;
             IsSpam = dbMessage.SpamIsSpam;
+            SpamAction = dbMessage.SpamAction;
             SpamRules = MessageSummary.ParseSpamRules(dbMessage.SpamRules);
+            SpamSymbols = MessageSummary.ParseSpamSymbols(dbMessage.SpamSymbols, SpamRules);
 
             Parts = new List<MessageEntitySummary>(1);
             RelayError = dbMessage.RelayError;
@@ -309,7 +311,11 @@ namespace Rnwood.Smtp4dev.ApiModel
 
         public bool? IsSpam { get; set; }
 
+        public string SpamAction { get; set; }
+
         public string[] SpamRules { get; set; } = Array.Empty<string>();
+
+        public SpamSymbol[] SpamSymbols { get; set; } = Array.Empty<SpamSymbol>();
 
         public List<MessageWarning> Warnings { get; set; } = new List<MessageWarning>();
 
@@ -319,6 +325,6 @@ namespace Rnwood.Smtp4dev.ApiModel
         internal byte[] Data { get; set; }
 
         [JsonIgnore]
-        string ICacheByKey.CacheKey => Id.ToString() + "v5";
+        string ICacheByKey.CacheKey => Id.ToString() + "v6";
     }
 }

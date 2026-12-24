@@ -12,6 +12,16 @@ smtp4dev can score received and imported messages locally with Rspamd compiled t
 - Messages are scored before they are stored, so the message list and message view receive the score immediately. Imported `.eml` messages are scored as well.
 - If the runtime is missing or cannot be initialised, smtp4dev logs a warning and continues accepting messages without scores. Scoring failures never reject or drop a message.
 
+## Understanding Rspamd results
+
+Rspamd returns a total score, a required score, a recommended action and the symbols that were triggered:
+
+- **Action** is Rspamd's recommendation, for example `no action`, `greylist`, `add header`, `rewrite subject` or `reject`. smtp4dev treats a message as spam when Rspamd's action is `add header`, `rewrite subject` or `reject` (and the message was not skipped).
+- **Score** and **Spam threshold** show the total score and the threshold returned by Rspamd. The threshold is Rspamd's `add header` action threshold (falling back to `required_score` when that action is not configured), so it depends on your Rspamd configuration.
+- **Symbols** are listed highest score first. Symbols can have negative scores, which lower the total score of the message.
+
+smtp4dev does not manipulate the result; it displays what Rspamd returns. The result depends entirely on how Rspamd is configured and trained. See the [Rspamd documentation](https://docs.rspamd.com/) for more information about symbols and rules.
+
 ## Enabling and disabling
 
 Spam scoring is enabled by default:
@@ -33,6 +43,34 @@ Disable it with any configuration source:
 
 The setting applies to newly received or imported messages; existing messages keep the score stored when they were processed.
 
+## Overriding the default Rspamd configuration
+
+The bundled runtime includes a default Rspamd configuration under `rspamd-wasi/runtime/usr/local/etc/rspamd/`. You can override it with `SpamScoringConfigPath`:
+
+```json
+{
+  "ServerOptions": {
+    "SpamScoringConfigPath": "/path/to/my-rspamd-config"
+  }
+}
+```
+
+Or with the environment variable `ServerOptions__SpamScoringConfigPath`, the command-line option `--spamscoringconfigpath=<path>`, or **Settings -> General -> Spam scoring config path** in the web UI. The setting is read at startup, so restart smtp4dev after changing it.
+
+`SpamScoringConfigPath` can point to either a directory or a single file:
+
+- **Directory of overrides**: files are overlaid onto the bundled Rspamd config directory (`/usr/local/etc/rspamd`). This is the easiest way to use Rspamd's standard `local.d` and `override.d` mechanisms. For example, create `my-rspamd-config/local.d/actions.conf` to change the action thresholds:
+
+  ```text
+  add_header = 5;
+  reject = 10;
+  ```
+
+  You can also provide `local.d/options.inc`, `local.d/groups.conf`, `override.d/...`, `maps.d/...`, or a replacement `rspamd.conf`. A directory containing a full `usr/local/etc/rspamd/...` tree is also supported and is overlaid at the runtime root.
+- **Single config file**: the file replaces the bundled `rspamd.conf` (for example a complete custom `rspamd.conf`).
+
+If the configured path does not exist, smtp4dev logs a warning and falls back to the bundled default configuration. To replace the entire runtime (including the scanner module and all runtime files), use the `SMTP4DEV_RSPAMD_WASI_DIR` environment variable instead.
+
 ## Runtime location
 
 smtp4dev looks for the bundled runtime in this order:
@@ -45,15 +83,15 @@ The directory must contain both `rspamd-wasi-scan.wasm` and the `runtime/` folde
 
 ## Viewing results
 
-- The message list has a **Spam** column showing the Rspamd score as a green (not spam) or red (spam) badge. Hover the badge for the required score and triggered rules.
-- Selecting a message and opening the **Spam** tab shows the classification, score, required score, result and the list of triggered rules.
-- The REST API exposes `spamScore`, `spamThreshold`, `isSpam` and `spamRules` on message summaries and message details. Messages that were not scored have `spamScore: null`.
+- The message list has a **Spam** column showing the score as a green (not spam) or red (spam) badge. Hover the badge for the required score and triggered symbols.
+- Selecting a message and opening the **Spam** tab shows the classification, score, spam threshold, result, Rspamd action and the triggered symbols with their scores, highest score first.
+- The REST API exposes `spamScore`, `spamThreshold`, `isSpam`, `spamAction`, `spamRules` and `spamSymbols` on message summaries and message details. Messages that were not scored have `spamScore: null`.
 
 ![Message list with spam scores](rspamd-wasm-message-list.png)
 
 ![Spam analysis tab](rspamd-wasm-spam-analysis.png)
 
-![Rspamd WebAssembly setting](rspamd-wasm-settings.png)
+![Spam scoring setting](rspamd-wasm-settings.png)
 
 ## Performance
 

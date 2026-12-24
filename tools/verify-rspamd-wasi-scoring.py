@@ -104,14 +104,16 @@ def main():
                     "spamScore": item.get("spamScore"),
                     "spamThreshold": item.get("spamThreshold"),
                     "isSpam": item.get("isSpam"),
+                    "spamAction": item.get("spamAction"),
                     "spamRules": item.get("spamRules"),
+                    "spamSymbols": item.get("spamSymbols"),
                 }
                 print("SCORING_VERIFIED " + json.dumps(summary), flush=True)
                 if kind == "ham":
                     if item.get("isSpam") is not False:
                         raise AssertionError("benign message was classified as spam")
                 else:
-                    if item.get("isSpam") is not True or not item.get("spamRules"):
+                    if item.get("isSpam") is not True or not item.get("spamRules") or not item.get("spamSymbols"):
                         raise AssertionError("phishing message was not classified as spam")
                 verified[kind] = summary
 

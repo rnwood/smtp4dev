@@ -80,7 +80,8 @@ namespace Rnwood.Smtp4dev
                 { "oauth2authority=", "OAuth2/XOAUTH2 Identity Provider authority URL for token validation (e.g., https://login.microsoftonline.com/common/v2.0)", data => map.Add(data, x => x.ServerOptions.OAuth2Authority) },
                 { "oauth2audience=", "OAuth2/XOAUTH2 expected audience value for token validation", data => map.Add(data, x => x.ServerOptions.OAuth2Audience) },
                 { "oauth2issuer=", "OAuth2/XOAUTH2 expected issuer value for token validation (optional, defaults to authority's issuer)", data => map.Add(data, x => x.ServerOptions.OAuth2Issuer) },
-                { "spamscoringenabled", "Enables bundled spam scoring for received and imported messages", data => map.Add((data != null).ToString(), x => x.ServerOptions.SpamScoringEnabled) }
+                { "spamscoringenabled", "Enables bundled spam scoring for received and imported messages", data => map.Add((data != null).ToString(), x => x.ServerOptions.SpamScoringEnabled) },
+                { "spamscoringconfigpath=", "Optional path to a custom Rspamd config file or directory of config overrides", data => map.Add(data, x => x.ServerOptions.SpamScoringConfigPath) }
             };
 
             if (!isDesktopApp)

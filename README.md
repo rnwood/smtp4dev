@@ -128,7 +128,7 @@ Full dark mode support for comfortable viewing in low-light environments.
 ![Dark Mode Interface](docs/dark-mode-interface.png)
 
 ### Spam Scoring with Bundled Rspamd WebAssembly
-Messages are scored locally by Rspamd compiled to WebAssembly and hosted in-process with Wasmtime. The message list shows spam scores and the Spam tab shows the score, threshold and triggered rules. No external Rspamd or SpamAssassin service is required. See [Spam Scoring](docs/Spam-Scoring.md).
+Messages are scored locally by Rspamd compiled to WebAssembly and hosted in-process with Wasmtime. The message list shows spam scores and the Spam tab shows the score, threshold, Rspamd action and triggered symbols with scores. No external Rspamd or SpamAssassin service is required, and the default Rspamd configuration can be overridden with `SpamScoringConfigPath`. See [Spam Scoring](docs/Spam-Scoring.md).
 ![Message List with Spam Scores](docs/rspamd-wasm-message-list.png)
 ![Spam Analysis Tab](docs/rspamd-wasm-spam-analysis.png)
 ![Rspamd WebAssembly Setting](docs/rspamd-wasm-settings.png)

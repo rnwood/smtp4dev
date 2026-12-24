@@ -59,6 +59,8 @@ export default class Message {
   spamScore?: number | null;
   spamThreshold?: number | null;
   isSpam?: boolean | null;
+  spamAction?: string | null;
   spamRules?: string[] | null;
+  spamSymbols?: { name: string; score: number }[] | null;
   
 }

@@ -287,7 +287,7 @@
         }
 
         spamTooltip(row: MessageSummary): string {
-            const required = row.spamThreshold != null ? ` (required ${row.spamThreshold.toFixed(1)})` : "";
+            const required = row.spamThreshold != null ? ` (threshold ${row.spamThreshold.toFixed(1)})` : "";
             const rules = row.spamRules?.length ? `\nRules: ${row.spamRules.join(", ")}` : "";
             return `Spam score ${row.spamScore!.toFixed(1)}${required}${rules}`;
         }

@@ -95,7 +95,9 @@ namespace Rnwood.Smtp4dev.Data
                     SpamScore = m.SpamScore,
                     SpamThreshold = m.SpamThreshold,
                     SpamIsSpam = m.SpamIsSpam,
+                    SpamAction = m.SpamAction,
                     SpamRules = m.SpamRules,
+                    SpamSymbols = m.SpamSymbols,
                     MimeMetadata = m.MimeMetadata,
                     BodyText = m.BodyText
                 }).AsNoTracking();

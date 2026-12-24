@@ -32,7 +32,7 @@ smtp4dev's web interface runs at the URL printed on startup (default <http://loc
 - **Import EML** imports one or more `.eml` files into the selected mailbox via `PUT /api/Messages`; progress and completion are shown as notifications.
 - **Delete**, **Mark all as read**, **Refresh** and **Clear** (delete all messages in the selected mailbox, with confirmation).
 
-Rows show unread status (bold), warning icons, relay status, attachment counts and the **Spam** score badge (green for not spam, red for spam; hover for the required score and triggered rules). Click a message to open it; mailbox, folder, message and session URLs are bookmarkable routes.
+Rows show unread status (bold), warning icons, relay status, attachment counts and the **Spam** score badge (green for not spam, red for spam; hover for the spam threshold and triggered symbols). Click a message to open it; mailbox, folder, message and session URLs are bookmarkable routes.
 
 ### Composing, replying and relaying
 
@@ -51,7 +51,7 @@ The message view has these tabs:
 - **Headers**: sortable table of headers.
 - **Parts**: expandable MIME part tree. Selecting a part shows tabs for **Preview** (raster images only), **Headers**, **Source** and **Source (Encoded)**, with open/download buttons.
 - **Attachments**: quick list/buttons for attachments and inline parts.
-- **Spam**: Rspamd WebAssembly scoring result with classification, score, required score and triggered rules. See [Spam Scoring](Spam-Scoring.md).
+- **Spam**: Rspamd WebAssembly scoring result with classification, score, spam threshold, Rspamd action and triggered symbols with their scores (highest score first). See [Spam Scoring](Spam-Scoring.md).
 - **Source**: syntax-highlighted decoded message body (HTML if present, otherwise plain text) with an Open button that calls `/api/Messages/{id}/source`.
 
 Warnings shown in the message view include MIME parse errors, relay errors, bare line feeds, duplicate/missing content headers and attachment issues.
@@ -89,7 +89,7 @@ Shows live server log entries from `/api/ServerLog` and the `serverlogreceived` 
 
 Settings save to the editable settings file (normally `{AppData}/smtp4dev/appsettings.json`) unless disabled or locked. Fields controlled by command line/environment variables or containers show a lock icon and cannot be edited in the UI. Tabs:
 
-- **General**: hostname, allow remote connections, bind address, disable IPv6, require authentication (SMTP/IMAP/POP3 and web/API), messages/sessions to keep, disable HTML sanitisation, disable HTML validation/compatibility checks, enable Rspamd WebAssembly spam scoring.
+- **General**: hostname, allow remote connections, bind address, disable IPv6, require authentication (SMTP/IMAP/POP3 and web/API), messages/sessions to keep, disable HTML sanitisation, disable HTML validation/compatibility checks, enable spam scoring and spam scoring config path (custom Rspamd config file or override directory; requires restart).
 - **User Settings** (browser/client preferences): page size, auto-view new messages, dark mode (`Follow system`, `Dark`, `Light`).
 - **SMTP Server**: port, TLS mode, require secure connection, non-secure/secure auth type lists, allow any credentials, OAuth2 Authority/Audience/Issuer and validation expressions with an **Edit** button that opens a JavaScript expression editor (syntax highlighting, snippets, Validate button, variable/function help and examples).
 - **IMAP Server**: IMAP port.

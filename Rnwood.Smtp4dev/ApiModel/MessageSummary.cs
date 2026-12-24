@@ -7,6 +7,12 @@ using System.Text.Json.Serialization;
 
 namespace Rnwood.Smtp4dev.ApiModel
 {
+    public class SpamSymbol
+    {
+        public string Name { get; set; } = "";
+        public double Score { get; set; }
+    }
+
     public class MessageSummary : ICacheByKey
     {
         public MessageSummary(DbModel.Message dbMessage)
@@ -24,7 +30,9 @@ namespace Rnwood.Smtp4dev.ApiModel
             SpamScore = dbMessage.SpamScore;
             SpamThreshold = dbMessage.SpamThreshold;
             IsSpam = dbMessage.SpamIsSpam;
+            SpamAction = dbMessage.SpamAction;
             SpamRules = ParseSpamRules(dbMessage.SpamRules);
+            SpamSymbols = ParseSpamSymbols(dbMessage.SpamSymbols, SpamRules);
         }
         
         public MessageSummary(DbModel.Projections.MessageSummaryProjection messagesSummaryProjection)
@@ -41,7 +49,9 @@ namespace Rnwood.Smtp4dev.ApiModel
             SpamScore = messagesSummaryProjection.SpamScore;
             SpamThreshold = messagesSummaryProjection.SpamThreshold;
             IsSpam = messagesSummaryProjection.SpamIsSpam;
+            SpamAction = messagesSummaryProjection.SpamAction;
             SpamRules = ParseSpamRules(messagesSummaryProjection.SpamRules);
+            SpamSymbols = ParseSpamSymbols(messagesSummaryProjection.SpamSymbols, SpamRules);
 
             MimeMetadata mimeMetadata = !string.IsNullOrEmpty(messagesSummaryProjection.MimeMetadata) ?
                 JsonSerializer.Deserialize<MimeMetadata>(messagesSummaryProjection.MimeMetadata)
@@ -73,7 +83,11 @@ namespace Rnwood.Smtp4dev.ApiModel
 
         public bool? IsSpam { get; set; }
 
+        public string SpamAction { get; set; }
+
         public string[] SpamRules { get; set; } = Array.Empty<string>();
+
+        public SpamSymbol[] SpamSymbols { get; set; } = Array.Empty<SpamSymbol>();
 
         internal static string[] ParseSpamRules(string spamRules)
         {
@@ -92,7 +106,32 @@ namespace Rnwood.Smtp4dev.ApiModel
             }
         }
 
+        internal static SpamSymbol[] ParseSpamSymbols(string spamSymbols, string[] spamRules)
+        {
+            if (!string.IsNullOrWhiteSpace(spamSymbols))
+            {
+                try
+                {
+                    var parsed = JsonSerializer.Deserialize<SpamSymbol[]>(
+                        spamSymbols,
+                        new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                    if (parsed != null)
+                    {
+                        return parsed;
+                    }
+                }
+                catch (JsonException)
+                {
+                    // Fall back to rule names below.
+                }
+            }
+
+            return (spamRules ?? Array.Empty<string>())
+                .Select(name => new SpamSymbol { Name = name })
+                .ToArray();
+        }
+
         [JsonIgnore]
-        string ICacheByKey.CacheKey => Id.ToString() + IsUnread + IsRelayed + HasWarnings + SpamScore + SpamThreshold + IsSpam + string.Join(",", SpamRules ?? Array.Empty<string>()) + "v6";
+        string ICacheByKey.CacheKey => Id.ToString() + IsUnread + IsRelayed + HasWarnings + SpamScore + SpamThreshold + IsSpam + SpamAction + string.Join(",", SpamRules ?? Array.Empty<string>()) + string.Join(",", SpamSymbols?.Select(s => s.Name + ":" + s.Score) ?? Array.Empty<string>()) + "v7";
     }
 }

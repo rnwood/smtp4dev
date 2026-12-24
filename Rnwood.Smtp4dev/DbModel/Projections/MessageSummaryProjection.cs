@@ -17,7 +17,9 @@ public class MessageSummaryProjection
     public double? SpamScore { get; set; }
     public double? SpamThreshold { get; set; }
     public bool? SpamIsSpam { get; set; }
+    public string SpamAction { get; set; }
     public string SpamRules { get; set; }
+    public string SpamSymbols { get; set; }
     public string MimeMetadata { get; set; }
     public string BodyText { get; set; }
 }

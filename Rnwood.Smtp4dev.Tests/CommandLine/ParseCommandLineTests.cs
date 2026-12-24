@@ -50,6 +50,19 @@ namespace Rnwood.Smtp4dev.Tests.CommandLine
         }
 
         [Fact]
+        public void CanParseSpamScoringConfigPath()
+        {
+            var commandLineOptions = CommandLineParser.TryParseCommandLine(new[]
+            {
+                "--spamscoringconfigpath=C:\\custom\\rspamd-config"
+            }, false);
+            var cmdLineOptions = new CommandLineOptions();
+            new ConfigurationBuilder().AddCommandLineOptions(commandLineOptions).Build().Bind(cmdLineOptions);
+
+            cmdLineOptions.ServerOptions.SpamScoringConfigPath.Should().Be("C:\\custom\\rspamd-config");
+        }
+
+        [Fact]
         public void CanParseMultipleUsers()
         {
             var commandLineOptions = CommandLineParser.TryParseCommandLine(new[] { $"--user:u1=p1", "--user:u2=p2" }, false);

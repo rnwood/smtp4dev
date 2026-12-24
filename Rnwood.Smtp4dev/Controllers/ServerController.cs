@@ -126,6 +126,7 @@ namespace Rnwood.Smtp4dev.Controllers
                 DisableHtmlValidation = serverOptionsCurrentValue.DisableHtmlValidation,
                 DisableHtmlCompatibilityCheck = serverOptionsCurrentValue.DisableHtmlCompatibilityCheck,
                 SpamScoringEnabled = serverOptionsCurrentValue.SpamScoringEnabled,
+                SpamScoringConfigPath = serverOptionsCurrentValue.SpamScoringConfigPath ?? "",
                 OAuth2Authority = serverOptionsCurrentValue.OAuth2Authority,
                 OAuth2Audience = serverOptionsCurrentValue.OAuth2Audience,
                 OAuth2Issuer = serverOptionsCurrentValue.OAuth2Issuer
@@ -310,6 +311,7 @@ namespace Rnwood.Smtp4dev.Controllers
             newSettings.DisableHtmlValidation = serverUpdate.DisableHtmlValidation != defaultSettingsFile.ServerOptions.DisableHtmlValidation ? serverUpdate.DisableHtmlValidation : null;
             newSettings.DisableHtmlCompatibilityCheck = serverUpdate.DisableHtmlCompatibilityCheck != defaultSettingsFile.ServerOptions.DisableHtmlCompatibilityCheck ? serverUpdate.DisableHtmlCompatibilityCheck : null;
             newSettings.SpamScoringEnabled = serverUpdate.SpamScoringEnabled != defaultSettingsFile.ServerOptions.SpamScoringEnabled ? serverUpdate.SpamScoringEnabled : null;
+            newSettings.SpamScoringConfigPath = serverUpdate.SpamScoringConfigPath != defaultSettingsFile.ServerOptions.SpamScoringConfigPath ? serverUpdate.SpamScoringConfigPath : null;
             newSettings.OAuth2Authority = serverUpdate.OAuth2Authority != defaultSettingsFile.ServerOptions.OAuth2Authority ? serverUpdate.OAuth2Authority : null;
             newSettings.OAuth2Audience = serverUpdate.OAuth2Audience != defaultSettingsFile.ServerOptions.OAuth2Audience ? serverUpdate.OAuth2Audience : null;
             newSettings.OAuth2Issuer = serverUpdate.OAuth2Issuer != defaultSettingsFile.ServerOptions.OAuth2Issuer ? serverUpdate.OAuth2Issuer : null;

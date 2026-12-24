@@ -17,15 +17,21 @@
 
             <el-descriptions :column="2" border class="spamsummary">
                 <el-descriptions-item label="Score">{{ formatScore(message.spamScore) }}</el-descriptions-item>
-                <el-descriptions-item label="Required score">{{ formatScore(message.spamThreshold) }}</el-descriptions-item>
+                <el-descriptions-item label="Spam threshold">{{ formatScore(message.spamThreshold) }}</el-descriptions-item>
                 <el-descriptions-item label="Result">{{ message.isSpam ? "Spam" : "Not spam" }}</el-descriptions-item>
-                <el-descriptions-item label="Rules triggered">{{ message.spamRules?.length ?? 0 }}</el-descriptions-item>
+                <el-descriptions-item label="Action">{{ message.spamAction || "-" }}</el-descriptions-item>
+                <el-descriptions-item label="Symbols triggered">{{ symbolRows.length }}</el-descriptions-item>
             </el-descriptions>
 
-            <h3>Triggered rules</h3>
-            <el-table :data="ruleRows" stripe empty-text="No rules were triggered">
+            <h3>Triggered symbols</h3>
+            <el-table :data="symbolRows" stripe empty-text="No symbols were triggered">
                 <el-table-column type="index" label="#" width="60" />
-                <el-table-column prop="name" label="Rule" />
+                <el-table-column prop="name" label="Symbol" />
+                <el-table-column prop="score" label="Score" width="110" align="right">
+                    <template #default="scope">
+                        <span :class="scope.row.score < 0 ? 'negative-score' : ''">{{ formatScore(scope.row.score) }}</span>
+                    </template>
+                </el-table-column>
             </el-table>
         </div>
     </div>
@@ -34,14 +40,23 @@
     import { Component, Prop, Vue, toNative } from "vue-facing-decorator";
     import Message from "../ApiClient/Message";
 
+    interface SymbolRow {
+        name: string;
+        score: number;
+    }
+
     @Component
     class MessageSpamAnalysis extends Vue {
 
         @Prop({ default: null })
         message: Message | null | undefined;
 
-        get ruleRows(): { name: string }[] {
-            return (this.message?.spamRules ?? []).map(name => ({ name }));
+        get symbolRows(): SymbolRow[] {
+            const symbols = this.message?.spamSymbols;
+            if (symbols && symbols.length > 0) {
+                return [...symbols].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+            }
+            return (this.message?.spamRules ?? []).map(name => ({ name, score: 0 }));
         }
 
         formatScore(value: number | null | undefined): string {
@@ -58,5 +73,9 @@
 
     h3 {
         margin-top: 20px;
+    }
+
+    .negative-score {
+        color: var(--el-color-success);
     }
 </style>

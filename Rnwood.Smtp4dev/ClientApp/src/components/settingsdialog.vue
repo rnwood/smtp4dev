@@ -89,8 +89,17 @@
                             <el-switch v-model="server.spamScoringEnabled" :disabled="server.lockedSettings.spamScoringEnabled" />
                         </el-form-item>
 
+                        <el-form-item label="Spam scoring config path" prop="server.spamScoringConfigPath">
+                            <el-input v-model="server.spamScoringConfigPath" :disabled="server.lockedSettings.spamScoringConfigPath" placeholder="Optional path to a custom Rspamd config file or override directory">
+                                <template #prefix>
+                                    <el-icon v-if="server.lockedSettings.spamScoringConfigPath" :title="`Locked: ${server.lockedSettings.spamScoringConfigPath}`"><Lock /></el-icon>
+                                </template>
+                            </el-input>
+                        </el-form-item>
+
                         <div class="spam-wasm-note">
                             Messages are scored locally by the bundled spam scanner. No external service is required.
+                            The config path overrides the bundled Rspamd configuration and takes effect after restart.
                         </div>
                     </el-tab-pane>
                     <el-tab-pane label="User Settings" v-if="clientSettings">

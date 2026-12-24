@@ -125,6 +125,9 @@ namespace Rnwood.Smtp4dev.Migrations
                     b.Property<Guid?>("SessionId")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("SpamAction")
+                        .HasColumnType("TEXT");
+
                     b.Property<bool?>("SpamIsSpam")
                         .HasColumnType("INTEGER");
 
@@ -133,6 +136,9 @@ namespace Rnwood.Smtp4dev.Migrations
 
                     b.Property<double?>("SpamScore")
                         .HasColumnType("REAL");
+
+                    b.Property<string>("SpamSymbols")
+                        .HasColumnType("TEXT");
 
                     b.Property<double?>("SpamThreshold")
                         .HasColumnType("REAL");

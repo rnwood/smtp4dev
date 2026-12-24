@@ -12,13 +12,21 @@ using Rnwood.Smtp4dev.Server.Settings;
 
 namespace Rnwood.Smtp4dev.Server
 {
+    public class RspamdSymbol
+    {
+        public string Name { get; set; } = "";
+        public double Score { get; set; }
+    }
+
     public class RspamdScanResult
     {
         public double Score { get; set; }
         public double Threshold { get; set; }
+        public Dictionary<string, double> Thresholds { get; set; } = new Dictionary<string, double>();
         public string Action { get; set; } = "";
         public bool IsSpam { get; set; }
         public string[] Rules { get; set; } = Array.Empty<string>();
+        public List<RspamdSymbol> Symbols { get; set; } = new List<RspamdSymbol>();
     }
 
     /// <summary>
@@ -33,6 +41,7 @@ namespace Rnwood.Smtp4dev.Server
         private readonly IOptionsMonitor<ServerOptions> optionsMonitor;
         private readonly ILogger<RspamdService> logger;
         private readonly WasmRspamdScanner scanner;
+        private readonly string preparedRuntimeDirectory;
         private bool disposed;
 
         public RspamdService(IOptionsMonitor<ServerOptions> optionsMonitor, ILogger<RspamdService> logger)
@@ -45,7 +54,12 @@ namespace Rnwood.Smtp4dev.Server
                 var (wasmPath, runtimeDirectory) = FindBundledRuntime();
                 if (wasmPath != null && runtimeDirectory != null)
                 {
-                    scanner = new WasmRspamdScanner(wasmPath, runtimeDirectory, DefaultConfigPath);
+                    var prepared = PrepareRuntimeDirectory(
+                        runtimeDirectory,
+                        optionsMonitor.CurrentValue.SpamScoringConfigPath,
+                        logger);
+                    preparedRuntimeDirectory = prepared.tempDirectory;
+                    scanner = new WasmRspamdScanner(wasmPath, prepared.runtimeDirectory, prepared.configPath);
                     IsAvailable = true;
                 }
                 else
@@ -55,6 +69,8 @@ namespace Rnwood.Smtp4dev.Server
             }
             catch (Exception ex)
             {
+                TryDeleteDirectory(preparedRuntimeDirectory);
+                preparedRuntimeDirectory = null;
                 logger.LogWarning(ex, "Failed to initialise bundled Rspamd WASI runtime; spam scoring will be skipped");
             }
         }
@@ -81,7 +97,9 @@ namespace Rnwood.Smtp4dev.Server
                     message.SpamScore = result.Score;
                     message.SpamThreshold = result.Threshold;
                     message.SpamIsSpam = result.IsSpam;
+                    message.SpamAction = result.Action;
                     message.SpamRules = JsonSerializer.Serialize(result.Rules);
+                    message.SpamSymbols = JsonSerializer.Serialize(result.Symbols);
                 }
             }
             catch (OperationCanceledException)
@@ -123,16 +141,34 @@ namespace Rnwood.Smtp4dev.Server
             var root = document.RootElement;
 
             var score = GetDouble(root, "score");
-            var threshold = GetDouble(root, "required_score");
+            var requiredScore = GetDouble(root, "required_score");
+            var thresholds = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            if (root.TryGetProperty("thresholds", out var thresholdsElement) && thresholdsElement.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var thresholdProperty in thresholdsElement.EnumerateObject())
+                {
+                    if (thresholdProperty.Value.ValueKind == JsonValueKind.Number &&
+                        thresholdProperty.Value.TryGetDouble(out var thresholdValue))
+                    {
+                        thresholds[thresholdProperty.Name] = thresholdValue;
+                    }
+                }
+            }
+
+            // Match Mailpit's presentation: use the "add header" action threshold as the spam
+            // threshold, falling back to the reject/required score when it is not configured.
+            var threshold = thresholds.TryGetValue("add header", out var addHeaderThreshold)
+                ? addHeaderThreshold
+                : requiredScore;
             var action = root.TryGetProperty("action", out var actionElement) && actionElement.ValueKind == JsonValueKind.String
                 ? actionElement.GetString() ?? ""
                 : "";
             var isSkipped = root.TryGetProperty("is_skipped", out var skippedElement) && skippedElement.ValueKind == JsonValueKind.True;
 
-            var rules = new List<string>();
-            if (root.TryGetProperty("symbols", out var symbols) && symbols.ValueKind == JsonValueKind.Object)
+            var symbols = new List<RspamdSymbol>();
+            if (root.TryGetProperty("symbols", out var symbolsElement) && symbolsElement.ValueKind == JsonValueKind.Object)
             {
-                foreach (var symbol in symbols.EnumerateObject())
+                foreach (var symbol in symbolsElement.EnumerateObject())
                 {
                     var symbolScore = 0.0;
                     if (symbol.Value.ValueKind == JsonValueKind.Object && symbol.Value.TryGetProperty("score", out var scoreElement))
@@ -149,12 +185,19 @@ namespace Rnwood.Smtp4dev.Server
 
                     if (Math.Abs(symbolScore) > 0.0001)
                     {
-                        rules.Add(symbol.Name);
+                        symbols.Add(new RspamdSymbol { Name = symbol.Name, Score = symbolScore });
                     }
                 }
             }
 
-            var isSpam = !isSkipped && !string.Equals(action, "no action", StringComparison.OrdinalIgnoreCase);
+            // List the highest-scoring symbols first, including negative scores.
+            symbols = symbols.OrderByDescending(s => s.Score).ThenBy(s => s.Name, StringComparer.OrdinalIgnoreCase).ToList();
+
+            // Match Mailpit's classification: add header, rewrite subject and reject are spam.
+            var isSpam = !isSkipped &&
+                (string.Equals(action, "add header", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(action, "rewrite subject", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(action, "reject", StringComparison.OrdinalIgnoreCase));
             if (string.IsNullOrEmpty(action))
             {
                 isSpam = score >= threshold && threshold > 0;
@@ -164,9 +207,11 @@ namespace Rnwood.Smtp4dev.Server
             {
                 Score = score,
                 Threshold = threshold,
+                Thresholds = thresholds,
                 Action = action,
                 IsSpam = isSpam,
-                Rules = rules.ToArray()
+                Rules = symbols.Select(s => s.Name).ToArray(),
+                Symbols = symbols
             };
         }
 
@@ -216,12 +261,123 @@ namespace Rnwood.Smtp4dev.Server
             return (null, null);
         }
 
+        /// <summary>
+        /// Prepares the runtime directory for the scanner. When a custom config path is supplied,
+        /// the bundled runtime is copied to a temporary directory and the custom config file or
+        /// override directory is applied on top of it.
+        /// </summary>
+        internal static (string runtimeDirectory, string configPath, string tempDirectory) PrepareRuntimeDirectory(
+            string bundledRuntimeDirectory,
+            string customConfigPath,
+            ILogger logger)
+        {
+            if (string.IsNullOrWhiteSpace(customConfigPath))
+            {
+                return (bundledRuntimeDirectory, DefaultConfigPath, null);
+            }
+
+            string fullPath;
+            try
+            {
+                fullPath = Path.GetFullPath(customConfigPath);
+            }
+            catch (Exception ex)
+            {
+                logger?.LogWarning(ex, "Invalid spam scoring config path '{path}'; using bundled default", customConfigPath);
+                return (bundledRuntimeDirectory, DefaultConfigPath, null);
+            }
+
+            bool isFile = File.Exists(fullPath);
+            bool isDirectory = Directory.Exists(fullPath);
+            if (!isFile && !isDirectory)
+            {
+                logger?.LogWarning("Spam scoring config path '{path}' does not exist; using bundled default", fullPath);
+                return (bundledRuntimeDirectory, DefaultConfigPath, null);
+            }
+
+            string tempRoot = Path.Combine(Path.GetTempPath(), "smtp4dev-rspamd-config", Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempRoot);
+            try
+            {
+                CopyDirectory(bundledRuntimeDirectory, tempRoot);
+                string rspamdConfigDir = Path.Combine(tempRoot, "usr", "local", "etc", "rspamd");
+
+                if (isFile)
+                {
+                    Directory.CreateDirectory(rspamdConfigDir);
+                    File.Copy(fullPath, Path.Combine(rspamdConfigDir, "rspamd.conf"), overwrite: true);
+                    logger?.LogInformation("Using custom spam scoring config file {path}", fullPath);
+                }
+                else
+                {
+                    // Support both a directory of Rspamd config overrides (local.d, override.d,
+                    // maps.d, rspamd.conf, ...) and a full runtime tree containing usr/local/etc/rspamd.
+                    string nestedConfigDir = Path.Combine(fullPath, "usr", "local", "etc", "rspamd");
+                    if (Directory.Exists(nestedConfigDir))
+                    {
+                        CopyDirectory(fullPath, tempRoot);
+                    }
+                    else
+                    {
+                        CopyDirectory(fullPath, rspamdConfigDir);
+                    }
+                    logger?.LogInformation("Using custom spam scoring config directory {path}", fullPath);
+                }
+
+                return (tempRoot, DefaultConfigPath, tempRoot);
+            }
+            catch
+            {
+                TryDeleteDirectory(tempRoot);
+                throw;
+            }
+        }
+
+        private static void CopyDirectory(string source, string destination)
+        {
+            Directory.CreateDirectory(destination);
+
+            foreach (var directory in Directory.EnumerateDirectories(source, "*", SearchOption.AllDirectories))
+            {
+                string relative = Path.GetRelativePath(source, directory);
+                Directory.CreateDirectory(Path.Combine(destination, relative));
+            }
+
+            foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+            {
+                string relative = Path.GetRelativePath(source, file);
+                string target = Path.Combine(destination, relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Copy(file, target, overwrite: true);
+            }
+        }
+
+        private static void TryDeleteDirectory(string path)
+        {
+            if (string.IsNullOrEmpty(path))
+            {
+                return;
+            }
+            try
+            {
+                if (Directory.Exists(path))
+                {
+                    Directory.Delete(path, recursive: true);
+                }
+            }
+            catch
+            {
+                // Best-effort temp cleanup.
+            }
+        }
+
         public void Dispose()
         {
             if (disposed)
                 return;
             disposed = true;
             scanner?.Dispose();
+            TryDeleteDirectory(preparedRuntimeDirectory);
         }
     }
 }

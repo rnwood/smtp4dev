@@ -92,6 +92,7 @@ All properties below live under the `ServerOptions` section (environment prefix 
 | `DisableHtmlValidation` | `false` | Disable HTML Validation report (useful for large messages). |
 | `DisableHtmlCompatibilityCheck` | `false` | Disable HTML Compatibility report. |
 | `SpamScoringEnabled` / `--spamscoringenabled-` | `true` | Score received and imported messages locally with the bundled Rspamd WebAssembly runtime hosted in-process by Wasmtime. The CLI flag form sets it to `false`. If the bundled runtime is unavailable, messages are accepted unscored. See [Spam Scoring](Spam-Scoring.md). |
+| `SpamScoringConfigPath` / `--spamscoringconfigpath=<path>` | `""` | Optional path to a custom Rspamd config file or directory of config overrides. A file replaces the bundled `rspamd.conf`; a directory is overlaid onto the bundled Rspamd config directory (`local.d`, `override.d`, `maps.d`, etc.). Requires restart. If the path does not exist, smtp4dev logs a warning and uses the bundled default. See [Overriding the default Rspamd configuration](Spam-Scoring.md#overriding-the-default-rspamd-configuration). |
 | `MaxMessageSize` / `--maxmessagesize` | `null` | Maximum accepted SMTP message size in bytes; when set, advertises SIZE with that value. |
 | `DeliverToStdout` / `--delivertostdout` | `""` | `*` for all mailboxes or a comma-separated list of mailbox names whose raw messages are written to stdout. See [Deliver to Stdout](Deliver-To-Stdout.md). |
 | `ExitAfterMessages` / `--exitafter` | `null` | Exit the process after this many messages were written to stdout (used with `DeliverToStdout`). |
@@ -163,7 +164,7 @@ Logging is configured through the standard Serilog section in `appsettings.json`
   - **SMTP**: server options changes restart/reconfigure SMTP (where possible).
   - **IMAP**: changes restart IMAP if it is already running; enabling IMAP from a disabled state may require a restart.
   - **Scripting**: validation/relay expressions are re-parsed when options change.
-  - **Spam scoring**: `SpamScoringEnabled` is read for each newly received or imported message.
+  - **Spam scoring**: `SpamScoringEnabled` is read for each newly received or imported message. `SpamScoringConfigPath` is read at startup and requires a restart.
   - **Desktop**: `DesktopOptions` changes update tray/minimize behaviour.
 - Some changes require a restart or do not hot-reload in every case:
   - Kestrel `Urls` and `BasePath` are read at startup and require a restart.
