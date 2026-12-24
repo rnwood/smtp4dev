@@ -720,6 +720,10 @@ namespace Rnwood.Smtp4dev.Server
                 }
             }
             
+            // Score with the bundled Rspamd WASI scanner before persisting so the UI receives
+            // the score with the message. Failures are logged and ignored; the message is still stored unscored.
+            scope.ServiceProvider.GetService<MessageSpamScorer>()?.ScoreMessage(message);
+
             var relayResult = TryRelayMessage(message, null);
             message.RelayError = string.Join("\n", relayResult.Exceptions.Select(e => e.Key + ": " + e.Value.Message));
             

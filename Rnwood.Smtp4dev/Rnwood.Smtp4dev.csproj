@@ -55,6 +55,7 @@
     <PackageReference Include="MimeKit" Version="4.18.2" />
     <PackageReference Include="Mono.Options" Version="6.12.0.148" />
     <PackageReference Include="NSwag.AspNetCore" Version="14.6.3" />
+    <PackageReference Include="Wasmtime" Version="48.0.2" />
 
 
     <PackageReference Include="Serilog" Version="4.3.1" />
@@ -78,6 +79,8 @@
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.14" />
     <PackageReference Include="VueCliMiddleware" Version="6.0.0" />
     </ItemGroup>
+
+
 
   <ItemGroup>
     <DotNetCliToolReference Include="Microsoft.VisualStudio.Web.CodeGeneration.Tools" Version="2.1.0-preview1-final" />
@@ -234,6 +237,29 @@
         <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
       </ResolvedFileToPublish>
     </ItemGroup>
+  </Target>
+
+  <PropertyGroup>
+    <BundledRspamdWasiSource>$(MSBuildProjectDirectory)\..\rspamd-wasi</BundledRspamdWasiSource>
+    <BundledRspamdWasiAvailable Condition="Exists('$(BundledRspamdWasiSource)\rspamd-wasi-scan.wasm')">true</BundledRspamdWasiAvailable>
+  </PropertyGroup>
+
+  <Target Name="CopyBundledRspamdWasiRuntimeToOutput" AfterTargets="Build" Condition="'$(BundledRspamdWasiAvailable)' == 'true'">
+    <ItemGroup>
+      <BundledRspamdWasiOutputModule Include="$(BundledRspamdWasiSource)\rspamd-wasi-scan.wasm" />
+      <BundledRspamdWasiOutputRuntime Include="$(BundledRspamdWasiSource)\runtime\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(BundledRspamdWasiOutputModule)" DestinationFolder="$(OutputPath)rspamd-wasi" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(BundledRspamdWasiOutputRuntime)" DestinationFiles="@(BundledRspamdWasiOutputRuntime->'$(OutputPath)rspamd-wasi\runtime\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="CopyBundledRspamdWasiRuntime" AfterTargets="Publish" Condition="'$(BundledRspamdWasiAvailable)' == 'true'">
+    <ItemGroup>
+      <BundledRspamdWasiModule Include="$(BundledRspamdWasiSource)\rspamd-wasi-scan.wasm" />
+      <BundledRspamdWasiRuntime Include="$(BundledRspamdWasiSource)\runtime\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(BundledRspamdWasiModule)" DestinationFolder="$(PublishDir)rspamd-wasi" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(BundledRspamdWasiRuntime)" DestinationFiles="@(BundledRspamdWasiRuntime->'$(PublishDir)rspamd-wasi\runtime\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
   </Target>
 
 </Project>

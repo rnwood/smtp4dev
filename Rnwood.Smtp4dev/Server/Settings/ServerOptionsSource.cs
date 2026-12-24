@@ -76,6 +76,10 @@ namespace Rnwood.Smtp4dev.Server.Settings
 
         public bool? DisableHtmlCompatibilityCheck { get; set; }
 
+        public bool? SpamScoringEnabled { get; set; }
+
+        public string SpamScoringConfigPath { get; set; }
+
         public long? MaxMessageSize { get; set; }
 
         public string DeliverToStdout { get; set; }

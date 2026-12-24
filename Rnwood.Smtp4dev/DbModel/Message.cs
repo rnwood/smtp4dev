@@ -40,6 +40,41 @@ namespace Rnwood.Smtp4dev.DbModel
         public bool HasBareLineFeed { get; set; }
 
         /// <summary>
+        /// Rspamd score, if the message was scored. Null when scoring is disabled or unavailable.
+        /// </summary>
+        public double? SpamScore { get; set; }
+
+        /// <summary>
+        /// Rspamd required score threshold at the time the message was scored.
+        /// </summary>
+        public double? SpamThreshold { get; set; }
+
+        /// <summary>
+        /// Whether Rspamd classified the message as spam.
+        /// </summary>
+        public bool? SpamIsSpam { get; set; }
+
+        /// <summary>
+        /// Rspamd recommended action (for example "no action", "add header" or "reject").
+        /// </summary>
+        public string SpamAction { get; set; }
+
+        /// <summary>
+        /// JSON array of Rspamd symbol names that were triggered.
+        /// </summary>
+        public string SpamRules { get; set; }
+
+        /// <summary>
+        /// JSON array of Rspamd symbols with their scores, highest score first.
+        /// </summary>
+        public string SpamSymbols { get; set; }
+
+        /// <summary>
+        /// JSON object of Rspamd action thresholds (for example greylist, add header, reject).
+        /// </summary>
+        public string SpamThresholds { get; set; }
+
+        /// <summary>
         /// JSON metadata extracted from MIME message including CC recipients, attachment filenames, etc.
         /// </summary>
         public string MimeMetadata { get; set; }

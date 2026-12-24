@@ -27,6 +27,13 @@ namespace Rnwood.Smtp4dev.ApiModel
             SecureConnection = dbMessage.SecureConnection;
             SessionEncoding = dbMessage.SessionEncoding;
             EightBitTransport = dbMessage.EightBitTransport;
+            SpamScore = dbMessage.SpamScore;
+            SpamThreshold = dbMessage.SpamThreshold;
+            IsSpam = dbMessage.SpamIsSpam;
+            SpamAction = dbMessage.SpamAction;
+            SpamRules = MessageSummary.ParseSpamRules(dbMessage.SpamRules);
+            SpamSymbols = MessageSummary.ParseSpamSymbols(dbMessage.SpamSymbols, SpamRules);
+            SpamThresholds = MessageSummary.ParseSpamThresholds(dbMessage.SpamThresholds);
 
             Parts = new List<MessageEntitySummary>(1);
             RelayError = dbMessage.RelayError;
@@ -298,7 +305,21 @@ namespace Rnwood.Smtp4dev.ApiModel
         public string MimeParseError { get; set; }
 
         public string RelayError { get; set; }
-        
+
+        public double? SpamScore { get; set; }
+
+        public double? SpamThreshold { get; set; }
+
+        public bool? IsSpam { get; set; }
+
+        public string SpamAction { get; set; }
+
+        public string[] SpamRules { get; set; } = Array.Empty<string>();
+
+        public SpamSymbol[] SpamSymbols { get; set; } = Array.Empty<SpamSymbol>();
+
+        public Dictionary<string, double> SpamThresholds { get; set; } = new Dictionary<string, double>();
+
         public List<MessageWarning> Warnings { get; set; } = new List<MessageWarning>();
 
         [JsonIgnore]
@@ -307,6 +328,6 @@ namespace Rnwood.Smtp4dev.ApiModel
         internal byte[] Data { get; set; }
 
         [JsonIgnore]
-        string ICacheByKey.CacheKey => Id.ToString() + "v5";
+        string ICacheByKey.CacheKey => Id.ToString() + "v6";
     }
 }

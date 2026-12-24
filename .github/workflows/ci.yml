@@ -194,11 +194,31 @@ jobs:
           restore-keys: |
             npm-${{ runner.os }}-
 
+      - name: Prepare bundled Rspamd WASI runtime
+        shell: pwsh
+        run: |
+          $dest = Join-Path $env:GITHUB_WORKSPACE "rspamd-wasi"
+          New-Item -ItemType Directory -Path $dest -Force | Out-Null
+          $asset = Join-Path $env:RUNNER_TEMP "rspamd-wasi-runtime.tar.gz"
+          Invoke-WebRequest -Uri "https://github.com/smtp4dev/rspamd-wasm/releases/download/wasi-runtime-4.3.5-dev-1/rspamd-wasi-runtime.tar.gz" -OutFile $asset
+          tar -xzf $asset -C $dest
+          Remove-Item -Recurse -Force (Join-Path $dest "host") -ErrorAction SilentlyContinue
+          Write-Host "Prepared Rspamd WASI runtime at $dest"
       - name: Build ${{ matrix.platformName }}
         run: dotnet build Rnwood.Smtp4dev/Rnwood.Smtp4dev.csproj -c Release ${{ matrix.buildArgs }} -p:version=${{ needs.init.outputs.version }}
 
       - name: Publish ${{ matrix.platformName }}
         run: dotnet publish Rnwood.Smtp4dev/Rnwood.Smtp4dev.csproj -c Release ${{ matrix.buildArgs }} -p:version=${{ needs.init.outputs.version }} -o "${{ runner.temp }}/publish/${{ matrix.platformName }}"
+
+      - name: Verify bundled Rspamd WASI runtime in publish output
+        shell: pwsh
+        run: |
+          $publishDir = "${{ runner.temp }}/publish/${{ matrix.platformName }}"
+          $wasm = Join-Path $publishDir 'rspamd-wasi/rspamd-wasi-scan.wasm'
+          $config = Join-Path $publishDir 'rspamd-wasi/runtime/usr/local/etc/rspamd/rspamd.conf'
+          if (-not (Test-Path $wasm)) { throw "Bundled Rspamd WASI module missing from ${{ matrix.platformName }} publish output: $wasm" }
+          if (-not (Test-Path $config)) { throw "Bundled Rspamd WASI runtime tree missing from ${{ matrix.platformName }} publish output: $config" }
+          Write-Host "Bundled Rspamd WASI runtime present in ${{ matrix.platformName }} publish output"
 
       - name: Package ${{ matrix.platformName }}
         shell: pwsh
@@ -228,6 +248,49 @@ jobs:
 
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           [System.IO.Compression.ZipFile]::CreateFromDirectory($publishDir, (Join-Path $outputDir 'Rnwood.Smtp4dev.zip'))
+
+      - name: Verify bundled Rspamd scoring (win-x64)
+        if: ${{ success() && matrix.platformName == 'win-x64' }}
+        shell: pwsh
+        run: |
+          $publishDir = "${{ runner.temp }}/publish/win-x64"
+          $db = "${{ runner.temp }}/rspamd-verify.db"
+          $dataDir = "${{ runner.temp }}/rspamd-verify-data"
+          $log = "${{ runner.temp }}/rspamd-verify.log"
+          $err = "${{ runner.temp }}/rspamd-verify.err.log"
+          $proc = Start-Process -FilePath (Join-Path $publishDir 'smtp4dev.exe') -ArgumentList "--urls=http://127.0.0.1:5080","--smtpport=2525","--imapport=1148","--pop3port=1114","--db=$db","--baseappdatapath=$dataDir" -WorkingDirectory $publishDir -RedirectStandardOutput $log -RedirectStandardError $err -PassThru -WindowStyle Hidden
+          $rc = 0
+          try {
+            python tools/verify-rspamd-wasi-scoring.py --smtp-port 2525 --api-base http://127.0.0.1:5080 --timeout 180
+            $rc = $LASTEXITCODE
+          } finally {
+            if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+            if ($rc -ne 0) {
+              Get-Content $log -Tail 80 -ErrorAction SilentlyContinue
+              Get-Content $err -Tail 20 -ErrorAction SilentlyContinue
+            }
+          }
+          if ($rc -ne 0) { exit $rc }
+
+      - name: Verify bundled Rspamd scoring (linux-x64)
+        if: ${{ success() && matrix.platformName == 'linux-x64' }}
+        shell: bash
+        run: |
+          set -u
+          publishDir="${{ runner.temp }}/publish/linux-x64"
+          db="${{ runner.temp }}/rspamd-verify.db"
+          dataDir="${{ runner.temp }}/rspamd-verify-data"
+          log="${{ runner.temp }}/rspamd-verify.log"
+          chmod +x "$publishDir/smtp4dev"
+          mkdir -p "$dataDir"
+          (cd "$publishDir" && ./smtp4dev --urls=http://127.0.0.1:5080 --smtpport=2525 --imapport=1148 --pop3port=1114 --db="$db" --baseappdatapath="$dataDir") >"$log" 2>&1 &
+          app_pid=$!
+          rc=0
+          python3 "$GITHUB_WORKSPACE/tools/verify-rspamd-wasi-scoring.py" --smtp-port 2525 --api-base http://127.0.0.1:5080 --timeout 180 || rc=$?
+          kill $app_pid 2>/dev/null || true
+          wait $app_pid 2>/dev/null || true
+          if [ $rc -ne 0 ]; then tail -80 "$log"; fi
+          exit $rc
 
       - name: Extract files for E2E tests
         if: ${{ success() && matrix.runTests == true }}
@@ -612,6 +675,16 @@ jobs:
           restore-keys: |
             npm-${{ runner.os }}-
 
+      - name: Prepare bundled Rspamd WASI runtime
+        shell: pwsh
+        run: |
+          $dest = Join-Path $env:GITHUB_WORKSPACE "rspamd-wasi"
+          New-Item -ItemType Directory -Path $dest -Force | Out-Null
+          $asset = Join-Path $env:RUNNER_TEMP "rspamd-wasi-runtime.tar.gz"
+          Invoke-WebRequest -Uri "https://github.com/smtp4dev/rspamd-wasm/releases/download/wasi-runtime-4.3.5-dev-1/rspamd-wasi-runtime.tar.gz" -OutFile $asset
+          tar -xzf $asset -C $dest
+          Remove-Item -Recurse -Force (Join-Path $dest "host") -ErrorAction SilentlyContinue
+          Write-Host "Prepared Rspamd WASI runtime at $dest"
       - name: Build .NET Core - win-x64-desktop
         run: dotnet publish "Rnwood.Smtp4dev.Desktop/Rnwood.Smtp4dev.Desktop.csproj" -c Release -r win-x64 -p:version=${{ needs.init.outputs.version }} --self-contained -p:PublishSingleFile=true -o "${{ runner.temp }}/publish/win-x64-desktop"
 
@@ -704,11 +777,28 @@ jobs:
           restore-keys: |
             npm-${{ runner.os }}-
 
+      - name: Prepare bundled Rspamd WASI runtime
+        run: |
+          mkdir -p rspamd-wasi
+          curl -fL -o /tmp/rspamd-wasi-runtime.tar.gz https://github.com/smtp4dev/rspamd-wasm/releases/download/wasi-runtime-4.3.5-dev-1/rspamd-wasi-runtime.tar.gz
+          tar -xzf /tmp/rspamd-wasi-runtime.tar.gz -C rspamd-wasi
+          rm -rf rspamd-wasi/host
       - name: Publish
         run: dotnet publish Rnwood.Smtp4dev/Rnwood.Smtp4dev.csproj -c Release -p:version=${{ needs.init.outputs.version }} -o out
 
       - name: Build image
         run: docker build -f Dockerfile.linux --build-arg version=${{ needs.init.outputs.version }} -t ${{ env.DOCKER_REPO }}:linux-amd64-${{ needs.init.outputs.tag }} .
+
+      - name: Verify bundled Rspamd scoring in Docker image
+        shell: bash
+        run: |
+          docker rm -f rspamd-verify >/dev/null 2>&1 || true
+          docker run -d --name rspamd-verify -p 127.0.0.1:18080:80 -p 127.0.0.1:12525:25 ${{ env.DOCKER_REPO }}:linux-amd64-${{ needs.init.outputs.tag }}
+          rc=0
+          python3 tools/verify-rspamd-wasi-scoring.py --smtp-port 12525 --api-base http://127.0.0.1:18080 --timeout 180 || rc=$?
+          if [ $rc -ne 0 ]; then docker logs rspamd-verify; fi
+          docker rm -f rspamd-verify >/dev/null 2>&1 || true
+          exit $rc
 
       - name: Build Test Project for Playwright
         run: dotnet build Rnwood.Smtp4dev.Tests/Rnwood.Smtp4dev.Tests.csproj -c Release
@@ -897,6 +987,12 @@ jobs:
           restore-keys: |
             npm-${{ runner.os }}-
 
+      - name: Prepare bundled Rspamd WASI runtime
+        run: |
+          mkdir -p rspamd-wasi
+          curl -fL -o /tmp/rspamd-wasi-runtime.tar.gz https://github.com/smtp4dev/rspamd-wasm/releases/download/wasi-runtime-4.3.5-dev-1/rspamd-wasi-runtime.tar.gz
+          tar -xzf /tmp/rspamd-wasi-runtime.tar.gz -C rspamd-wasi
+          rm -rf rspamd-wasi/host
       - name: Publish
         run: dotnet publish Rnwood.Smtp4dev/Rnwood.Smtp4dev.csproj -c Release -p:version=${{ needs.init.outputs.version }} -o out
 
@@ -905,6 +1001,13 @@ jobs:
 
       - name: Build image
         run: docker build --platform linux/arm64 -f Dockerfile.linux.arm64 --build-arg version=${{ needs.init.outputs.version }} -t ${{ env.DOCKER_REPO }}:linux-arm64-${{ needs.init.outputs.tag }} .
+
+      - name: Verify bundled Rspamd WASI runtime in ARM64 publish output
+        shell: bash
+        run: |
+          test -f out/rspamd-wasi/rspamd-wasi-scan.wasm
+          test -f out/rspamd-wasi/runtime/usr/local/etc/rspamd/rspamd.conf
+          echo "Bundled Rspamd WASI runtime present in ARM64 publish output"
 
       - name: Login to Docker Hub
         if: ${{ success() && (needs.init.outputs.is_release_build == 'true' || needs.init.outputs.is_ci_build == 'true') }}
@@ -953,9 +1056,28 @@ jobs:
           restore-keys: |
             npm-${{ runner.os }}-
 
+      - name: Prepare bundled Rspamd WASI runtime
+        shell: pwsh
+        run: |
+          $dest = Join-Path $env:GITHUB_WORKSPACE "rspamd-wasi"
+          New-Item -ItemType Directory -Path $dest -Force | Out-Null
+          $asset = Join-Path $env:RUNNER_TEMP "rspamd-wasi-runtime.tar.gz"
+          Invoke-WebRequest -Uri "https://github.com/smtp4dev/rspamd-wasm/releases/download/wasi-runtime-4.3.5-dev-1/rspamd-wasi-runtime.tar.gz" -OutFile $asset
+          tar -xzf $asset -C $dest
+          Remove-Item -Recurse -Force (Join-Path $dest "host") -ErrorAction SilentlyContinue
+          Write-Host "Prepared Rspamd WASI runtime at $dest"
       - name: Publish
         run: dotnet publish Rnwood.Smtp4dev/Rnwood.Smtp4dev.csproj -c Release -p:version=${{ needs.init.outputs.version }} -r win-x64 --self-contained -o out
 
+      - name: Verify bundled Rspamd WASI runtime in Windows publish output
+        shell: pwsh
+        run: |
+          $wasm = Join-Path "out" "rspamd-wasi\rspamd-wasi-scan.wasm"
+          $config = Join-Path "out" "rspamd-wasi\runtime\usr\local\etc\rspamd\rspamd.conf"
+          if (-not (Test-Path $wasm)) { throw "Bundled Rspamd WASI module missing from Windows Docker publish output: $wasm" }
+          if (-not (Test-Path $config)) { throw "Bundled Rspamd WASI runtime tree missing from Windows Docker publish output: $config" }
+          Write-Host "Bundled Rspamd WASI runtime present: $wasm"
+          Get-ChildItem "out/rspamd-wasi" -Recurse -File | Measure-Object | Select-Object -ExpandProperty Count
       - name: Build image (LTSC 2019)
         run: docker build -f Dockerfile.windows.ltsc2019 --build-arg version=${{ needs.init.outputs.version }} -t ${{ env.DOCKER_REPO }}:windows-ltsc2019-amd64-${{ needs.init.outputs.tag }} .
 

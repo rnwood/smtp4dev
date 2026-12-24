@@ -69,7 +69,7 @@ Steps:
 1. Extract the archive.
 2. On Linux/macOS run `chmod +x smtp4dev`.
 3. For the `noruntime` archive, install the .NET 10 runtime and run `dotnet smtp4dev.dll` (or the supplied launcher).
-4. Run `smtp4dev` (`smtp4dev.exe` on Windows).
+4. Run `smtp4dev` (`smtp4dev.exe` on Windows). Keep the bundled `rspamd-wasi/` folder next to the executable so local Rspamd WebAssembly spam scoring is available; see [Spam Scoring](Spam-Scoring.md).
 5. For configuration, prefer a user settings file or command-line options rather than editing the release `appsettings.json`, which is replaced when you update. See [Configuration](Configuration.md).
 
 For the desktop edition, extract `Desktop-win-x64` and run the desktop executable; no console window is required. See [Desktop App](Desktop-App.md).

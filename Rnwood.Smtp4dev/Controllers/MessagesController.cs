@@ -31,16 +31,18 @@ namespace Rnwood.Smtp4dev.Controllers
     {
         private readonly ILogger log = Log.ForContext<MessagesController>();
         
-        public MessagesController(IMessagesRepository messagesRepository, ISmtp4devServer server, MimeProcessingService mimeProcessingService)
+        public MessagesController(IMessagesRepository messagesRepository, ISmtp4devServer server, MimeProcessingService mimeProcessingService, MessageSpamScorer spamScorer = null)
         {
             this.messagesRepository = messagesRepository;
             this.server = server;
             this.mimeProcessingService = mimeProcessingService;
+            this.spamScorer = spamScorer;
         }
 
         private readonly IMessagesRepository messagesRepository;
         private readonly ISmtp4devServer server;
         private readonly MimeProcessingService mimeProcessingService;
+        private readonly MessageSpamScorer spamScorer;
 
         /// <summary>
         /// Returns all new messages in the INBOX folder since the provided message ID. Returns only the summary without message content.
@@ -605,6 +607,11 @@ namespace Rnwood.Smtp4dev.Controllers
                 dbMessage.IsUnread = true;
 
                 dbMessage.ImapUid = ImapUidAllocator.AllocateNextUid(dbContext);
+
+                if (spamScorer != null)
+                {
+                    await spamScorer.ScoreMessageAsync(dbMessage);
+                }
 
                 // Add to database
                 dbContext.Messages.Add(dbMessage);

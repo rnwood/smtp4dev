@@ -82,6 +82,25 @@
 
                             <el-switch v-model="server.disableHtmlCompatibilityCheck" :disabled="server.lockedSettings.disableHtmlCompatibilityCheck" />
                         </el-form-item>
+
+                        <el-form-item label="Enable spam scoring" prop="server.spamScoringEnabled">
+                            <el-icon v-if="server.lockedSettings.spamScoringEnabled" :title="`Locked: ${server.lockedSettings.spamScoringEnabled}`"><Lock /></el-icon>
+
+                            <el-switch v-model="server.spamScoringEnabled" :disabled="server.lockedSettings.spamScoringEnabled" />
+                        </el-form-item>
+
+                        <el-form-item label="Spam scoring config path" prop="server.spamScoringConfigPath">
+                            <el-input v-model="server.spamScoringConfigPath" :disabled="server.lockedSettings.spamScoringConfigPath" placeholder="Optional path to a custom Rspamd config file or override directory">
+                                <template #prefix>
+                                    <el-icon v-if="server.lockedSettings.spamScoringConfigPath" :title="`Locked: ${server.lockedSettings.spamScoringConfigPath}`"><Lock /></el-icon>
+                                </template>
+                            </el-input>
+                        </el-form-item>
+
+                        <div class="spam-wasm-note">
+                            Messages are scored locally by the bundled spam scanner. No external service is required.
+                            The config path overrides the bundled Rspamd configuration and takes effect after restart.
+                        </div>
                     </el-tab-pane>
                     <el-tab-pane label="User Settings" v-if="clientSettings">
                         <el-form-item label="Page size">
@@ -815,5 +834,12 @@
 .filter-item--source {
     border-color: var(--el-color-success);
     background-color: var(--el-color-success-light-9);
+}
+
+.spam-wasm-note {
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--el-text-color-secondary);
+    margin: -8px 0 16px 4px;
 }
 </style>

@@ -15,7 +15,7 @@ namespace Rnwood.Smtp4dev.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.14");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
             modelBuilder.Entity("Rnwood.Smtp4dev.DbModel.ImapState", b =>
                 {
@@ -123,6 +123,27 @@ namespace Rnwood.Smtp4dev.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<Guid?>("SessionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SpamAction")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool?>("SpamIsSpam")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SpamRules")
+                        .HasColumnType("TEXT");
+
+                    b.Property<double?>("SpamScore")
+                        .HasColumnType("REAL");
+
+                    b.Property<string>("SpamSymbols")
+                        .HasColumnType("TEXT");
+
+                    b.Property<double?>("SpamThreshold")
+                        .HasColumnType("REAL");
+
+                    b.Property<string>("SpamThresholds")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Subject")

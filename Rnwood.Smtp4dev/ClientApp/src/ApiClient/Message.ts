@@ -56,5 +56,12 @@ export default class Message {
   hasHtmlBody: boolean;
   hasPlainTextBody: boolean;
   warnings: MessageWarning[];
+  spamScore?: number | null;
+  spamThreshold?: number | null;
+  isSpam?: boolean | null;
+  spamAction?: string | null;
+  spamRules?: string[] | null;
+  spamSymbols?: { name: string; score: number; description?: string }[] | null;
+  spamThresholds?: Record<string, number> | null;
   
 }
