@@ -45,4 +45,14 @@ public class ParameterTests
 
         Assert.Equal("value", p.Value);
     }
+
+    [Fact]
+    public void GetHashCode_EqualWithDifferentValueCase_SameHashCode()
+    {
+        Parameter a = new Parameter("KEYA", "VALUEA");
+        Parameter b = new Parameter("keya", "valuea");
+
+        Assert.Equal(a, b);
+        Assert.Equal(a.GetHashCode(), b.GetHashCode());
+    }
 }

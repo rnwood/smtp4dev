@@ -94,7 +94,7 @@ public sealed class Parameter : IEquatable<Parameter>
         unchecked
         {
             return ((Name != null ? Name.ToUpperInvariant().GetHashCode() : 0) * 397) ^
-                   (Value != null ? Value.GetHashCode() : 0);
+                   (Value != null ? Value.ToUpperInvariant().GetHashCode() : 0);
         }
     }
 }
