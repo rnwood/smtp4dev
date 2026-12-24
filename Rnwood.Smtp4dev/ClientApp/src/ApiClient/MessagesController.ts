@@ -198,7 +198,7 @@ export default class MessagesController {
         return `${this.apiBaseUrl}/${encodeURIComponent(id)}/grammar`;
     }
 
-    public async getMessageGrammar(id: string): Promise<{ lints: any[]; count: number }> {
+    public async getMessageGrammar(id: string): Promise<{ status?: string; error?: string | null; lints: any[]; count: number }> {
         return (await axios.get(this.getMessageGrammar_url(id), null || undefined)).data;
     }
 

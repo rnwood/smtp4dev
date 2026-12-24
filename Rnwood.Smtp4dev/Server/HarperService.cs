@@ -20,6 +20,8 @@ namespace Rnwood.Smtp4dev.Server
 
     public class HarperScanResult
     {
+        public string Status { get; set; } = "complete";
+        public string Error { get; set; }
         public List<HarperLint> Lints { get; set; } = new List<HarperLint>();
         public int Count { get; set; }
     }
@@ -64,13 +66,38 @@ namespace Rnwood.Smtp4dev.Server
 
         public async Task<HarperScanResult> CheckAsync(string text, string dialect = "american", CancellationToken cancellationToken = default)
         {
-            if (scanner == null || string.IsNullOrWhiteSpace(text))
+            if (scanner == null)
             {
-                return new HarperScanResult();
+                return new HarperScanResult
+                {
+                    Status = "unavailable",
+                    Error = "The bundled Harper WASI grammar runtime is not available."
+                };
             }
 
-            string json = await scanner.ScanAsync(text, dialect, cancellationToken).ConfigureAwait(false);
-            return ParseResponse(json);
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return new HarperScanResult { Status = "complete" };
+            }
+
+            try
+            {
+                string json = await scanner.ScanAsync(text, dialect, cancellationToken).ConfigureAwait(false);
+                return ParseResponse(json);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Harper WASI grammar check failed");
+                return new HarperScanResult
+                {
+                    Status = "failed",
+                    Error = ex.Message
+                };
+            }
         }
 
         internal static HarperScanResult ParseResponse(string json)

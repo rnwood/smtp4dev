@@ -15,6 +15,8 @@ The endpoint is also available to API consumers. Example response:
 
 ```json
 {
+  "status": "complete",
+  "error": null,
   "lints": [
     {
       "message": "Use `have` rather than `of` here.",
@@ -28,6 +30,8 @@ The endpoint is also available to API consumers. Example response:
   "count": 1
 }
 ```
+
+`status` is `complete` for a successful check, `unavailable` when the bundled Harper WASI runtime cannot be loaded (for example on a platform without Wasmtime native libraries or when the runtime asset is missing), or `failed` when the scanner errors; `error` contains details for non-complete statuses. The UI shows an explicit unavailable/error state instead of reporting a clean check in these cases.
 
 ## HTML compatibility and validation
 

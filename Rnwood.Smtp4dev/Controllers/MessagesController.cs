@@ -438,7 +438,11 @@ namespace Rnwood.Smtp4dev.Controllers
 
             if (harperService == null)
             {
-                return Ok(new HarperScanResult());
+                return Ok(new HarperScanResult
+                {
+                    Status = "unavailable",
+                    Error = "The bundled Harper WASI grammar runtime is not available."
+                });
             }
 
             var apiMessage = new ApiModel.Message(dbMessage);

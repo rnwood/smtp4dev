@@ -9,6 +9,8 @@
                 <span>Checking grammar...</span>
             </div>
             <el-alert v-else-if="error" type="error" title="Grammar check failed" :description="error" show-icon :closable="false" />
+            <el-alert v-else-if="status === 'unavailable'" type="info" title="Grammar checking is unavailable" :description="checkError || 'The bundled Harper WASI grammar runtime is not available.'" show-icon :closable="false" />
+            <el-alert v-else-if="status === 'failed'" type="error" title="Grammar check failed" :description="checkError" show-icon :closable="false" />
             <template v-else>
                 <el-alert v-if="lints.length === 0" type="success" title="No grammar issues found" show-icon :closable="false" />
                 <template v-else>
@@ -64,6 +66,8 @@
 
         loading = false;
         error: string | null = null;
+        status = "complete";
+        checkError: string | null = null;
         lints: GrammarLint[] = [];
         private requestId = 0;
 
@@ -86,17 +90,23 @@
             if (!message) {
                 this.lints = [];
                 this.error = null;
+                this.status = "complete";
+                this.checkError = null;
                 return;
             }
 
             const requestId = ++this.requestId;
             this.loading = true;
             this.error = null;
+            this.status = "complete";
+            this.checkError = null;
             this.lints = [];
 
             try {
                 const result = await new MessagesController().getMessageGrammar(message.id);
                 if (requestId === this.requestId) {
+                    this.status = result.status ?? "complete";
+                    this.checkError = result.error ?? null;
                     this.lints = result.lints ?? [];
                 }
             } catch (e: any) {

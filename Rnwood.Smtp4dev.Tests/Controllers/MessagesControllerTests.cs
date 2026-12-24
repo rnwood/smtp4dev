@@ -706,6 +706,7 @@ Test body content";
             var grammarScan = Assert.IsType<HarperScanResult>(grammarOk.Value);
             if (harperService.IsAvailable)
             {
+                Assert.Equal("complete", grammarScan.Status);
                 Assert.Contains(grammarScan.Lints, lint => lint.ProblemText.Equals("could of", StringComparison.OrdinalIgnoreCase));
             }
 
@@ -718,6 +719,24 @@ Test body content";
             var validationOk = Assert.IsType<OkObjectResult>(validationResult.Result);
             var validation = Assert.IsType<System.Text.Json.JsonElement>(validationOk.Value);
             Assert.True(validation.GetArrayLength() > 0);
+        }
+
+        [Fact]
+        public async Task GetMessageGrammar_WhenHarperUnavailable_ReturnsExplicitUnavailableStatus()
+        {
+            DbModel.Message testMessage = await GetTestMessage("grammar unavailable");
+            var messagesController = new MessagesController(
+                new TestMessagesRepository(testMessage),
+                null,
+                new MimeProcessingService());
+
+            var grammarResult = await messagesController.GetMessageGrammar(testMessage.Id);
+
+            var grammarOk = Assert.IsType<OkObjectResult>(grammarResult.Result);
+            var grammarScan = Assert.IsType<HarperScanResult>(grammarOk.Value);
+            Assert.Equal("unavailable", grammarScan.Status);
+            Assert.False(string.IsNullOrWhiteSpace(grammarScan.Error));
+            Assert.Empty(grammarScan.Lints);
         }
     }
 
