@@ -21,6 +21,7 @@ defmodule MailDemo.MixProject do
     [
       {:swoosh, "~> 1.16"},
       {:gen_smtp, "~> 1.2"},
+      {:hackney, "~> 1.20"},
       {:jason, "~> 1.4"}
     ]
   end

@@ -2,6 +2,11 @@ name: Test integration testing articles
 
 on:
   workflow_dispatch:
+    inputs:
+      slug:
+        description: 'Run only this fixture slug (leave empty for all)'
+        required: false
+        default: ''
   pull_request:
     paths:
       - 'site/testing/**'
@@ -25,6 +30,7 @@ concurrency:
 jobs:
   fixture:
     name: ${{ matrix.name }}
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.slug == '' || inputs.slug == matrix.slug }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
