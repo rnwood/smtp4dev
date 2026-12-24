@@ -68,7 +68,7 @@ namespace Rnwood.Smtp4dev.Controllers
         /// </summary>
         /// <param name="searchTerms">Case insensitive term to search for in subject, from, to, cc, body content, and attachment filenames</param>
         /// <param name="mailboxName">Mailbox name. If not specified, defaults to the mailboxName with name 'Default'</param>
-        /// <param name="folderName">Folder name (INBOX, Sent). If not specified, returns all messages in mailbox</param>
+        /// <param name="folderName">Folder name (for example INBOX or Sent). If not specified, defaults to INBOX.</param>
         /// <param name="sortColumn">Property name from response type to sort by</param>
         /// <param name="sortIsDescending">True if sort should be descending</param>
         /// <param name="page">Page number to retrieve</param>

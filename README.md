@@ -98,6 +98,8 @@ There are several fake SMTP servers available for development and testing. Here'
 
 ## Screenshots
 
+> **Note:** These screenshots are from an earlier UI build and illustrate the core views. The current interface also includes the **Server Log** tab, folder selector, EML import, updated settings/analysis views and additional preview controls. See the [Web Interface guide](https://smtp4dev.github.io/docs/web-interface/) for the current feature set.
+
 ### Main Message Interface
 The main interface showing received emails with sender, recipient, subject, and timestamps.
 ![Message List Interface](docs/message-list-interface.png)

@@ -80,7 +80,7 @@ Base path: `/api/Sessions`
 | Method and path | Purpose |
 |---|---|
 | `GET /api/Sessions?page=1&pageSize=5` | Paged SMTP session summaries sorted by `startDate` descending. Shape includes `clientAddress`, `clientName`, `numberOfMessages`, `id`, `endDate`, `startDate`, `terminatedWithError`, `size`, `hasWarnings`. |
-| `GET /api/Sessions/{id}` | Session detail: `id`, `clientAddress`, `clientName`, `errorType`, `startDate`, `error`, `warnings[]`. Note: requesting a nonexistent session id currently causes an unhandled server error rather than a clean 404. |
+| `GET /api/Sessions/{id}` | Session detail: `id`, `clientAddress`, `clientName`, `errorType`, `startDate`, `error`, `warnings[]`. Returns `404` if the session does not exist. |
 | `GET /api/Sessions/{id}/log` | Plain-text SMTP protocol log for a session. |
 | `DELETE /api/Sessions/{id}` | Delete one session. |
 | `DELETE /api/Sessions/*` | Delete all ended sessions. Active sessions remain. The `*` is literal; `DELETE /api/Sessions` returns `405`. |
@@ -134,7 +134,7 @@ await connection.start();
 
 - `400` — invalid input (for example invalid EML on import or a parse failure).
 - `401` — missing/invalid Basic credentials, or an attempt to change locked server settings.
-- `404` — missing message, part or session resource on most GET endpoints.
+- `404` — missing message, part or session resource on GET endpoints.
 - `405` — wrong method or a missing literal `*` on bulk delete routes.
 - `500` — relay not configured or relay send failure on `/send`, `/reply` and `/relay`; inspect the response/logs.
 

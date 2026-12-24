@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
@@ -47,10 +47,10 @@ namespace Rnwood.Smtp4dev.Controllers
         [HttpGet("{id}")]
         [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(ApiModel.Session), Description = "")]
         [SwaggerResponse(System.Net.HttpStatusCode.NotFound, typeof(void), Description = "If the session does not exist")]
-        public ApiModel.Session GetSession(Guid id)
+        public ActionResult<ApiModel.Session> GetSession(Guid id)
         {
             Session result = dbContext.Sessions.AsNoTracking().SingleOrDefault(m => m.Id == id);
-            return new ApiModel.Session(result);
+            return result == null ? NotFound() : new ApiModel.Session(result);
         }
 
         /// <summary>
@@ -62,10 +62,10 @@ namespace Rnwood.Smtp4dev.Controllers
         [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(string), Description = "")]
         [SwaggerResponse(System.Net.HttpStatusCode.NotFound, typeof(void), Description = "If the session does not exist")]
         [HttpGet("{id}/log")]
-        public string GetSessionLog(Guid id)
+        public ActionResult<string> GetSessionLog(Guid id)
         {
             Session result = dbContext.Sessions.AsNoTracking().SingleOrDefault(m => m.Id == id);
-            return result.Log;
+            return result == null ? NotFound() : result.Log;
         }
 
         /// <summary>
