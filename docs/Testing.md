@@ -1,165 +1,203 @@
 # Using smtp4dev in Automated Tests
 
-This guide covers different ways to integrate smtp4dev into your automated testing workflows for testing email functionality.
+This guide shows how to run smtp4dev for automated tests, read captured messages through the REST API or stdout, use SignalR notifications, and use Testcontainers. For the complete endpoint list and response fields, see the [REST API Reference](API.md) and [Configuration Reference](Configuration-Reference.md).
 
-## Table of Contents
+## Running smtp4dev and using the API
 
-- [Running smtp4dev and Using the API](#running-smtp4dev-and-using-the-api)
-- [Using SignalR for Real-time Updates](#using-signalr-for-real-time-updates)
-- [Testcontainers Examples](#testcontainers-examples)
-- [Direct SMTP Server Component Usage (.NET)](#direct-smtp-server-component-usage-net)
+### API response shape
 
-## Running smtp4dev and Using the API
+`GET /api/Messages` returns a **paged object**, not an array:
 
-### Starting smtp4dev Programmatically
+```json
+{
+  "results": [
+    {
+      "id": "0f5b4e4a-8a6f-4f3e-9f8a-4a6e0c6f1a2b",
+      "from": "test@example.com",
+      "to": ["recipient@example.com"],
+      "receivedDate": "2026-12-24T12:00:00Z",
+      "subject": "Test Email",
+      "attachmentCount": 0,
+      "isUnread": true,
+      "isRelayed": false,
+      "deliveredTo": ["recipient@example.com"],
+      "hasWarnings": false
+    }
+  ],
+  "currentPage": 1,
+  "pageSize": 50,
+  "pageCount": 1,
+  "rowCount": 1,
+  "firstRowOnPage": 1,
+  "lastRowOnPage": 1
+}
+```
 
-You can start smtp4dev as a separate process and interact with it via the REST API. This approach works with any programming language and testing framework.
+- Default `pageSize` is **5** and default mailbox/folder is `Default`/`INBOX`. Pass `?pageSize=50` (and `mailboxName`/`folderName` if needed) when polling tests.
+- Read the `results` array. JSON property names are camelCase.
+- Clear messages between tests with `DELETE /api/Messages/*` — the `*` is literal. `DELETE /api/Messages` returns `405 Method Not Allowed`.
+- Raw RFC822 source is `GET /api/Messages/{id}/raw`; decoded body is `/source`, `/plaintext` or `/html`.
+- All examples below use `--imapport=0 --pop3port=0`, which bind ephemeral ports rather than disabling IMAP/POP3. Use `--imapport= --pop3port=` (empty values) to disable them.
 
-#### .NET Example
+### Starting smtp4dev programmatically
+
+The simplest reliable approach is to start smtp4dev as a process, wait until `GET /api/Version` returns `200`, run the test, then terminate the process. For Docker/Testcontainers examples see [Testcontainers](#testcontainers-examples).
+
+#### .NET (xUnit)
+
+Add `System.Net.Http.Json` and use `JsonSerializerOptions { PropertyNameCaseInsensitive = true }` or match camelCase with `JsonPropertyName` attributes:
 
 ```csharp
 using System;
 using System.Diagnostics;
+using System.Linq;
 using System.Net.Http;
+using System.Net.Http.Json;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Xunit;
 
-public class EmailIntegrationTests : IDisposable
+public class EmailIntegrationTests : IAsyncLifetime
 {
-    private Process smtp4devProcess;
-    private HttpClient httpClient;
-    private readonly string baseUrl = "http://localhost:5000";
-    private readonly int smtpPort = 2525;
+    private Process smtp4devProcess = null!;
+    private HttpClient httpClient = null!;
+    private const string BaseUrl = "http://localhost:5000";
+    private const int SmtpPort = 2525;
 
-    public EmailIntegrationTests()
+    private sealed record PagedResult<T>(T[] Results, int CurrentPage, int PageSize, int RowCount);
+    private sealed record MessageSummary(Guid Id, string Subject, string From, string[] To);
+
+    public async Task InitializeAsync()
     {
-        // Start smtp4dev process
-        smtp4devProcess = new Process
+        smtp4devProcess = Process.Start(new ProcessStartInfo
         {
-            StartInfo = new ProcessStartInfo
+            FileName = "smtp4dev",
+            Arguments = $"--urls={BaseUrl} --smtpport={SmtpPort} --imapport=0 --pop3port=0 --db= --nousersettings",
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        })!;
+
+        httpClient = new HttpClient { BaseAddress = new Uri(BaseUrl) };
+        for (var i = 0; i < 50; i++)
+        {
+            try
             {
-                FileName = "dotnet",
-                Arguments = $"run --project path/to/Rnwood.Smtp4dev.csproj --urls={baseUrl} --smtpport={smtpPort} --imapport=1143 --db= --nousersettings",
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true
+                if ((await httpClient.GetAsync("/api/Version")).IsSuccessStatusCode) return;
             }
-        };
-        
-        smtp4devProcess.Start();
-        
-        // Wait for smtp4dev to start (you may want to implement a more robust waiting mechanism)
-        Task.Delay(5000).Wait();
-        
-        httpClient = new HttpClient { BaseAddress = new Uri(baseUrl) };
+            catch (HttpRequestException) { }
+            await Task.Delay(200);
+        }
+        throw new TimeoutException("smtp4dev did not start");
     }
 
     [Fact]
     public async Task SendEmail_ShouldAppearInAPI()
     {
-        // Send email via SMTP
-        using var smtpClient = new System.Net.Mail.SmtpClient("localhost", smtpPort);
-        var message = new System.Net.Mail.MailMessage(
-            from: "test@example.com",
-            to: "recipient@example.com",
-            subject: "Test Email",
-            body: "This is a test email");
-        
-        await smtpClient.SendMailAsync(message);
+        (await httpClient.DeleteAsync("/api/Messages/*")).EnsureSuccessStatusCode();
 
-        // Wait a moment for processing
-        await Task.Delay(1000);
+        using var smtpClient = new System.Net.Mail.SmtpClient("localhost", SmtpPort);
+        await smtpClient.SendMailAsync(new System.Net.Mail.MailMessage(
+            "test@example.com", "recipient@example.com", "Test Email", "This is a test email"));
 
-        // Retrieve messages via API
-        var response = await httpClient.GetAsync("/api/messages");
-        response.EnsureSuccessStatusCode();
-        
-        var json = await response.Content.ReadAsStringAsync();
-        var messages = JsonSerializer.Deserialize<MessageSummary[]>(json);
-        
-        Assert.NotEmpty(messages);
-        Assert.Equal("Test Email", messages[0].Subject);
+        var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+        PagedResult<MessageSummary>? page = null;
+        for (var i = 0; i < 25; i++)
+        {
+            page = await httpClient.GetFromJsonAsync<PagedResult<MessageSummary>>(
+                "/api/Messages?pageSize=50", options);
+            if (page?.Results.Any(m => m.Subject == "Test Email") == true) break;
+            await Task.Delay(200);
+        }
+
+        Assert.NotNull(page);
+        var message = Assert.Single(page!.Results, m => m.Subject == "Test Email");
+        Assert.Equal("test@example.com", message.From);
+        var raw = await httpClient.GetStringAsync($"/api/Messages/{message.Id}/raw");
+        Assert.Contains("Test Email", raw);
     }
 
-    public void Dispose()
+    public Task DisposeAsync()
     {
         httpClient?.Dispose();
-        smtp4devProcess?.Kill();
+        if (smtp4devProcess is { HasExited: false }) smtp4devProcess.Kill(entireProcessTree: true);
         smtp4devProcess?.Dispose();
+        return Task.CompletedTask;
     }
-}
-
-public class MessageSummary
-{
-    public string Subject { get; set; }
-    public string From { get; set; }
-    public string To { get; set; }
-    public DateTime ReceivedDate { get; set; }
 }
 ```
 
-#### Node.js/JavaScript Example
+The same pattern works with a published `smtp4dev.exe` or `dotnet Rnwood.Smtp4dev.dll` by changing `FileName`/`Arguments`; avoid `dotnet run` waiting for a build in timing-sensitive tests.
+
+#### Node.js / JavaScript (Jest or Vitest)
 
 ```javascript
-const { spawn } = require('child_process');
-const axios = require('axios');
-const nodemailer = require('nodemailer');
+const { spawn } = require("node:child_process");
+const axios = require("axios");
+const nodemailer = require("nodemailer");
 
-describe('Email Integration Tests', () => {
-    let smtp4devProcess;
-    const baseUrl = 'http://localhost:5000';
-    const smtpPort = 2525;
+const baseUrl = "http://localhost:5000";
+const smtpPort = 2525;
+let smtp4devProcess;
 
-    beforeAll(async () => {
-        // Start smtp4dev
-        smtp4devProcess = spawn('dotnet', [
-            'run', 
-            '--project', 'path/to/Rnwood.Smtp4dev.csproj',
-            '--urls', baseUrl,
-            '--smtpport', smtpPort.toString(),
-            '--imapport', '1143',
-            '--db', '',
-            '--nousersettings'
-        ]);
+async function waitForApi() {
+  for (let i = 0; i < 50; i++) {
+    try {
+      await axios.get(`${baseUrl}/api/Version`);
+      return;
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  }
+  throw new Error("smtp4dev did not start");
+}
 
-        // Wait for startup
-        await new Promise(resolve => setTimeout(resolve, 5000));
-    });
+beforeAll(async () => {
+  smtp4devProcess = spawn("smtp4dev", [
+    `--urls=${baseUrl}`,
+    `--smtpport=${smtpPort}`,
+    "--imapport=0",
+    "--pop3port=0",
+    "--db=",
+    "--nousersettings"
+  ]);
+  await waitForApi();
+});
 
-    afterAll(() => {
-        if (smtp4devProcess) {
-            smtp4devProcess.kill();
-        }
-    });
+afterAll(() => {
+  smtp4devProcess?.kill();
+});
 
-    test('should capture sent email', async () => {
-        // Send email via SMTP
-        const transporter = nodemailer.createTransporter({
-            host: 'localhost',
-            port: smtpPort,
-            secure: false
-        });
+test("captures sent email", async () => {
+  await axios.delete(`${baseUrl}/api/Messages/*`);
 
-        await transporter.sendMail({
-            from: 'test@example.com',
-            to: 'recipient@example.com',
-            subject: 'Test Email',
-            text: 'This is a test email'
-        });
+  const transporter = nodemailer.createTransport({
+    host: "localhost",
+    port: smtpPort,
+    secure: false
+  });
 
-        // Wait for processing
-        await new Promise(resolve => setTimeout(resolve, 1000));
+  await transporter.sendMail({
+    from: "test@example.com",
+    to: "recipient@example.com",
+    subject: "Test Email",
+    text: "This is a test email"
+  });
 
-        // Check API
-        const response = await axios.get(`${baseUrl}/api/messages`);
-        expect(response.data).toHaveLength(1);
-        expect(response.data[0].subject).toBe('Test Email');
-    });
+  let captured;
+  for (let i = 0; i < 25 && !captured; i++) {
+    const response = await axios.get(`${baseUrl}/api/Messages?pageSize=50`);
+    captured = response.data.results.find((m) => m.subject === "Test Email");
+    if (!captured) await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+
+  expect(captured).toBeDefined();
+  const raw = await axios.get(`${baseUrl}/api/Messages/${captured.id}/raw`);
+  expect(raw.data).toContain("Test Email");
 });
 ```
 
-#### Python Example
+#### Python (pytest or unittest)
 
 ```python
 import subprocess
@@ -167,837 +205,438 @@ import time
 import requests
 import smtplib
 from email.mime.text import MIMEText
-import unittest
 
-class EmailIntegrationTests(unittest.TestCase):
-    
-    def setUp(self):
-        # Start smtp4dev
-        self.smtp4dev_process = subprocess.Popen([
-            'dotnet', 'run',
-            '--project', 'path/to/Rnwood.Smtp4dev.csproj',
-            '--urls', 'http://localhost:5000',
-            '--smtpport', '2525',
-            '--imapport', '1143',
-            '--db', '',
-            '--nousersettings'
+class EmailIntegrationTests:
+    @classmethod
+    def setup_class(cls):
+        cls.base_url = "http://localhost:5000"
+        cls.smtp_port = 2525
+        cls.process = subprocess.Popen([
+            "smtp4dev",
+            f"--urls={cls.base_url}",
+            f"--smtpport={cls.smtp_port}",
+            "--imapport=0",
+            "--pop3port=0",
+            "--db=",
+            "--nousersettings",
         ])
-        
-        # Wait for startup
-        time.sleep(5)
-        
-        self.base_url = 'http://localhost:5000'
-        self.smtp_port = 2525
+        for _ in range(50):
+            try:
+                if requests.get(f"{cls.base_url}/api/Version", timeout=1).ok:
+                    return
+            except requests.RequestException:
+                pass
+            time.sleep(0.2)
+        raise RuntimeError("smtp4dev did not start")
 
-    def tearDown(self):
-        if self.smtp4dev_process:
-            self.smtp4dev_process.terminate()
+    @classmethod
+    def teardown_class(cls):
+        cls.process.terminate()
+        cls.process.wait(timeout=10)
 
     def test_send_email_appears_in_api(self):
-        # Send email via SMTP
-        msg = MIMEText('This is a test email')
-        msg['Subject'] = 'Test Email'
-        msg['From'] = 'test@example.com'
-        msg['To'] = 'recipient@example.com'
+        requests.delete(f"{self.base_url}/api/Messages/*", timeout=5).raise_for_status()
 
-        with smtplib.SMTP('localhost', self.smtp_port) as smtp:
+        msg = MIMEText("This is a test email")
+        msg["Subject"] = "Test Email"
+        msg["From"] = "test@example.com"
+        msg["To"] = "recipient@example.com"
+        with smtplib.SMTP("localhost", self.smtp_port) as smtp:
             smtp.send_message(msg)
 
-        # Wait for processing
-        time.sleep(1)
-
-        # Check API
-        response = requests.get(f'{self.base_url}/api/messages')
-        messages = response.json()
-        
-        self.assertEqual(len(messages), 1)
-        self.assertEqual(messages[0]['subject'], 'Test Email')
+        captured = None
+        for _ in range(25):
+            page = requests.get(f"{self.base_url}/api/Messages?pageSize=50", timeout=5).json()
+            captured = next((m for m in page["results"] if m["subject"] == "Test Email"), None)
+            if captured:
+                break
+            time.sleep(0.2)
+        assert captured is not None
+        raw = requests.get(f"{self.base_url}/api/Messages/{captured['id']}/raw", timeout=5).text
+        assert "Test Email" in raw
 ```
 
-### API Endpoints
+### Authentication in tests
 
-The smtp4dev API provides several useful endpoints for testing:
+If `WebAuthenticationRequired=true` is enabled, pass HTTP Basic credentials on every API request, for example `httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes("user:pass")))`, `axios.create({ auth: { username, password } })`, or `requests.get(url, auth=("user", "pass"))`. Add `accessTokenFactory: () => btoa("user:pass")` (Node) or `options.AccessTokenProvider = () => Task.FromResult("base64(user:pass)")` with `WithUrl(..., o => o.HttpMessageHandlerFactory = ...)` in SignalR when authentication is enabled; see your SignalR client version docs. In tests, running on localhost without web authentication is simpler.
 
-- `GET /api/messages` - Get all messages
-- `GET /api/messages/{id}` - Get specific message details
-- `GET /api/messages/{id}/source` - Get raw message source
-- `GET /api/messages/{id}/part/{partid}/content` - Get message part content
-- `DELETE /api/messages` - Delete all messages
-- `DELETE /api/messages/{id}` - Delete specific message
-- `GET /api/sessions` - Get SMTP sessions
-- `DELETE /api/sessions` - Delete all sessions
+## Using SignalR for real-time updates
 
-For complete API documentation, visit `<smtp4devurl>/api` when smtp4dev is running.
+The hub is at `/hubs/notifications`. Events: `messageschanged` (mailbox name argument), `folderschanged` (mailbox name), `serverchanged`, `sessionschanged`, `sessionupdated` (session GUID), `mailboxeschanged` and `serverlogreceived` (log entry).
 
-## Using SignalR for Real-time Updates
+### .NET SignalR client
 
-smtp4dev provides SignalR notifications for real-time updates when messages arrive.
-
-### .NET SignalR Client Example
+Add `Microsoft.AspNetCore.SignalR.Client` and use:
 
 ```csharp
 using Microsoft.AspNetCore.SignalR.Client;
-using System;
-using System.Threading.Tasks;
 
-public class RealtimeEmailMonitor : IAsyncDisposable
+var connection = new HubConnectionBuilder()
+    .WithUrl("http://localhost:5000/hubs/notifications")
+    .Build();
+
+connection.On<string>("messageschanged", mailbox =>
 {
-    private HubConnection connection;
+    Console.WriteLine($"Messages changed in mailbox: {mailbox}");
+});
 
-    public async Task StartAsync(string baseUrl)
-    {
-        connection = new HubConnectionBuilder()
-            .WithUrl($"{baseUrl}/hubs/notifications")
-            .Build();
-
-        // Subscribe to message notifications
-        connection.On<string>("messageschanged", mailbox =>
-        {
-            Console.WriteLine($"New messages in mailbox: {mailbox}");
-            // Handle new messages
-        });
-
-        // Subscribe to session notifications
-        connection.On("sessionschanged", () =>
-        {
-            Console.WriteLine("SMTP sessions changed");
-            // Handle session changes
-        });
-
-        await connection.StartAsync();
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        if (connection != null)
-        {
-            await connection.DisposeAsync();
-        }
-    }
-}
-
-// Usage in tests
-[Fact]
-public async Task Test_RealtimeNotifications()
+connection.On("sessionschanged", () =>
 {
-    var monitor = new RealtimeEmailMonitor();
-    await monitor.StartAsync("http://localhost:5000");
+    Console.WriteLine("SMTP sessions changed");
+});
 
-    // Send email and wait for notification
-    // Your email sending code here
-    
-    await monitor.DisposeAsync();
-}
+await connection.StartAsync();
+// ... send email ...
+await connection.DisposeAsync();
 ```
 
-### JavaScript SignalR Client Example
+### JavaScript SignalR client
 
 ```javascript
-const signalR = require('@microsoft/signalr');
+const signalR = require("@microsoft/signalr");
 
-class RealtimeEmailMonitor {
-    constructor(baseUrl) {
-        this.connection = new signalR.HubConnectionBuilder()
-            .withUrl(`${baseUrl}/hubs/notifications`)
-            .build();
-    }
+const connection = new signalR.HubConnectionBuilder()
+  .withUrl("http://localhost:5000/hubs/notifications")
+  .build();
 
-    async start() {
-        // Subscribe to notifications
-        this.connection.on('messageschanged', (mailbox) => {
-            console.log(`New messages in mailbox: ${mailbox}`);
-        });
-
-        this.connection.on('sessionschanged', () => {
-            console.log('SMTP sessions changed');
-        });
-
-        await this.connection.start();
-    }
-
-    async stop() {
-        await this.connection.stop();
-    }
-}
-
-// Usage in tests
-test('should receive real-time notifications', async () => {
-    const monitor = new RealtimeEmailMonitor('http://localhost:5000');
-    await monitor.start();
-
-    // Send email and wait for notification
-    // Your test code here
-
-    await monitor.stop();
+connection.on("messageschanged", (mailbox) => {
+  console.log("Messages changed in mailbox:", mailbox);
 });
+connection.on("sessionschanged", () => {
+  console.log("SMTP sessions changed");
+});
+
+await connection.start();
+// ... send email ...
+await connection.stop();
 ```
 
-## Testcontainers Examples
+## Testcontainers examples
 
-Testcontainers provides a clean way to run smtp4dev in containers for testing across multiple languages.
+Testcontainers starts `rnwood/smtp4dev:v3` in Docker. Publish the web port and the SMTP port; the examples poll the API for up to a few seconds. Remember to delete messages with `DELETE /api/Messages/*` between tests.
 
 ### .NET Testcontainers
 
-First, install the Testcontainers NuGet package:
+Install the `Testcontainers` NuGet package (the container builder API varies slightly between Testcontainers versions):
 
 ```xml
-<PackageReference Include="Testcontainers" Version="3.0.0" />
+<PackageReference Include="Testcontainers" Version="4.*" />
 ```
 
 ```csharp
-using Testcontainers.Containers;
-using System.Net.Http;
-using System.Threading.Tasks;
+using DotNet.Testcontainers.Builders;
+using DotNet.Testcontainers.Containers;
+using System.Linq;
+using System.Net.Http.Json;
+using System.Text.Json;
 using Xunit;
 
 public class SmtpTestcontainersTests : IAsyncLifetime
 {
-    private IContainer smtp4devContainer;
-    private HttpClient httpClient;
-    private string baseUrl;
+    private IContainer smtp4dev = null!;
+    private HttpClient http = null!;
+    private string baseUrl = null!;
     private int smtpPort;
+
+    private sealed record PagedResult<T>(T[] Results);
+    private sealed record MessageSummary(string Subject);
 
     public async Task InitializeAsync()
     {
-        smtp4devContainer = new ContainerBuilder()
+        smtp4dev = new ContainerBuilder()
             .WithImage("rnwood/smtp4dev:v3")
             .WithPortBinding(80, true)
             .WithPortBinding(25, true)
-            .WithPortBinding(143, true)
             .WithEnvironment("ServerOptions__Urls", "http://*:80")
             .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(r => r.ForPort(80)))
             .Build();
 
-        await smtp4devContainer.StartAsync();
-
-        var webPort = smtp4devContainer.GetMappedPublicPort(80);
-        smtpPort = smtp4devContainer.GetMappedPublicPort(25);
-        baseUrl = $"http://localhost:{webPort}";
-        
-        httpClient = new HttpClient { BaseAddress = new Uri(baseUrl) };
+        await smtp4dev.StartAsync();
+        baseUrl = $"http://localhost:{smtp4dev.GetMappedPublicPort(80)}";
+        smtpPort = smtp4dev.GetMappedPublicPort(25);
+        http = new HttpClient { BaseAddress = new Uri(baseUrl) };
     }
 
     [Fact]
-    public async Task TestEmailCapture()
+    public async Task CapturesEmail()
     {
-        // Send email via SMTP
-        using var smtpClient = new System.Net.Mail.SmtpClient("localhost", smtpPort);
-        var message = new System.Net.Mail.MailMessage(
-            "test@example.com", 
-            "recipient@example.com", 
-            "Test Subject", 
-            "Test Body");
-        
-        await smtpClient.SendMailAsync(message);
+        await http.DeleteAsync("/api/Messages/*");
+        using var smtp = new System.Net.Mail.SmtpClient("localhost", smtpPort);
+        await smtp.SendMailAsync(new System.Net.Mail.MailMessage(
+            "test@example.com", "recipient@example.com", "Test Subject", "Test Body"));
 
-        // Wait and check API
-        await Task.Delay(1000);
-        var response = await httpClient.GetAsync("/api/messages");
-        var content = await response.Content.ReadAsStringAsync();
-        
-        Assert.Contains("Test Subject", content);
+        var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+        PagedResult<MessageSummary>? page = null;
+        for (var i = 0; i < 25; i++)
+        {
+            page = await http.GetFromJsonAsync<PagedResult<MessageSummary>>(
+                "/api/Messages?pageSize=50", options);
+            if (page?.Results.Any(m => m.Subject == "Test Subject") == true) break;
+            await Task.Delay(200);
+        }
+        Assert.Contains(page!.Results, m => m.Subject == "Test Subject");
     }
 
     public async Task DisposeAsync()
     {
-        httpClient?.Dispose();
-        if (smtp4devContainer != null)
-        {
-            await smtp4devContainer.DisposeAsync();
-        }
+        http?.Dispose();
+        if (smtp4dev != null) await smtp4dev.DisposeAsync();
     }
-
-## Capturing raw messages via stdout (--delivertostdout)
-
-For CI and automated tests you can have smtp4dev write the raw message bytes it receives to stdout so your test harness can capture and inspect them directly.
-
-How it works
-- Use `--delivertostdout` to specify either `*` (all mailboxes) or a comma-separated list of mailbox names (case-insensitive). The server checks the configured mailbox name for each delivered message and, when matched, writes the message's raw bytes to stdout.
-- Each message written to stdout is wrapped with clear ASCII delimiters to make parsing simple:
-
-```
---- BEGIN SMTP4DEV MESSAGE ---
-<raw message content (bytes)>
---- END SMTP4DEV MESSAGE ---
-```
-
-- The server writes the message bytes directly to the stdout stream (so attachments and binary content are preserved). The delimiters are written using normal Console.WriteLine calls.
-- When `--delivertostdout` is used the application logs and diagnostics should be captured from stderr (the default Serilog console configuration writes application logs to stderr), ensuring stdout contains only message content.
-
-Exit after N messages
-- Use `--exitafter=<n>` to make smtp4dev automatically exit once it has delivered `n` messages to stdout. This is intended for short-lived test runs where you start smtp4dev, send test emails, and wait for the process to exit.
-- The server tracks the number of messages written to stdout and, when the configured threshold is reached, schedules an orderly exit (Environment.Exit(0)) after a short delay to allow output to flush.
-
-Important notes and examples
-- `--delivertostdout` accepts `*` or a list of mailbox names: `--delivertostdout="*"` or `--delivertostdout="Sales,Support"`.
-- `--exitafter` only counts messages that were actually delivered to stdout (i.e. matched by `--delivertostdout`).
-- Because the raw bytes are written to stdout, redirect stdout to a file to capture messages and keep stderr for logs:
-
-```powershell
-# Capture all messages and logs separately (Windows PowerShell syntax)
-dotnet run --project Rnwood.Smtp4dev/Rnwood.Smtp4dev.csproj --delivertostdout="*" --exitafter=3 --smtpport=2525 --imapport=0 --pop3port=0 > captured-emails.txt 2> logs.txt
-```
-
-- Example for a single mailbox only:
-
-```powershell
-dotnet run --project Rnwood.Smtp4dev/Rnwood.Smtp4dev.csproj --mailbox="Sales=*sales*@*" --delivertostdout="Sales" --smtpport=2525 > sales-messages.txt 2> logs.txt
-```
-
-- When parsing the captured file, split on the delimiter lines (`--- BEGIN SMTP4DEV MESSAGE ---` / `--- END SMTP4DEV MESSAGE ---`) to extract each message's raw content.
-- The server uses a short delay before exiting to allow output buffers to flush; exit code will be `0` on normal shutdown triggered by `--exitafter`.
-
-Concurrency and reliability
-- Writing to stdout is synchronized internally to avoid interleaving when multiple messages arrive concurrently.
-- The count used by `--exitafter` is updated under the same lock that writes the message, so the exit threshold is reliable even under concurrent deliveries.
-
-Use cases
-- CI jobs that send a fixed number of test emails and then examine the captured files
-- Scripts that need to extract raw MIME messages for downstream processing or assertions
-
-Parsing captured output
------------------------
-
-Here are a few small examples that show how to remove the delimiters and split the captured output into individual raw messages. Each example writes each message to a separate `.eml` file.
-
-PowerShell (simple, text-oriented):
-
-```powershell
-# Reads the captured file as text and splits on the begin delimiter.
-$content = Get-Content -Raw -Encoding UTF8 'captured-emails.txt'
-$parts = $content -split '--- BEGIN SMTP4DEV MESSAGE ---' | Where-Object { $_.Trim() -ne '' }
-$i = 1
-foreach ($part in $parts) {
-    $msg = ($part -split '--- END SMTP4DEV MESSAGE ---')[0].TrimStart("`r`n")
-    [System.IO.File]::WriteAllText("message_$i.eml", $msg, [System.Text.Encoding]::UTF8)
-    $i++
-}
-
-# Note: this approach treats the captured file as UTF-8 text. For fully binary-safe handling use the Python or Node.js examples below.
-```
-
-Python (binary-safe):
-
-```python
-begin = b"--- BEGIN SMTP4DEV MESSAGE ---\n"
-end = b"--- END SMTP4DEV MESSAGE ---\n"
-
-with open('captured-emails.txt', 'rb') as f:
-    data = f.read()
-
-messages = []
-start = 0
-while True:
-    i = data.find(begin, start)
-    if i == -1:
-        break
-    j = data.find(end, i + len(begin))
-    if j == -1:
-        break
-    msg = data[i + len(begin):j]
-    messages.append(msg)
-    start = j + len(end)
-
-for idx, msg in enumerate(messages, start=1):
-    with open(f'message_{idx}.eml', 'wb') as out:
-        out.write(msg)
-```
-
-Node.js (binary-safe):
-
-```javascript
-const fs = require('fs');
-const begin = Buffer.from('--- BEGIN SMTP4DEV MESSAGE ---\n');
-const end = Buffer.from('--- END SMTP4DEV MESSAGE ---\n');
-const data = fs.readFileSync('captured-emails.txt');
-
-let start = 0;
-let idx = 1;
-while (true) {
-  const i = data.indexOf(begin, start);
-  if (i === -1) break;
-  const j = data.indexOf(end, i + begin.length);
-  if (j === -1) break;
-  const msg = data.slice(i + begin.length, j);
-  fs.writeFileSync(`message_${idx}.eml`, msg);
-  idx++;
-  start = j + end.length;
 }
 ```
 
-}
-```
+If your Testcontainers version uses the v3 API, keep `using Testcontainers.Containers;` and `new ContainerBuilder().WithImage(...)...` instead; the container image, environment variable and HTTP assertion are unchanged.
 
 ### Java Testcontainers
 
-Add the Testcontainers dependency to your `pom.xml`:
-
-```xml
-<dependency>
-    <groupId>org.testcontainers</groupId>
-    <artifactId>testcontainers</artifactId>
-    <version>1.19.0</version>
-    <scope>test</scope>
-</dependency>
-```
+With JUnit 5, `org.testcontainers:testcontainers` and Jakarta Mail:
 
 ```java
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.AfterEach;
-
-import javax.mail.*;
-import javax.mail.internet.InternetAddress;
-import javax.mail.internet.MimeMessage;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.net.URI;
-import java.util.Properties;
+import java.net.http.*;
+import java.time.Duration;
 
-public class SmtpTestcontainersTest {
-    
-    private GenericContainer<?> smtp4dev;
-    private HttpClient httpClient;
-    private String baseUrl;
-    private int smtpPort;
+var smtp4dev = new GenericContainer<>("rnwood/smtp4dev:v3")
+    .withExposedPorts(80, 25)
+    .withEnv("ServerOptions__Urls", "http://*:80")
+    .waitingFor(Wait.forHttp("/api/Version").forPort(80).withStartupTimeout(Duration.ofSeconds(30)));
+smtp4dev.start();
+String baseUrl = "http://localhost:" + smtp4dev.getMappedPort(80);
+int smtpPort = smtp4dev.getMappedPort(25);
 
-    @BeforeEach
-    void setUp() {
-        smtp4dev = new GenericContainer<>("rnwood/smtp4dev:v3")
-                .withExposedPorts(80, 25, 143)
-                .withEnv("ServerOptions__Urls", "http://*:80")
-                .waitingFor(Wait.forHttp("/").forPort(80));
-        
-        smtp4dev.start();
-        
-        int webPort = smtp4dev.getMappedPort(80);
-        smtpPort = smtp4dev.getMappedPort(25);
-        baseUrl = "http://localhost:" + webPort;
-        
-        httpClient = HttpClient.newHttpClient();
-    }
-
-    @Test
-    void testEmailCapture() throws Exception {
-        // Send email via SMTP
-        Properties props = new Properties();
-        props.put("mail.smtp.host", "localhost");
-        props.put("mail.smtp.port", smtpPort);
-        
-        Session session = Session.getDefaultInstance(props);
-        MimeMessage message = new MimeMessage(session);
-        message.setFrom(new InternetAddress("test@example.com"));
-        message.addRecipient(Message.RecipientType.TO, new InternetAddress("recipient@example.com"));
-        message.setSubject("Test Subject");
-        message.setText("Test Body");
-        
-        Transport.send(message);
-        
-        // Wait and check API
-        Thread.sleep(1000);
-        HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(baseUrl + "/api/messages"))
-                .build();
-        
-        HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-        assert response.body().contains("Test Subject");
-    }
-
-    @AfterEach
-    void tearDown() {
-        if (smtp4dev != null) {
-            smtp4dev.stop();
-        }
-    }
-}
+// Send mail using JavaMail/your SMTP code to localhost:smtpPort.
+// Poll GET /api/Messages?pageSize=50 and read the "results" JSON array.
+// Clear with DELETE /api/Messages/*
+smtp4dev.stop();
 ```
 
 ### Python Testcontainers
 
-Install the testcontainers package:
-
-```bash
-pip install testcontainers
-```
-
 ```python
-import unittest
-import time
-import requests
-import smtplib
-from email.mime.text import MIMEText
 from testcontainers.generic import GenericContainer
+import requests
 
-class SmtpTestcontainersTests(unittest.TestCase):
-    
-    def setUp(self):
-        self.smtp4dev = GenericContainer("rnwood/smtp4dev:v3") \
-            .with_exposed_ports(80, 25, 143) \
-            .with_env("ServerOptions__Urls", "http://*:80")
-        
-        self.smtp4dev.start()
-        
-        self.web_port = self.smtp4dev.get_exposed_port(80)
-        self.smtp_port = self.smtp4dev.get_exposed_port(25)
-        self.base_url = f"http://localhost:{self.web_port}"
-
-    def tearDown(self):
-        self.smtp4dev.stop()
-
-    def test_email_capture(self):
-        # Send email via SMTP
-        msg = MIMEText('Test Body')
-        msg['Subject'] = 'Test Subject'
-        msg['From'] = 'test@example.com'
-        msg['To'] = 'recipient@example.com'
-
-        with smtplib.SMTP('localhost', self.smtp_port) as smtp:
-            smtp.send_message(msg)
-
-        # Wait and check API
-        time.sleep(1)
-        response = requests.get(f'{self.base_url}/api/messages')
-        self.assertIn('Test Subject', response.text)
+smtp4dev = GenericContainer("rnwood/smtp4dev:v3").with_exposed_ports(80, 25)
+smtp4dev.with_env("ServerOptions__Urls", "http://*:80")
+smtp4dev.start()
+try:
+    base_url = f"http://localhost:{smtp4dev.get_exposed_port(80)}"
+    smtp_port = smtp4dev.get_exposed_port(25)
+    requests.delete(f"{base_url}/api/Messages/*", timeout=5)
+    # Send mail with smtplib to localhost:smtp_port, then:
+    messages = requests.get(f"{base_url}/api/Messages?pageSize=50", timeout=5).json()["results"]
+    assert any(m["subject"] == "Test Subject" for m in messages)
+finally:
+    smtp4dev.stop()
 ```
 
 ### Go Testcontainers
 
 ```go
-package main
+package tests
 
 import (
     "context"
     "fmt"
+    "io"
     "net/http"
-    "net/smtp"
     "testing"
     "time"
-    
+
     "github.com/testcontainers/testcontainers-go"
     "github.com/testcontainers/testcontainers-go/wait"
 )
 
-func TestSmtpWithTestcontainers(t *testing.T) {
+func TestSmtp4dev(t *testing.T) {
     ctx := context.Background()
-    
-    req := testcontainers.ContainerRequest{
-        Image:        "rnwood/smtp4dev:v3",
-        ExposedPorts: []string{"80/tcp", "25/tcp", "143/tcp"},
-        Env: map[string]string{
-            "ServerOptions__Urls": "http://*:80",
+    c, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+        ContainerRequest: testcontainers.ContainerRequest{
+            Image:        "rnwood/smtp4dev:v3",
+            ExposedPorts: []string{"80/tcp", "25/tcp"},
+            Env:          map[string]string{"ServerOptions__Urls": "http://*:80"},
+            WaitingFor:   wait.ForHTTP("/api/Version").WithPort("80/tcp").WithStartupTimeout(30 * time.Second),
         },
-        WaitingFor: wait.ForHTTP("/").WithPort("80/tcp"),
-    }
-    
-    container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
-        ContainerRequest: req,
-        Started:          true,
+        Started: true,
     })
     if err != nil {
         t.Fatal(err)
     }
-    defer container.Terminate(ctx)
-    
-    webPort, err := container.MappedPort(ctx, "80")
+    defer c.Terminate(ctx)
+
+    webPort, err := c.MappedPort(ctx, "80")
     if err != nil {
         t.Fatal(err)
     }
-    
-    smtpPort, err := container.MappedPort(ctx, "25")
+    smtpPort, err := c.MappedPort(ctx, "25")
     if err != nil {
         t.Fatal(err)
     }
-    
     baseURL := fmt.Sprintf("http://localhost:%s", webPort.Port())
-    
-    // Send email via SMTP
-    auth := smtp.PlainAuth("", "", "", "localhost")
-    to := []string{"recipient@example.com"}
-    msg := []byte("To: recipient@example.com\r\n" +
-        "Subject: Test Subject\r\n" +
-        "\r\n" +
-        "Test Body\r\n")
-    
-    err = smtp.SendMail(fmt.Sprintf("localhost:%s", smtpPort.Port()), auth, "test@example.com", to, msg)
-    if err != nil {
-        t.Fatal(err)
-    }
-    
-    // Wait and check API
-    time.Sleep(1 * time.Second)
-    resp, err := http.Get(baseURL + "/api/messages")
+    smtpAddress := fmt.Sprintf("localhost:%s", smtpPort.Port())
+
+    // Send an email to smtpAddress using net/smtp or your SMTP client.
+    // Then poll:
+    resp, err := http.Get(baseURL + "/api/Messages?pageSize=50")
     if err != nil {
         t.Fatal(err)
     }
     defer resp.Body.Close()
-    
-    // Check response contains expected content
-    // Add your assertions here
+    body, _ := io.ReadAll(resp.Body)
+    t.Logf("smtp4dev API response: %s", body)
 }
 ```
 
-## Direct SMTP Server Component Usage (.NET)
+## Capturing raw messages via stdout (`--delivertostdout`)
 
-For .NET applications, you can use the SMTP server component directly without running the full smtp4dev application.
+For CI and short-lived tests you can have smtp4dev write raw message bytes to stdout and exit after a set number of messages. Use **empty** IMAP/POP3 ports to disable those listeners.
 
-### Installing the SMTP Server Package
-
-Add the SMTP server package to your test project:
-
-```xml
-<PackageReference Include="Rnwood.SmtpServer" Version="[latest-version]" />
+```bash
+smtp4dev --delivertostdout="*" --exitafter=3 --smtpport=2525 --imapport="" --pop3port="" > captured-emails.txt 2> logs.txt
 ```
 
-### Basic Usage
+- `--delivertostdout="*"` captures all mailboxes; `--delivertostdout="Sales,Support"` captures only named mailboxes (case-insensitive).
+- `--exitafter=N` exits after `N` messages have been written to stdout (only messages matching `DeliverToStdout` count).
+- When the flag is supplied on the command line, smtp4dev redirects console diagnostics/logs to stderr. If you enable `DeliverToStdout` only via `appsettings.json` or environment variables, log output may still appear on stdout; use the CLI flag for clean capture.
+- The format is:
+
+```text
+--- BEGIN SMTP4DEV MESSAGE ---
+<raw message bytes>
+--- END SMTP4DEV MESSAGE ---
+```
+
+Binary/8-bit content is preserved between the delimiters. Message blocks are separated by a newline. Parse bytes, not decoded text, if messages may contain binary attachments. Example Node.js parser:
+
+```javascript
+const fs = require("node:fs");
+const data = fs.readFileSync("captured-emails.txt");
+const begin = Buffer.from("--- BEGIN SMTP4DEV MESSAGE ---\n");
+const end = Buffer.from("\n--- END SMTP4DEV MESSAGE ---");
+const messages = [];
+let offset = 0;
+while (true) {
+  const start = data.indexOf(begin, offset);
+  if (start === -1) break;
+  const contentStart = start + begin.length;
+  const finish = data.indexOf(end, contentStart);
+  if (finish === -1) break;
+  messages.push(data.subarray(contentStart, finish));
+  offset = finish + end.length;
+}
+console.log(`Parsed ${messages.length} raw messages`);
+```
+
+> For fully binary-safe stdout capture, use a binary parser like the one above or parse in Python with `bytes` rather than line-based text splitting.
+
+## Direct SMTP Server component usage (.NET)
+
+Advanced .NET tests can host `Rnwood.SmtpServer` directly without the smtp4dev web dashboard or database.
+
+Install the package:
+
+```bash
+dotnet add package Rnwood.SmtpServer
+```
+
+Basic usage with xUnit:
 
 ```csharp
-using Rnwood.SmtpServer;
-using System;
 using System.Collections.Concurrent;
-using System.Linq;
-using System.Net.Mail;
 using System.Security.Authentication;
 using System.Threading.Tasks;
+using MailKit.Net.Smtp;
+using MimeKit;
+using Rnwood.SmtpServer;
 using Xunit;
 
 public class DirectSmtpServerTests : IDisposable
 {
-    private SmtpServer smtpServer;
-    private ConcurrentBag<IMessage> receivedMessages;
+    private readonly SmtpServer smtpServer;
+    private readonly ConcurrentBag<IMessage> received = new();
 
     public DirectSmtpServerTests()
     {
-        receivedMessages = new ConcurrentBag<IMessage>();
-        
-        // Create SMTP server with automatic port assignment
         var options = new ServerOptions(
             allowRemoteConnections: false,
             enableIpV6: false,
             domainName: "localhost",
-            portNumber: (int)StandardSmtpPort.AssignAutomatically,
+            portNumber: 0, // assign an ephemeral port automatically
             requireAuthentication: false,
-            nonSecureAuthMechanismIds: Array.Empty<string>(),
-            secureAuthMechanismNamesIds: Array.Empty<string>(),
+            nonSecureAuthMechanismIds: System.Array.Empty<string>(),
+            secureAuthMechanismNamesIds: System.Array.Empty<string>(),
             implcitTlsCertificate: null,
             startTlsCertificate: null,
             sslProtocols: SslProtocols.None,
             tlsCipherSuites: null,
-            maxMessageSize: null
-        );
+            maxMessageSize: null);
 
         smtpServer = new SmtpServer(options);
-        
-        // Subscribe to message received events
-        smtpServer.MessageReceivedEventHandler += (sender, args) =>
+        smtpServer.MessageReceivedEventHandler += (_, args) =>
         {
-            receivedMessages.Add(args.Message);
+            received.Add(args.Message);
             return Task.CompletedTask;
         };
-        
         smtpServer.Start();
     }
 
     [Fact]
-    public async Task SendEmail_ShouldBeReceived()
+    public async Task ReceivesMessage()
     {
-        var port = smtpServer.ListeningEndpoints.First().Port;
-        
-        // Send email via System.Net.Mail
-        using var smtpClient = new SmtpClient("localhost", port);
-        var message = new MailMessage(
-            from: "sender@example.com",
-            to: "recipient@example.com",
-            subject: "Test Email",
-            body: "This is a test message");
-        
-        await smtpClient.SendMailAsync(message);
-        
-        // Verify message was received
-        Assert.Single(receivedMessages);
-        var receivedMessage = receivedMessages.First();
-        Assert.Equal("sender@example.com", receivedMessage.From);
-        Assert.Contains("recipient@example.com", receivedMessage.Recipients.Select(r => r.ToString()));
-    }
-
-    [Fact]
-    public async Task SendMultipleEmails_ShouldReceiveAll()
-    {
-        var port = smtpServer.ListeningEndpoints.First().Port;
-        
-        using var smtpClient = new SmtpClient("localhost", port);
-        
-        // Send multiple emails
-        for (int i = 0; i < 5; i++)
-        {
-            var message = new MailMessage(
-                from: $"sender{i}@example.com",
-                to: "recipient@example.com",
-                subject: $"Test Email {i}",
-                body: $"Message content {i}");
-            
-            await smtpClient.SendMailAsync(message);
-        }
-        
-        // Verify all messages were received
-        Assert.Equal(5, receivedMessages.Count);
-    }
-
-    public void Dispose()
-    {
-        smtpServer?.Stop();
-        smtpServer?.Dispose();
-    }
-}
-```
-
-### Advanced Usage with MailKit
-
-```csharp
-using MailKit.Net.Smtp;
-using MimeKit;
-using Rnwood.SmtpServer;
-using System;
-using System.Collections.Concurrent;
-using System.Linq;
-using System.Security.Authentication;
-using System.Threading.Tasks;
-using Xunit;
-
-public class AdvancedSmtpServerTests : IDisposable
-{
-    private SmtpServer smtpServer;
-    private ConcurrentBag<IMessage> receivedMessages;
-    private ConcurrentBag<ISession> sessions;
-
-    public AdvancedSmtpServerTests()
-    {
-        receivedMessages = new ConcurrentBag<IMessage>();
-        sessions = new ConcurrentBag<ISession>();
-        
-        var options = new ServerOptions(
-            allowRemoteConnections: false,
-            enableIpV6: false,
-            domainName: "localhost",
-            portNumber: (int)StandardSmtpPort.AssignAutomatically,
-            requireAuthentication: false,
-            nonSecureAuthMechanismIds: Array.Empty<string>(),
-            secureAuthMechanismNamesIds: Array.Empty<string>(),
-            implcitTlsCertificate: null,
-            startTlsCertificate: null,
-            sslProtocols: SslProtocols.None,
-            tlsCipherSuites: null,
-            maxMessageSize: null
-        );
-
-        smtpServer = new SmtpServer(options);
-        
-        smtpServer.MessageReceivedEventHandler += (sender, args) =>
-        {
-            receivedMessages.Add(args.Message);
-            return Task.CompletedTask;
-        };
-        
-        smtpServer.SessionStartedHandler += (sender, args) =>
-        {
-            sessions.Add(args.Session);
-            return Task.CompletedTask;
-        };
-        
-        smtpServer.Start();
-    }
-
-    [Fact]
-    public async Task SendComplexEmail_ShouldReceiveWithAttachments()
-    {
-        var port = smtpServer.ListeningEndpoints.First().Port;
-        
-        // Create complex email with MailKit
+        var port = smtpServer.ListeningEndpoints[0].Port;
         var message = new MimeMessage();
-        message.From.Add(new MailboxAddress("Test Sender", "sender@example.com"));
-        message.To.Add(new MailboxAddress("Test Recipient", "recipient@example.com"));
-        message.Subject = "Complex Test Email";
+        message.From.Add(MailboxAddress.Parse("sender@example.com"));
+        message.To.Add(MailboxAddress.Parse("recipient@example.com"));
+        message.Subject = "Direct SMTP";
+        message.Body = new TextPart("plain") { Text = "Hello" };
 
-        var bodyBuilder = new BodyBuilder
+        using (var client = new SmtpClient())
         {
-            TextBody = "This is the plain text body",
-            HtmlBody = "<p>This is the <b>HTML</b> body</p>"
-        };
-        
-        // Add attachment
-        bodyBuilder.Attachments.Add("test.txt", System.Text.Encoding.UTF8.GetBytes("Test attachment content"));
-        message.Body = bodyBuilder.ToMessageBody();
-
-        using var smtpClient = new SmtpClient();
-        await smtpClient.ConnectAsync("localhost", port, false);
-        await smtpClient.SendAsync(message);
-        await smtpClient.DisconnectAsync(true);
-        
-        // Verify message structure
-        Assert.Single(receivedMessages);
-        var receivedMessage = receivedMessages.First();
-        
-        // Parse the received message
-        var parsedMessage = MimeMessage.Load(receivedMessage.Data);
-        Assert.Equal("Complex Test Email", parsedMessage.Subject);
-        Assert.True(parsedMessage.Body is Multipart);
-    }
-
-    [Fact]
-    public void SessionTracking_ShouldCaptureConnections()
-    {
-        var port = smtpServer.ListeningEndpoints.First().Port;
-        
-        // Make multiple connections
-        for (int i = 0; i < 3; i++)
-        {
-            using var smtpClient = new System.Net.Mail.SmtpClient("localhost", port);
-            var message = new System.Net.Mail.MailMessage(
-                "test@example.com", 
-                "recipient@example.com", 
-                $"Message {i}", 
-                "Body");
-            smtpClient.Send(message);
+            await client.ConnectAsync("localhost", port, MailKit.Security.SecureSocketOptions.None);
+            await client.SendAsync(message);
+            await client.DisconnectAsync(true);
         }
-        
-        // Verify sessions were tracked
-        Assert.Equal(3, sessions.Count);
+
+        var receivedMessage = Assert.Single(received);
+        Assert.Equal("sender@example.com", receivedMessage.From);
+        using var stream = await receivedMessage.GetData();
+        var parsed = await MimeMessage.LoadAsync(stream);
+        Assert.Equal("Direct SMTP", parsed.Subject);
     }
 
     public void Dispose()
     {
-        smtpServer?.Stop();
-        smtpServer?.Dispose();
+        smtpServer.Stop();
+        smtpServer.Dispose();
     }
 }
 ```
 
-## Best Practices
+`ServerOptions` constructor parameter names in the installed `Rnwood.SmtpServer` version can differ slightly; inspect with `dotnet add package Rnwood.SmtpServer` and IntelliSense if upgrading. `IMessage.GetData()` returns `Task<Stream>`; read it into a `MimeMessage` or copy to a buffer as needed.
 
-1. **Use unique ports**: Always use port 0 or specific non-standard ports to avoid conflicts
-2. **Clean up resources**: Properly dispose of SMTP servers, containers, and HTTP clients
-3. **Wait for processing**: Add small delays after sending emails to ensure they're processed
-4. **Use in-memory databases**: For faster tests, use `--db=` to use in-memory storage
-5. **Disable settings persistence**: Use `--nousersettings` to avoid persisting test configurations
-6. **Monitor logs**: Enable debug logging to troubleshoot issues during test development
+## Best practices
+
+1. **Use unique or ephemeral ports** (`--smtpport=0`, `--urls=http://127.0.0.1:0` only works with a chosen port for polling; prefer a fixed high port per test run).
+2. **Wait for readiness** by polling `/api/Version` rather than sleeping a fixed time.
+3. **Clear state**: use `DELETE /api/Messages/*` and `DELETE /api/Sessions/*` before tests, or start a fresh container/process per test class.
+4. **Use in-memory storage in tests**: `--db=` avoids disk state, and `--nousersettings` avoids writing user configuration.
+5. **Poll with `pageSize`**: `GET /api/Messages` defaults to 5 results. Poll `?pageSize=50` and check `results`.
+6. **Dispose resources**: stop processes/containers and dispose `HttpClient` instances in teardown.
+7. **Authentication**: if `WebAuthenticationRequired=true`, send Basic auth headers on every request and SignalR connection.
 
 ## Troubleshooting
 
-### Common Issues
+- **Port conflicts**: change `--smtpport`, `--urls`, `--imapport` or `--pop3port`; use `--imapport= --pop3port=` to disable IMAP/POP3 when not needed.
+- **Timing issues**: poll the API in a loop instead of relying on long fixed sleeps.
+- **Container networking**: from the test runner use `localhost:<mapped-port>`; from another container use the Compose service name and internal port.
+- **Debug logging**: `--debugsettings` prints resolved configuration values at startup; it does not change log verbosity. Adjust `Serilog:MinimumLevel` in `appsettings.json` (or configure a log sink) for verbose logs.
+- **404 on bulk delete**: use `DELETE /api/Messages/*` (with asterisk) and URL-encode if needed by your HTTP client.
+- **API returns an object, not an array**: read `results`; see [API response shape](#api-response-shape).
 
-1. **Port conflicts**: Ensure ports are available or use port 0 for automatic assignment
-2. **Timing issues**: Add appropriate delays after sending emails before checking results
-3. **Container networking**: Ensure containers can communicate with test runners
-4. **Resource cleanup**: Always dispose of containers and processes in teardown methods
+## Additional resources
 
-### Debug Logging
-
-Enable verbose logging by adding `--debugsettings` to smtp4dev arguments or setting appropriate log levels in your container environment.
-
-## Additional Resources
-
-- [smtp4dev API Documentation](API.md)
-- [Docker Configuration](Configuration.md)
-- [Getting Started Guide](Getting-Started.md)
+- [REST API Reference](API.md)
+- [Configuration Reference](Configuration-Reference.md)
+- [Web Interface Guide](Web-Interface.md)
+- [TLS/SSL for SMTP](TLS-SSL-for-SMTP.md)

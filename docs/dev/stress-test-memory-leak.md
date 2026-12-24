@@ -93,22 +93,30 @@ Memory growth per message: 2.8 KB
 
 ### Prerequisites
 - .NET 10.0 SDK
-- Available ports for SMTP (2525) and HTTP (5000) services
+- Available ports for SMTP (2525) and HTTP (5000) services, or Docker (see E2E test configuration)
+- For E2E tests, ensure no other smtp4dev instance is using the ports/database
 
 ### Command Line
-```bash
-# Run the full stress test
-dotnet test --filter "FullyQualifiedName~MessageSearchStressTest_ShouldNotLeakMemory"
 
-# Run the quick CI test
-dotnet test --filter "FullyQualifiedName~MessageSearchStressTest_QuickCI_ShouldNotLeakMemory"
+```bash
+# Quick CI test (runs by default; about 30 seconds)
+dotnet test Rnwood.Smtp4dev.Tests/Rnwood.Smtp4dev.Tests.csproj --filter "FullyQualifiedName~MessageSearchStressTest_QuickCI_ShouldNotLeakMemory"
+
+# Full stress test: first remove Skip = "Long running test - enable manually" from
+# MemoryLeakStressTests.MessageSearchStressTest_ShouldNotLeakMemory (or pass an explicit
+# xUnit Skip override in your local change), then run:
+dotnet test Rnwood.Smtp4dev.Tests/Rnwood.Smtp4dev.Tests.csproj --filter "FullyQualifiedName~MessageSearchStressTest_ShouldNotLeakMemory"
 ```
+
+The full test is marked `[Fact(Skip = "Long running test - enable manually")]` in source and is skipped if you run the filter without enabling it. The quick CI test is not skipped.
 
 ### Environment Variables (Optional)
 You can customize the E2E test environment:
 - `SMTP4DEV_E2E_WORKINGDIR`: Working directory for the test
-- `SMTP4DEV_E2E_BINARY`: Path to smtp4dev binary
+- `SMTP4DEV_E2E_BINARY`: Path to the smtp4dev binary
 - `SMTP4DEV_E2E_USEDEFAULTDBPATH`: Use default database path (set to "1")
+- `SMTP4DEV_E2E_ARGS`: Extra command-line arguments for smtp4dev
+- Docker-related E2E variables as documented by `E2ETests`
 
 ## Integration with CI/CD
 

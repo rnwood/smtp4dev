@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using Microsoft.AspNetCore.Mvc;
 using Rnwood.Smtp4dev.Server;
@@ -236,7 +236,7 @@ namespace Rnwood.Smtp4dev.Controllers
         /// <param name="serverUpdate"></param>
         [HttpPost]
         [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(void), Description = "If settings were successfully updated and state changes initiated (not not applied synchronously and can fail).")]
-        [SwaggerResponse(System.Net.HttpStatusCode.Forbidden, typeof(void), Description = "If settings are not editable")]
+        [SwaggerResponse(System.Net.HttpStatusCode.Unauthorized, typeof(void), Description = "If settings are not editable or a locked property is changed")]
         public ActionResult UpdateServer(ApiModel.Server serverUpdate)
         {
 

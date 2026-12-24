@@ -1,136 +1,120 @@
 # Docker Security Guidelines for smtp4dev
 
-## Security Warning: Prevent Accidental Public Exposure
+## Security warning: prevent accidental public exposure
 
-**IMPORTANT**: When running smtp4dev in Docker, you must be careful about how you publish ports to prevent accidental public exposure of your development email server.
+smtp4dev is a development/test mail server, not a hardened production mail server. By default the web UI, REST API, Swagger UI, SignalR hub, SMTP, IMAP and POP3 listeners have **no authentication** and HTTP is plain text. Never expose smtp4dev directly to the internet or an untrusted network.
 
-## The Problem
+## The problem
 
-By default, Docker's port publishing mechanism (`-p` flag or `ports:` in docker-compose) makes published ports accessible not only to the Docker host but potentially to the outside world as well. This can accidentally expose your smtp4dev instance publicly, allowing unauthorized access to intercepted emails and test configurations.
+Docker's port publishing (`-p` or Compose `ports:`) binds to `0.0.0.0` (all host interfaces) unless a bind address is specified. Publishing `-p 5000:80` can therefore make the captured emails and configuration reachable from other machines.
 
-## Secure Port Publishing
+## Secure port publishing
 
-### Docker Command Line
+### Docker command line
 
-❌ **INSECURE** (exposes to all interfaces):
+❌ **INSECURE** (publishes to all interfaces):
+
 ```bash
 docker run -p 5000:80 -p 25:25 -p 143:143 -p 110:110 rnwood/smtp4dev:v3
 ```
 
 ✅ **SECURE** (localhost only):
+
 ```bash
-docker run -p 127.0.0.1:5000:80 -p 127.0.0.1:25:25 -p 127.0.0.1:143:143 -p 127.0.0.1:110:110 rnwood/smtp4dev:v3
+docker run \
+  -p 127.0.0.1:5000:80 \
+  -p 127.0.0.1:25:25 \
+  -p 127.0.0.1:143:143 \
+  -p 127.0.0.1:110:110 \
+  rnwood/smtp4dev:v3
 ```
+
+For IPv6, wrap the address in brackets, for example `-p [::1]:5000:80`.
 
 ### Docker Compose
 
-❌ **INSECURE** docker-compose.yml:
+❌ **INSECURE** `docker-compose.yml`:
+
 ```yaml
 services:
   smtp4dev:
     image: rnwood/smtp4dev:v3
     ports:
       - '5000:80'    # Exposed to all interfaces
-      - '25:25'      # Exposed to all interfaces  
-      - '143:143'    # Exposed to all interfaces
-      - '110:110'    # POP3 plain (exposed to all interfaces)
+      - '25:25'
+      - '143:143'
+      - '110:110'
 ```
 
-✅ **SECURE** docker-compose.yml:
+✅ **SECURE** `docker-compose.yml` with localhost-only ports and built-in web authentication:
+
 ```yaml
 services:
   smtp4dev:
     image: rnwood/smtp4dev:v3
     ports:
-      - '127.0.0.1:5000:80'    # Localhost only
-      - '127.0.0.1:25:25'      # Localhost only
-      - '127.0.0.1:143:143'    # Localhost only
-      - '127.0.0.1:110:110'    # POP3 plain (localhost only)
-```
-
-## How It Works
-
-When you specify `127.0.0.1:` (or `::1:` for IPv6) as the bind address when publishing ports:
-- The service is only accessible from the Docker host machine itself
-- External machines cannot connect to the published ports
-- Your development email server remains private
-
-Without the bind address specification:
-- Docker binds to all available interfaces (`0.0.0.0`)
-- The service becomes accessible from any machine that can reach your Docker host
-- This can lead to accidental public exposure
-
-## Example: Secure Setup
-
-Here's a complete secure docker-compose.yml example:
-
-```yaml
-version: '3'
-
-services:
-  smtp4dev:
-    image: rnwood/smtp4dev:v3
-    restart: always
-    ports:
-      - '127.0.0.1:5000:80'    # Web interface
-      - '127.0.0.1:2525:25'    # SMTP server (using non-standard port)
-      - '127.0.0.1:1143:143'   # IMAP server (using non-standard port)
-      - '127.0.0.1:1110:110'   # POP3 server (using non-standard port)
+      - '127.0.0.1:5000:80'
+      - '127.0.0.1:25:25'
+      - '127.0.0.1:143:143'
+      - '127.0.0.1:110:110'
     volumes:
       - smtp4dev-data:/smtp4dev
     environment:
-      # Container configuration (this binds within the container)
       - ServerOptions__Urls=http://*:80
       - ServerOptions__HostName=smtp4dev
-
+      # Protect the web UI, API and SignalR hub with HTTP Basic auth.
+      # Use HTTPS at a reverse proxy before relying on Basic auth on a network.
+      - ServerOptions__WebAuthenticationRequired=true
+      - ServerOptions__Users__0__Username=admin
+      - ServerOptions__Users__0__Password=change-me
 volumes:
   smtp4dev-data:
 ```
 
-## When You Might Need Public Access
+## How port binding works
 
-If you're running smtp4dev in a development environment where you need to access it from other machines (e.g., testing from mobile devices, other VMs), you have several safer options:
+With a `127.0.0.1:` (IPv4) or `[::1]:` (IPv6) prefix:
 
-### Option 1: Specific Network Interface
-Bind to a specific internal network interface instead of all interfaces:
+- The service is accessible only from the Docker host itself.
+- Other machines cannot connect to the published ports.
+
+Without a bind address:
+
+- Docker binds to all host interfaces (`0.0.0.0`/`::`).
+- The service becomes reachable from any machine that can route to the Docker host.
+
+## If you need access from another machine
+
+### Option 1: Specific internal interface
+
+Bind only to a private network interface:
+
 ```bash
 docker run -p 192.168.1.100:5000:80 rnwood/smtp4dev:v3
 ```
 
-### Option 2: Reverse Proxy
-Use a reverse proxy (nginx, traefik) with proper authentication and SSL termination.
+### Option 2: Reverse proxy with TLS and authentication
 
-### Option 3: Network Restrictions
-Use Docker networks and firewall rules to control access:
-```yaml
-services:
-  smtp4dev:
-    image: rnwood/smtp4dev:v3
-    networks:
-      - internal
-    ports:
-      - '5000:80'  # Only accessible within the Docker network
+Put nginx, Traefik, Caddy or another reverse proxy in front of the web UI/API, terminate TLS there, add access control, and forward WebSocket traffic for `/hubs/notifications`. You can also enable smtp4dev's own `WebAuthenticationRequired` and `Users` settings as an additional layer. See [HTTPS for Web Interface](HTTPS-TLS-SSL-for-the-web-interface.md) and [Security and Authentication](Security-and-Authentication.md).
 
-networks:
-  internal:
-    driver: bridge
-    internal: true  # No external access
-```
+### Option 3: Container-network-only access
 
-## Additional Security Considerations
+To let other containers on the same Docker network reach smtp4dev without publishing ports on the host, omit `ports:` entirely and connect using the service name (for example `smtp4dev:25` and `http://smtp4dev/api`). Do not publish `5000:80` on the host if you do not want host/network access.
 
-1. **Use Non-Standard Ports**: Consider using non-standard ports (e.g., 2525 for SMTP instead of 25)
-2. **Firewall Rules**: Implement host-level firewall rules as an additional layer
-3. **Container Isolation**: Run smtp4dev in isolated Docker networks when possible
-4. **Regular Updates**: Keep your smtp4dev Docker images updated
-5. **Monitor Access**: Log and monitor access to your development tools
+> Note: `internal: true` on a Docker network prevents external routing, including outbound connections. That breaks outbound SMTP relay and OIDC/OAuth2 discovery/JWKS validation. Use a normal bridge network without published ports instead when smtp4dev needs outbound access.
+
+## Additional security considerations
+
+1. **Use non-standard host ports** where appropriate, for example `127.0.0.1:2525:25` for SMTP.
+2. **Firewall rules**: restrict access at the host firewall in addition to Docker port binding.
+3. **Authentication is not a substitute for TLS**: HTTP Basic authentication sends credentials in base64 over plain HTTP. Use a TLS reverse proxy or smtp4dev Kestrel HTTPS (see [HTTPS for Web Interface](HTTPS-TLS-SSL-for-the-web-interface.md)).
+4. **Do not reuse real credentials**: the `Users` list is shared by web/API, SMTP and IMAP. Use test-only credentials.
+5. **Protect the API**: when settings are editable, `GET /api/Server` returns configured users and the relay password. Set `--locksettings`/`LockSettings=true` or `--nousersettings` where possible, and never expose the API to untrusted clients.
+6. **POP3/IMAP exposure**: IMAP and POP3 use plain TCP by default; POP3 password validation is limited (see [IMAP and POP3](IMAP-and-POP3.md)). Keep them on localhost/internal networks.
+7. **Regular updates**: keep the image updated to receive bug and security fixes.
+8. **Logs**: monitor access and review the Server Log tab/API.
 
 ## Reference
 
-For more information about Docker port publishing security, see:
 - [Docker Documentation: Port Publishing](https://docs.docker.com/engine/network/port-publishing/)
 - [Docker Security Best Practices](https://docs.docker.com/develop/security-best-practices/)
-
-## Summary
-
-**Always use `127.0.0.1:` prefix when publishing Docker ports for smtp4dev unless you specifically need and understand the implications of external access.**

@@ -30,8 +30,8 @@ jobs:
           FALLBACK_COMMIT_ID: ${{ github.event.workflow_run.head_sha }}
         run: |
           $ErrorActionPreference = 'Continue'
-          $repoOwner = "rnwood"
-          $repoName = "smtp4dev"
+          $repoOwner = "smtp4dev"
+          $repoName = "smtp4dev.github.io"
           $prNumber = $env:PR_NUMBER
           $runId = $env:RUN_ID
           $runUrl = $env:RUN_URL

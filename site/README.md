@@ -12,7 +12,8 @@ Requires Node.js 22 or newer (CI uses Node 24) and Git with tags fetched (`git f
 cd site
 npm ci
 npm run build      # writes dist/
-npm test           # validates pages, links, anchors, JSON-LD, sitemap and the dialog
+npm test           # validates generated pages plus repository docs links/fences/config coverage
+npm run check:docs # repository docs checks only (relative links, fences, required pages, config reference)
 npm run preview    # serves dist/ at http://localhost:4173/
 ```
 
@@ -24,7 +25,7 @@ The build defaults to a root base path (`/`) and the `https://smtp4dev.github.io
 | --- | --- | --- |
 | Home page | `scripts/lib/pages.mjs` | `/` |
 | Versioned docs | `git archive <tag> docs` at build time | `/docs/v<version>/<page>/` |
-| Unversioned docs (version dialog) | latest docs content + `versionModal()` | `/docs/<page>/` |
+| Unversioned docs (version dialog) | latest stable tagged docs content + `versionModal()` | `/docs/<page>/` |
 | Guides directory | `src/data/guides/*.mjs` | `/guides/` |
 | Guide pages | one per guide object | `/guides/<slug>/` |
 | Search index | generated from latest docs + guides | `/search-index.json` |
@@ -34,6 +35,7 @@ The build defaults to a root base path (`/`) and the `https://smtp4dev.github.io
 
 - Every stable git tag (`X.Y.Z`) that contains a `docs/` folder becomes a docs snapshot. Tags with no `docs/` folder (v3.9 and older) are skipped and linked to GitHub Releases from the dialog.
 - Docs pages are read straight from the tag with `git archive`, so historical versions never change. Do not copy docs markdown into `site/`.
+- **Editing files under `docs/` on `master` does not change the live versioned docs until the next stable release tag is created.** The website build/`npm test` still validates the working-tree Markdown via `scripts/check-repo-docs.mjs` (relative links, code fences, required pages, every config property in `Configuration-Reference.md`, and `appsettings.json` JSONC validity).
 - New releases are picked up automatically when the tag is pushed. The Pages workflow checks out full history (`fetch-depth: 0`) so tags are available.
 - `/docs/v3.19.0/installation/` is a versioned, indexable page. `/docs/installation/` is the unversioned resolver: it renders the latest page underneath a modal that asks the visitor to choose a version. Choosing a version keeps the current page and `#fragment`. If that page does not exist in the chosen version, the docs index opens with a short notice.
 - Unversioned and older-version pages are `noindex,follow` with a canonical URL pointing at the latest version.
@@ -117,12 +119,12 @@ Testing helpers in the fixtures use only standard library HTTP/process APIs wher
 
 GitHub Pages must be configured with **Source: GitHub Actions** (Settings → Pages). The workflow needs `pages: write` and `id-token: write`, which are set in the workflow file.
 
-The repository is the organization site repository `smtp4dev/smtp4dev.github.io`. To move to a custom domain, set `BASE_PATH=/`, `SITE_ORIGIN=https://your.domain` in the workflow, add `public/CNAME`, and update the links in `README.md` plus the release-notes template in `.github/workflows/ci.yml`.
+The repository is the organization site repository `smtp4dev/smtp4dev.github.io`. To move to a custom domain, set `BASE_PATH=/`, `SITE_ORIGIN=https://your.domain` in the workflow, add `public/CNAME`, and update the links in `docs/README.md`, the release-notes template in `.github/workflows/ci.yml`, and [docs/dev/release-guide.md](../docs/dev/release-guide.md).
 
 ## Content rules
 
 - Keep the real smtp4dev logo and the Postmark Editorial look (Fraunces / Instrument Sans / DM Mono, warm paper, navy ink, vermilion accent).
 - Every guide must contain verified product configuration (exact keys/UI labels), link official documentation, and mention the Docker host exception where relevant.
-- Internal links must be generated with `href()` from `scripts/lib/common.mjs` so the base path stays portable. `npm test` fails on broken links, anchors, images, missing dialogs or sitemap drift.
+- Internal links must be generated with `href()` from `scripts/lib/common.mjs` so the base path stays portable. `npm test` fails on broken internal links, anchors, images, missing dialogs, sitemap drift, and repository docs link/fence/config-reference errors. External URLs are not fetched automatically by `npm test`.
 - No analytics or tracking scripts are included.
 

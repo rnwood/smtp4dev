@@ -1,32 +1,45 @@
-## SMTP TLS Mode
+# SMTP TLS/SSL
 
-By default TLS/SSL for SMTP is disabled.
+TLS is disabled by default. smtp4dev supports STARTTLS (upgrade an existing SMTP connection) and implicit TLS/SMTPS (TLS from connect). POP3 has independent TLS settings described in [IMAP and POP3](IMAP-and-POP3.md#pop3).
 
-It can be enabled using the `--tlsmode` command line argument or `TlsMode` settings property:
+## TLS modes
 
-* `StartTls` - Connection starts off without TLS and then switches to TLS when client requests it with the `STARTTLS` command.
-* `ImplicitTls` - Connection starts off immediately with TLS. Sometimes called SMTPS.
-* `None` - TLS/SSL is off and will not be available.
+Set `ServerOptions:TlsMode` (`--tlsmode=...`) for SMTP:
 
-This must match how your SMTP clients are configured. If this is mismatched you will see errors from you client upon connection.
+| Value | Behaviour |
+|---|---|
+| `None` (default) | TLS is disabled and not advertised. |
+| `StartTls` | Connections start in plain text and upgrade when the client sends `STARTTLS`. |
+| `ImplicitTls` | TLS is negotiated immediately on connect (SMTPS, usually port 465). |
 
-## Certificate
+The client and server modes must match. If the client expects TLS on a plain connection (or sends plain text to an implicit-TLS listener), it will report a protocol/handshake error.
 
-### Auto Generated
-By default once enabled, a self signed certificate will be generated and used using the hostname that is configured in the `--hostname`/`HostName`.
+Other relevant settings:
 
-The certificate will be re-used unless the hostname changes or expiry - 10 years.
+- `SecureConnectionRequired` (`--secureconnectionrequired`): reject SMTP authentication/mail commands until the connection is encrypted with TLS. Requires a TLS mode other than `None`.
+- `SslProtocols` (`--sslprotocols`): comma-separated `SslProtocols` values allowed for TLS, for example `Tls12,Tls13`. Empty uses OS defaults.
+- `TlsCipherSuites` (`--tlsciphersuites`): comma-separated TLS cipher suites, where supported by the platform/OS (not supported on Windows). Empty uses system defaults.
+- `TlsCertificateStoreThumbprint` (`--tlscertificatestorethumbprint`): load a certificate (with private key) from `LocalMachine\My` by thumbprint. The account running smtp4dev must have read access to the private key. When set, it takes precedence over `TlsCertificate`.
 
-### Manually Provided
+These settings can also be set in `appsettings.json`; see [Configuration Reference](Configuration-Reference.md#server-options).
 
-You can supply your own certificate using the `--tlscertificate` `--tlscertificateprivatekey` and `--tlscertificatepassword` command line options and corresponding settings. See the comments in settings or command line `--help` for more details.
+## Certificate configuration
 
-The certificate provided must contain the private key. Either as part of a bundle for `tlscertificate` or separately via `tlscertificateprivatekey`. 
+Certificate settings are shared by SMTP and POP3 TLS. They can be provided in one of these ways, in precedence order:
 
-## Client Validation and Trust
+1. **Windows/local machine certificate store**: set `TlsCertificateStoreThumbprint`. The certificate is loaded from `LocalMachine\My` and must have an accessible private key.
+2. **PFX/PKCS#12 bundle**: set `TlsCertificate` to a `.pfx`/`.p12` file. Set `TlsCertificatePassword` if it is password-protected. The private key must be included.
+3. **Certificate file + PEM private key**: set `TlsCertificate` to a `.cer`/`.crt`/`.pem` certificate file and `TlsCertificatePrivateKey` to the corresponding PEM private key file (`-----BEGIN ... PRIVATE KEY-----`). Supported key algorithms are RSA, DSA and ECDSA. `TlsCertificatePassword` is not needed for this form unless the resulting PKCS#12 export is protected. A plain certificate file containing a PEM private key block is **not** read as a combined bundle; supply the key file separately or use PKCS#12.
+4. **Auto-generated self-signed certificate** (default when no certificate option is set): generated for `HostName` (`--hostname`) with the hostname as a DNS subject alternative name, valid for 10 years. The certificate and `.cer` files are written to the current working directory as `selfsigned-certificate.pfx` and `selfsigned-certificate.cer`; the paths are logged at startup.
 
-Clients often  validate that they trust the certificate presented by the server:
-* Make sure when you enter the SMTP server hostname into your client config, it matches that you have configured smtp4dev with. 
-  Clients will reject the certifiate if there is a mismatch, for instance if smtp4dev is configured with `mymachine` and the client connects using `localhost`.
-* Configure your client to trust the certificate. The path of auto generated certificate is printed during start up.
-  On Windows, import the certificate into the `Trusted Root Certification Authority` store. Check the documentation for the client/device to check how to do this. Alternatively, you may be able to disable certificate trust validation.
+When an existing auto-generated certificate is loaded, it is reused only if its subject is exactly `CN=<HostName>`, the hostname is present in its subject alternative names, and it does not expire within the next 30 days. Otherwise a new self-signed certificate is generated.
+
+## Client validation and trust
+
+Clients commonly validate that the server certificate is trusted for the hostname they connect to:
+
+- Configure `HostName`/`--hostname` to match the name clients use (not just the machine's name if clients connect via `localhost`).
+- Trust the auto-generated `selfsigned-certificate.cer` public certificate in the client/OS trust store, or configure the client to trust/allow the certificate for development. On Windows, import it into `Trusted Root Certification Authorities`.
+- If a client rejects the certificate, check the hostname/SNI, certificate expiry, SAN entries and trust chain. The certificate path and expiry are logged at startup.
+
+To use HTTPS/TLS for the **web interface** (rather than SMTP), see [HTTPS for Web Interface](HTTPS-TLS-SSL-for-the-web-interface.md).

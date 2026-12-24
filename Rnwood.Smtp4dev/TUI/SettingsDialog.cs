@@ -32,6 +32,7 @@ namespace Rnwood.Smtp4dev.TUI
         private TextField databaseField;
         
         // TLS settings
+        private static readonly TlsMode[] TlsModes = { TlsMode.None, TlsMode.StartTls, TlsMode.ImplicitTls };
         private ComboBox tlsModeCombo;
         private TextField tlsCertificateField;
         private TextField tlsCertificatePasswordField;
@@ -528,7 +529,7 @@ namespace Rnwood.Smtp4dev.TUI
             pop3PortField.Text = serverOptions.Pop3Port?.ToString() ?? "110";
 
             // TLS settings
-            tlsModeCombo.SelectedItem = (int)serverOptions.TlsMode;
+            tlsModeCombo.SelectedItem = Array.IndexOf(TlsModes, serverOptions.TlsMode);
             tlsCertificateField.Text = serverOptions.TlsCertificate ?? "";
             tlsCertificatePasswordField.Text = serverOptions.TlsCertificatePassword ?? "";
             secureConnectionRequiredCheck.Checked = serverOptions.SecureConnectionRequired;
@@ -584,7 +585,7 @@ namespace Rnwood.Smtp4dev.TUI
                     serverOptions.Pop3Port = pop3Port;
 
                 // TLS settings
-                serverOptions.TlsMode = (TlsMode)tlsModeCombo.SelectedItem;
+                serverOptions.TlsMode = TlsModes[Math.Clamp(tlsModeCombo.SelectedItem, 0, TlsModes.Length - 1)];
                 serverOptions.TlsCertificate = tlsCertificateField.Text.ToString();
                 serverOptions.TlsCertificatePassword = tlsCertificatePasswordField.Text.ToString();
                 serverOptions.SecureConnectionRequired = secureConnectionRequiredCheck.Checked;

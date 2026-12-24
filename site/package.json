@@ -9,7 +9,8 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node scripts/check.mjs",
+    "test": "node scripts/check.mjs && node scripts/check-repo-docs.mjs",
+    "check:docs": "node scripts/check-repo-docs.mjs",
     "preview": "node scripts/preview.mjs"
   },
   "dependencies": {

@@ -1,53 +1,39 @@
-smtp4dev configuration can be performed via the `appsettings.json` file, environment variables and command-line arguments. 
+# Configuration
+
+smtp4dev is configured with `appsettings.json`, environment variables and command-line options. This page explains configuration workflow, mailbox routing, stdout capture and OAuth2. For a complete list of every setting, CLI option, default value and environment-variable name, see the [Configuration Reference](Configuration-Reference.md).
 
 ## In the User Interface
 
-**✨Many of the basic settings can be edited in the UI** 
-
-To configure, simply start up smtp4dev and click the settings icon at the top-right of the screen.
-
-When saved, these are written to the settings file at `{AppData}/smtp4dev/appsettings.json`
+Many settings can be edited in the web UI. Start smtp4dev and click the settings icon at the top-right of the screen. When saved, changes are written to the user settings file (`<dataDir>/appsettings.json`, normally `%APPDATA%\smtp4dev\appsettings.json` on Windows or `~/.config/smtp4dev/appsettings.json` on Linux/macOS). Settings supplied by command line, environment variables or containers are locked in the UI.
 
 ## Configuration Files
 
-You can find the default configuration file at `<installlocation>/appsettings.json`. This file is included in every release and will be overwritten when you update. To avoid this, create a 'user' configuration file at `{AppData}/smtp4dev/appsettings.json` and make your customisations there.
+The default configuration file is `<installlocation>/appsettings.json`. It is included in every release and is overwritten when you update. Do not put permanent customizations there; create a user settings file in the data directory instead.
 
-`{AppData}` is platform dependent but normally:
-- Windows - environment variable: `APPDATA`
-- Linux & Mac - environment variable: `XDG_CONFIG_HOME`
+The data directory is:
 
-The search path of these files is printed when smtp4dev starts up. So the easiest way to find them is to look there:
+- Windows: `%APPDATA%\smtp4dev`
+- Linux/macOS: `$XDG_CONFIG_HOME/smtp4dev` (default `~/.config/smtp4dev`)
+- Overridden by `--baseappdatapath=<path>`
+- Under IIS in-process hosting: `<contentRoot>/smtp4dev` unless `--baseappdatapath` is set
 
-```
-smtp4dev version 3.3.6-ci20240419116+60aff5ea69aa19c6fb9afa8573fd5f77ab40de3a
-https://github.com/smtp4dev/smtp4dev.github.io
-.NET Core runtime version: .NET 10.0
+The paths of the default settings file, data directory and user settings file are printed when smtp4dev starts. Use `--nousersettings` to skip the user settings file.
 
- > For help use argument --help
+Configuration is loaded in this order (later wins): default `appsettings.json`, user `appsettings.json`, environment variables, command-line options.
 
-Install location: C:\Users\rob
-DataDir: C:\Users\rob\AppData\Roaming\smtp4dev
-Default settings file: C:\Users\rob\.dotnet\tools\.store\rnwood.smtp4dev\3.3.6-ci20240419116\rnwood.smtp4dev\3.3.6-ci20240419116\tools\net10.0\any\appsettings.json
-User settings file: C:\Users\rob\AppData\Roaming\smtp4dev\appsettings.json
-```
+`appsettings.json` is loaded with live reload and many changes apply without a restart (for example SMTP/IMAP options and scripting expressions). Some settings require a restart: `Urls`, `BasePath`, POP3 listener/TLS changes, and reliably enabling a previously disabled IMAP/POP3 listener. Restart smtp4dev after editing configuration when in doubt. The UI settings dialog writes only values that differ from defaults to the user settings file.
 
-Version 3.1.2 onwards will automatically reload and apply any edits to the configuration file without restarting. 
-
-[List of app settings](https://github.com/smtp4dev/smtp4dev.github.io/blob/master/Rnwood.Smtp4dev/appsettings.json)
-
-Note that this will vary by version of smtp4dev, so for best results, open the settings file you have!
+[List of app settings](https://github.com/smtp4dev/smtp4dev.github.io/blob/master/Rnwood.Smtp4dev/appsettings.json) — note that this file varies by version; open the settings file in your installed version or use the [Configuration Reference](Configuration-Reference.md).
 
 ## Environment Variables
 
-All the values from `appsettings.json` can be overridden by environment variables.
+All values from `appsettings.json` can be overridden by environment variables using `__` as the section/property separator, for example `ServerOptions__HostName` or `RelayOptions__SmtpServer`.
 
-Set environmment variables in the format: `ServerOptions__HostName`.
-
-For arrays, use the format `ServerOptions__Users__0__User` where `Users` is the property holding the array, `0` is the index of the item and `User` is one of the properties of that item.
+For arrays, use indexed keys such as `ServerOptions__Users__0__Username`, `ServerOptions__Users__0__Password` and `ServerOptions__Users__0__DefaultMailbox`, or `RelayOptions__AutomaticEmails__0=archive@example.test`.
 
 ## Command Line Options
 
-To see the command line options, run `smtp4dev(.exe)` with `--help`.
+Run `smtp4dev --help` for the complete built-in list. See the [Configuration Reference](Configuration-Reference.md#server-options) for every option, its mapping to settings and defaults.
 
 ## Mailbox Configuration
 
@@ -68,9 +54,9 @@ Mailboxes support multiple types of filters that can be combined:
 
 **AuthenticatedUsers** (checked first):
 - Matches messages from specific authenticated users
-- Accepts an array of usernames or a single username string
+- Accepts an array of usernames (JSON array)
 - Messages are routed to the user's configured `DefaultMailbox`
-- Example: `"AuthenticatedUsers": ["alice", "bob"]` or `"AuthenticatedUsers": "alice"`
+- Example: `"AuthenticatedUsers": ["alice", "bob"]`
 
 **SourceFilters** (checked second):
 - Matches based on client hostname or IP address
@@ -217,7 +203,7 @@ Add `HeaderFilters` to any mailbox configuration:
 
 **Header Existence Check (any value):**
 ```json
-{ "Header": "X-Antivirus", "Pattern": ".*" }
+{ "Header": "X-Antivirus", "Pattern": "" }
 ```
 
 #### Example Scenarios
@@ -250,7 +236,7 @@ Messages with `X-Application: srs` go to "SRS" mailbox, all others go to "USOSap
       "Name": "Scanned",
       "Recipients": "*",
       "HeaderFilters": [
-        { "Header": "X-Antivirus", "Pattern": ".*" }
+        { "Header": "X-Antivirus", "Pattern": "" }
       ]
     }
   ]
@@ -422,6 +408,8 @@ Only messages from `legacy-stack.dev.example.org` to `@sales.com` with `X-Priori
 
 The `AuthenticatedUsers` property enables routing messages based on who sent them (the authenticated user), rather than just the recipient address. This is useful when multiple applications share the same SMTP credentials but need different routing.
 
+> **Credential limitation:** authenticated-user routing (AuthenticatedUsers and the legacy DeliverMessagesToUsersDefaultMailbox) currently inspects only password-based SMTP credentials (PLAIN/LOGIN/CRAM-MD5). OAuth2/XOAUTH2-authenticated sessions do not match these rules; use recipient/header/source filters for OAuth2 traffic.
+
 #### Setup Users
 
 First, configure users with their default mailboxes:
@@ -535,7 +523,7 @@ This routes messages to `TeamMailbox` from multiple sources while maintaining a 
 
 3. **Multiple Recipients**: When an email has multiple recipients, each recipient is processed independently and may go to different mailboxes
 
-4. **Authenticated Users (DEPRECATED)**: The `DeliverMessagesToUsersDefaultMailbox` setting is deprecated. Use mailboxes with the `AuthenticatedUsers` property instead for better flexibility. The old setting bypasses ALL routing rules (including header filters), while the new property allows you to position authenticated user routing anywhere in the mailbox order.
+4. **Authenticated Users (DEPRECATED)**: `DeliverMessagesToUsersDefaultMailbox` is deprecated and defaults to **`true`**. While it is true, authenticated password-based SMTP users are routed directly to their `DefaultMailbox`, bypassing ALL mailbox filters/rules above. Set `"DeliverMessagesToUsersDefaultMailbox": false` to use the `AuthenticatedUsers` mailbox filter examples shown on this page. Only password-based SMTP authentication credentials (PLAIN/LOGIN/CRAM-MD5) participate in this legacy mapping; OAuth2/XOAUTH2 sessions do not.
 
 5. **Performance**: Wildcard patterns are generally faster than regular expressions for simple matching
 
@@ -603,7 +591,7 @@ Messages delivered to stdout are wrapped with delimiters to separate multiple me
 
 ### Logging Behavior
 
-When using deliver to stdout, all diagnostic and application logs are automatically redirected to stderr, ensuring stdout contains only message content.
+When `--delivertostdout` is passed on the command line, smtp4dev redirects startup diagnostics/hints and console application logs to stderr so stdout contains only message blocks. This redirection is triggered by the command-line flag; if you enable `DeliverToStdout` only through `appsettings.json` or an environment variable, message output still works but logs may also be written to stdout — redirect logs explicitly or use the command-line flag for clean stdout capture.
 
 ### Example Usage
 
@@ -620,7 +608,7 @@ smtp4dev --mailbox="Sales=*sales*@*" --delivertostdout="Sales" --smtpport=2525 >
 **Use in CI/CD pipeline:**
 ```bash
 # Start smtp4dev in background, send test emails, capture output
-smtp4dev --delivertostdout="*" --exitafter=3 --smtpport=2525 --imapport=0 --pop3port=0 > captured-emails.txt 2>&1 &
+smtp4dev --delivertostdout="*" --exitafter=3 --smtpport=2525 --imapport="" --pop3port="" > captured-emails.txt 2> logs.txt &
 # ... send test emails ...
 # Process captured-emails.txt
 ```
@@ -711,7 +699,7 @@ When OAuth2 authentication is used with `SmtpAllowAnyCredentials=false`, you mus
 
 **Command Line**: `--user="john@example.com=password"`
 
-Note: The password field is required for the Users configuration but is not used for OAuth2 authentication. You can set it to any value.
+Note: The CLI `--user` option uses `username=password` format, so supply a placeholder password there. The password is not used for OAuth2 token validation and can be any value in JSON configuration.
 
 **Configuration File**:
 ```json
@@ -775,13 +763,14 @@ Note: The password field is required for the Users configuration but is not used
 
 ### Subject Claim Mapping
 
-The token validator looks for the username/email in the following claims (in order):
-1. `sub` - Subject identifier
+The token validator checks these claims in order and uses the first non-empty value:
+1. `preferred_username` - Preferred username
 2. `email` - Email address
-3. `preferred_username` - Preferred username
-4. `upn` - User Principal Name
+3. `upn` - User Principal Name
+4. `sub` - Subject identifier
+5. `ClaimTypes.NameIdentifier` - .NET name identifier claim
 
-The value from the first found claim must match the username provided in the XOAUTH2 authentication data.
+The value from the first found claim must match the username provided in the XOAUTH2 authentication data (case-insensitive).
 
 ### Troubleshooting
 
@@ -798,7 +787,7 @@ The value from the first found claim must match the username provided in the XOA
 **Authentication fails with "subject mismatch":**
 - The subject claim in the token must match the username provided in the XOAUTH2 authentication
 - Both values are compared case-insensitively
-- Check which claim is being used (sub, email, preferred_username, or upn)
+- Check which claim is being used (preferred_username, email, upn, sub, or NameIdentifier)
 
 **Authentication fails with "username not in configured users list":**
 - When `SmtpAllowAnyCredentials=false`, the username must be in the configured Users list
