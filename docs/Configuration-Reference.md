@@ -1,6 +1,16 @@
 # Configuration Reference
 
-This page is the complete reference for smtp4dev's configuration files, environment variables and command-line options. For mailbox routing examples, stdout capture and OAuth2 explanations, see [Configuration](Configuration.md).
+This page is the complete reference for smtp4dev's configuration files, environment variables and command-line options. For focused guides, see [Configuration](Configuration.md), [Mailbox Configuration](Mailbox-Configuration.md), [Deliver to Stdout](Deliver-To-Stdout.md) and [OAuth2/XOAUTH2](OAuth2-XOAUTH2.md).
+
+## On this page
+
+- [Configuration sources and precedence](#configuration-sources-and-precedence)
+- [Server options](#server-options)
+- [Relay options](#relay-options)
+- [Desktop, client and logging options](#desktop-client-and-logging-options)
+- [Locked settings and reload behaviour](#locked-settings-and-reload-behaviour)
+- [Notes and known limitations](#notes-and-known-limitations-319x)
+
 
 ## Configuration sources and precedence
 
@@ -73,7 +83,7 @@ All properties below live under the `ServerOptions` section (environment prefix 
 | `WebAuthenticationRequired` / `--webauthenticationrequired` | `false` | Require HTTP Basic authentication for web UI, REST API, Swagger and SignalR using `Users`. |
 | `DeliverMessagesToUsersDefaultMailbox` / `--delivermessagestousersdefaultmailbox` | `true` (deprecated) | Legacy behaviour: authenticated password-based SMTP users are routed directly to their `DefaultMailbox`, bypassing all mailbox filters/rules. Set `false` to use mailbox `AuthenticatedUsers` routing. |
 | `Users` / `--user=username=password` (repeatable) | `[]` | Shared web/API, SMTP and IMAP users: `{ Username, Password, DefaultMailbox }`. `DefaultMailbox` defaults to `Default`. CLI format `username=password`. |
-| `Mailboxes` / `--mailbox=Name=Recipients` or JSON (repeatable) | `[]` | Mailbox routing rules (including `HeaderFilters`, `SourceFilters`, `AuthenticatedUsers`). See [Mailbox Configuration](Configuration.md#mailbox-configuration). A catch-all `Default` mailbox is always added last. |
+| `Mailboxes` / `--mailbox=Name=Recipients` or JSON (repeatable) | `[]` | Mailbox routing rules (including `HeaderFilters`, `SourceFilters`, `AuthenticatedUsers`). See [Mailbox Configuration](Mailbox-Configuration.md). A catch-all `Default` mailbox is always added last. |
 | `CredentialsValidationExpression` | `""` | JavaScript credential validation expression; see [Relay and Scripting](Relay-and-Scripting.md#scripting-expressions). |
 | `RecipientValidationExpression` | `""` | JavaScript recipient validation expression. |
 | `MessageValidationExpression` | `""` | JavaScript message validation/error simulation expression. |
@@ -82,9 +92,9 @@ All properties below live under the `ServerOptions` section (environment prefix 
 | `DisableHtmlValidation` | `false` | Disable HTML Validation report (useful for large messages). |
 | `DisableHtmlCompatibilityCheck` | `false` | Disable HTML Compatibility report. |
 | `MaxMessageSize` / `--maxmessagesize` | `null` | Maximum accepted SMTP message size in bytes; when set, advertises SIZE with that value. |
-| `DeliverToStdout` / `--delivertostdout` | `""` | `*` for all mailboxes or a comma-separated list of mailbox names whose raw messages are written to stdout. See [Deliver to Stdout](Configuration.md#deliver-to-stdout-feature). |
+| `DeliverToStdout` / `--delivertostdout` | `""` | `*` for all mailboxes or a comma-separated list of mailbox names whose raw messages are written to stdout. See [Deliver to Stdout](Deliver-To-Stdout.md). |
 | `ExitAfterMessages` / `--exitafter` | `null` | Exit the process after this many messages were written to stdout (used with `DeliverToStdout`). |
-| `OAuth2Authority`, `OAuth2Audience`, `OAuth2Issuer` / `--oauth2authority`, `--oauth2audience`, `--oauth2issuer` | `null` | OAuth2/XOAUTH2 token validation settings. See [OAuth2/XOAUTH2](Configuration.md#oauth2xoauth2-authentication). |
+| `OAuth2Authority`, `OAuth2Audience`, `OAuth2Issuer` / `--oauth2authority`, `--oauth2audience`, `--oauth2issuer` | `null` | OAuth2/XOAUTH2 token validation settings. See [OAuth2/XOAUTH2](OAuth2-XOAUTH2.md). |
 
 Additional top-level/process options:
 
@@ -166,4 +176,4 @@ Logging is configured through the standard Serilog section in `appsettings.json`
 - OAuth2/XOAUTH2 authenticated sessions cannot participate in `AuthenticatedUsers`/legacy default-mailbox routing because only password-based credentials are inspected.
 - `GET /api/Server` exposes user passwords and (when editable) relay password; lock settings and protect the API/UI.
 
-For examples of mailbox routing, stdout capture and OAuth2, continue to [Configuration](Configuration.md).
+For task-focused documentation, continue to [Mailbox Configuration](Mailbox-Configuration.md), [Deliver to Stdout](Deliver-To-Stdout.md) and [OAuth2/XOAUTH2](OAuth2-XOAUTH2.md).

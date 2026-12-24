@@ -8,6 +8,16 @@ http://localhost:5000/api
 
 The root `/api` URL redirects to `/api/index.html`. The OpenAPI document is served at `/api/v1/swagger.json`. If `BasePath` is configured, both URLs are prefixed with it (for example `/smtp4dev/api`).
 
+## On this page
+
+- [Authentication and CORS](#authentication-and-cors)
+- [Response conventions](#response-conventions)
+- [Messages](#messages)
+- [Sessions](#sessions)
+- [Mailboxes, server, logs and version](#mailboxes-server-logs-and-version)
+- [SignalR notifications](#signalr-notifications)
+- [Error responses](#error-responses)
+
 ## Authentication and CORS
 
 - By default the REST API, web UI data calls, Swagger explorer and SignalR hub are **unauthenticated**.

@@ -66,13 +66,13 @@ Other controls:
 - `SecureConnectionRequired` (`--secureconnectionrequired`): require TLS before authentication/mail commands. Configure `TlsMode` to `StartTls` or `ImplicitTls` (see [SMTP TLS/SSL](TLS-SSL-for-SMTP.md)).
 - `CredentialsValidationExpression`: optional JavaScript validation used in addition to normal credential checks (see [Relay and Scripting](Relay-and-Scripting.md#scripting-expressions)).
 - `DeliverMessagesToUsersDefaultMailbox` (default `true`, deprecated): when an authenticated SMTP user matches `Users`, messages are routed to the user's `DefaultMailbox` and bypass all mailbox filters/rules. Set to `false` to use normal mailbox routing and the `AuthenticatedUsers` mailbox filter. Only password-based authenticated credentials (PLAIN/LOGIN/CRAM-MD5) participate in this legacy mapping; OAuth2/XOAUTH2 sessions do not.
-- For newer mailbox-oriented authenticated routing, see [Configuration](Configuration.md#authenticated-user-routing) and note the same password-credential limitation.
+- For newer mailbox-oriented authenticated routing, see [Mailbox Configuration](Mailbox-Configuration.md#authenticated-user-routing) and note the same password-credential limitation.
 
 ### OAuth2/XOAUTH2
 
 smtp4dev can validate XOAUTH2 tokens against an OAuth2/OpenID Connect identity provider. With `SmtpAllowAnyCredentials=true`, any token is accepted without validation. With `SmtpAllowAnyCredentials=false`, configure `OAuth2Authority` (required for validation), optionally `OAuth2Audience` and `OAuth2Issuer`, and add allowed usernames to `Users`. The token's subject claim (order: `preferred_username`, `email`, `upn`, `sub`, then `NameIdentifier`) must match a configured username case-insensitively. Audience validation only happens when `OAuth2Audience` is non-empty.
 
-See [Configuration](Configuration.md#oauth2xoauth2-authentication) for complete settings and examples.
+See [OAuth2/XOAUTH2 Authentication](OAuth2-XOAUTH2.md) for complete settings and examples.
 
 ## IMAP and POP3 authentication
 
