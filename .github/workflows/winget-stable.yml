@@ -31,6 +31,13 @@ jobs:
           $version = $releaseTag.TrimStart('v')
           "release_tag=$releaseTag" >> $env:GITHUB_OUTPUT
           "version=$version" >> $env:GITHUB_OUTPUT
+      - name: Sync winget-pkgs fork
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          gh repo sync rnwood/winget-pkgs --source microsoft/winget-pkgs --branch master
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Publish smtp4dev to WinGet
         uses: vedantmgoyal9/winget-releaser@main
         with:

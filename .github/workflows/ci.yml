@@ -205,7 +205,27 @@ jobs:
         run: |
           $publishDir = "${{ runner.temp }}/publish/${{ matrix.platformName }}"
           $outputDir = "${{ github.workspace }}/artifact-staging/${{ matrix.platformName }}"
+          $platform = "${{ matrix.platformName }}"
           New-Item -ItemType Directory -Path $outputDir -Force | Out-Null
+
+          if ($platform -like 'win-*') {
+              $exePath = Join-Path $publishDir 'smtp4dev.exe'
+              if (-not (Test-Path $exePath)) { throw "Expected executable not found: $exePath" }
+              $legacyCmd = "@echo off`r`n`"%~dp0smtp4dev.exe`" %*"
+              Set-Content -Path (Join-Path $publishDir 'Rnwood.Smtp4dev.cmd') -Value $legacyCmd -Encoding ascii
+          } else {
+              $exePath = Join-Path $publishDir 'smtp4dev'
+              if (Test-Path $exePath) {
+                  chmod +x $exePath
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                  $legacyShim = "#!/bin/sh`nscript_dir=`${0%/*}`nexec `"`$script_dir/smtp4dev`" `"`$@`"`n"
+                  $shimPath = Join-Path $publishDir 'Rnwood.Smtp4dev'
+                  [System.IO.File]::WriteAllText($shimPath, $legacyShim, [System.Text.Encoding]::ASCII)
+                  chmod +x $shimPath
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              }
+          }
+
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           [System.IO.Compression.ZipFile]::CreateFromDirectory($publishDir, (Join-Path $outputDir 'Rnwood.Smtp4dev.zip'))
 
@@ -479,7 +499,7 @@ jobs:
         if: ${{ success() && matrix.runTests == true }}
         env:
           SMTP4DEV_E2E_WORKINGDIR: ${{ runner.temp }}/e2e
-          SMTP4DEV_E2E_BINARY: ${{ runner.temp }}/e2e/Rnwood.Smtp4dev
+          SMTP4DEV_E2E_BINARY: ${{ runner.temp }}/e2e/smtp4dev
           # Note: This environment variable is not currently used by our E2E tests
           # Our tests run via dotnet test, not playwright test runner directly
           PLAYWRIGHT_HTML_REPORT: ${{ runner.temp }}/playwright-report
@@ -601,6 +621,16 @@ jobs:
           $publishDir = "${{ runner.temp }}/publish/win-x64-desktop"
           $outputDir = "${{ github.workspace }}/artifact-staging/win-x64-desktop"
           New-Item -ItemType Directory -Path $outputDir -Force | Out-Null
+
+          $desktopExe = Join-Path $publishDir 'Rnwood.Smtp4dev.Desktop.exe'
+          $smtpExe = Join-Path $publishDir 'smtp4dev.exe'
+          if (Test-Path $desktopExe) {
+              Move-Item $desktopExe $smtpExe -Force
+          }
+          if (-not (Test-Path $smtpExe)) { throw "Expected executable not found: $smtpExe" }
+          $legacyCmd = "@echo off`r`n`"%~dp0smtp4dev.exe`" %*"
+          Set-Content -Path (Join-Path $publishDir 'Rnwood.Smtp4dev.Desktop.cmd') -Value $legacyCmd -Encoding ascii
+
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           [System.IO.Compression.ZipFile]::CreateFromDirectory($publishDir, (Join-Path $outputDir 'Rnwood.Smtp4dev.Desktop.zip'))
 
@@ -616,7 +646,7 @@ jobs:
       - name: Run Tests
         env:
           SMTP4DEV_E2E_WORKINGDIR: ${{ runner.temp }}/e2e
-          SMTP4DEV_E2E_BINARY: ${{ runner.temp }}/e2e/Rnwood.Smtp4dev.Desktop
+          SMTP4DEV_E2E_BINARY: ${{ runner.temp }}/e2e/smtp4dev
         run: dotnet test Rnwood.Smtp4dev.Desktop.Tests --configuration Release --no-build --logger trx --results-directory "${{ runner.temp }}/test-results/Rnwood.Smtp4dev.Desktop"
 
       - name: Upload Rnwood.Smtp4dev.Desktop test results
