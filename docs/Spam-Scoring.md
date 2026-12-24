@@ -84,8 +84,8 @@ The directory must contain both `rspamd-wasi-scan.wasm` and the `runtime/` folde
 ## Viewing results
 
 - The message list has a **Spam** column showing the score as a green (not spam) or red (spam) badge. Hover the badge for the required score and triggered symbols.
-- Selecting a message and opening the **Spam** tab shows the classification, score, spam threshold, result, Rspamd action and the triggered symbols with their scores and descriptions, highest score first.
-- The REST API exposes `spamScore`, `spamThreshold`, `isSpam`, `spamAction`, `spamRules` and `spamSymbols` on message summaries and message details. Messages that were not scored have `spamScore: null`.
+- Selecting a message and opening the **Spam** tab shows the classification, a score meter against the configured Rspamd thresholds, score, spam threshold, result, Rspamd action and the triggered symbols with their scores and descriptions, highest score first.
+- The REST API exposes `spamScore`, `spamThreshold`, `spamThresholds`, `isSpam`, `spamAction`, `spamRules` and `spamSymbols` on message summaries and message details. Messages that were not scored have `spamScore: null`.
 
 ![Message list with spam scores](rspamd-wasm-message-list.png)
 

@@ -1,6 +1,7 @@
 ﻿using Rnwood.Smtp4dev.Migrations;
 using Rnwood.Smtp4dev.Server;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -34,6 +35,7 @@ namespace Rnwood.Smtp4dev.ApiModel
             SpamAction = dbMessage.SpamAction;
             SpamRules = ParseSpamRules(dbMessage.SpamRules);
             SpamSymbols = ParseSpamSymbols(dbMessage.SpamSymbols, SpamRules);
+            SpamThresholds = ParseSpamThresholds(dbMessage.SpamThresholds);
         }
         
         public MessageSummary(DbModel.Projections.MessageSummaryProjection messagesSummaryProjection)
@@ -53,6 +55,7 @@ namespace Rnwood.Smtp4dev.ApiModel
             SpamAction = messagesSummaryProjection.SpamAction;
             SpamRules = ParseSpamRules(messagesSummaryProjection.SpamRules);
             SpamSymbols = ParseSpamSymbols(messagesSummaryProjection.SpamSymbols, SpamRules);
+            SpamThresholds = ParseSpamThresholds(messagesSummaryProjection.SpamThresholds);
 
             MimeMetadata mimeMetadata = !string.IsNullOrEmpty(messagesSummaryProjection.MimeMetadata) ?
                 JsonSerializer.Deserialize<MimeMetadata>(messagesSummaryProjection.MimeMetadata)
@@ -89,6 +92,8 @@ namespace Rnwood.Smtp4dev.ApiModel
         public string[] SpamRules { get; set; } = Array.Empty<string>();
 
         public SpamSymbol[] SpamSymbols { get; set; } = Array.Empty<SpamSymbol>();
+
+        public Dictionary<string, double> SpamThresholds { get; set; } = new Dictionary<string, double>();
 
         internal static string[] ParseSpamRules(string spamRules)
         {
@@ -132,7 +137,27 @@ namespace Rnwood.Smtp4dev.ApiModel
                 .ToArray();
         }
 
+        internal static Dictionary<string, double> ParseSpamThresholds(string spamThresholds)
+        {
+            if (string.IsNullOrWhiteSpace(spamThresholds))
+            {
+                return new Dictionary<string, double>();
+            }
+
+            try
+            {
+                return JsonSerializer.Deserialize<Dictionary<string, double>>(
+                    spamThresholds,
+                    new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+                    ?? new Dictionary<string, double>();
+            }
+            catch (JsonException)
+            {
+                return new Dictionary<string, double>();
+            }
+        }
+
         [JsonIgnore]
-        string ICacheByKey.CacheKey => Id.ToString() + IsUnread + IsRelayed + HasWarnings + SpamScore + SpamThreshold + IsSpam + SpamAction + string.Join(",", SpamRules ?? Array.Empty<string>()) + string.Join(",", SpamSymbols?.Select(s => s.Name + ":" + s.Score) ?? Array.Empty<string>()) + "v7";
+        string ICacheByKey.CacheKey => Id.ToString() + IsUnread + IsRelayed + HasWarnings + SpamScore + SpamThreshold + IsSpam + SpamAction + string.Join(",", SpamRules ?? Array.Empty<string>()) + string.Join(",", SpamSymbols?.Select(s => s.Name + ":" + s.Score) ?? Array.Empty<string>()) + string.Join(",", SpamThresholds?.Select(t => t.Key + ":" + t.Value) ?? Array.Empty<string>()) + "v8";
     }
 }

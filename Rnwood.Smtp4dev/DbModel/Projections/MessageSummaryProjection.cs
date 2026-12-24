@@ -20,6 +20,7 @@ public class MessageSummaryProjection
     public string SpamAction { get; set; }
     public string SpamRules { get; set; }
     public string SpamSymbols { get; set; }
+    public string SpamThresholds { get; set; }
     public string MimeMetadata { get; set; }
     public string BodyText { get; set; }
 }

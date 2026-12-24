@@ -33,6 +33,7 @@ namespace Rnwood.Smtp4dev.ApiModel
             SpamAction = dbMessage.SpamAction;
             SpamRules = MessageSummary.ParseSpamRules(dbMessage.SpamRules);
             SpamSymbols = MessageSummary.ParseSpamSymbols(dbMessage.SpamSymbols, SpamRules);
+            SpamThresholds = MessageSummary.ParseSpamThresholds(dbMessage.SpamThresholds);
 
             Parts = new List<MessageEntitySummary>(1);
             RelayError = dbMessage.RelayError;
@@ -316,6 +317,8 @@ namespace Rnwood.Smtp4dev.ApiModel
         public string[] SpamRules { get; set; } = Array.Empty<string>();
 
         public SpamSymbol[] SpamSymbols { get; set; } = Array.Empty<SpamSymbol>();
+
+        public Dictionary<string, double> SpamThresholds { get; set; } = new Dictionary<string, double>();
 
         public List<MessageWarning> Warnings { get; set; } = new List<MessageWarning>();
 

@@ -101,6 +101,7 @@ namespace Rnwood.Smtp4dev.Server
                     message.SpamAction = result.Action;
                     message.SpamRules = JsonSerializer.Serialize(result.Rules);
                     message.SpamSymbols = JsonSerializer.Serialize(result.Symbols);
+                    message.SpamThresholds = JsonSerializer.Serialize(result.Thresholds);
                 }
             }
             catch (OperationCanceledException)

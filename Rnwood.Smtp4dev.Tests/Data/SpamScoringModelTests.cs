@@ -29,5 +29,20 @@ namespace Rnwood.Smtp4dev.Tests.Data
                 property.GetProviderValueComparer().Should().BeOfType<Microsoft.EntityFrameworkCore.ChangeTracking.ValueComparer<double?>>();
             }
         }
+
+        [Fact]
+        public void MessageSummaryParsesSpamThresholds()
+        {
+            var dbMessage = new Rnwood.Smtp4dev.DbModel.Message
+            {
+                SpamThresholds = "{\"reject\":15,\"add header\":6,\"greylist\":4}"
+            };
+
+            var summary = new Rnwood.Smtp4dev.ApiModel.MessageSummary(dbMessage);
+
+            summary.SpamThresholds.Should().ContainKey("reject").WhoseValue.Should().Be(15);
+            summary.SpamThresholds.Should().ContainKey("add header").WhoseValue.Should().Be(6);
+            summary.SpamThresholds.Should().ContainKey("greylist").WhoseValue.Should().Be(4);
+        }
     }
 }

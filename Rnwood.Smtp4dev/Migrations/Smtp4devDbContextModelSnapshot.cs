@@ -143,6 +143,9 @@ namespace Rnwood.Smtp4dev.Migrations
                     b.Property<double?>("SpamThreshold")
                         .HasColumnType("REAL");
 
+                    b.Property<string>("SpamThresholds")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Subject")
                         .HasColumnType("TEXT");
 

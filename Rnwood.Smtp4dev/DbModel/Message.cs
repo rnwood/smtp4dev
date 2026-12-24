@@ -70,6 +70,11 @@ namespace Rnwood.Smtp4dev.DbModel
         public string SpamSymbols { get; set; }
 
         /// <summary>
+        /// JSON object of Rspamd action thresholds (for example greylist, add header, reject).
+        /// </summary>
+        public string SpamThresholds { get; set; }
+
+        /// <summary>
         /// JSON metadata extracted from MIME message including CC recipients, attachment filenames, etc.
         /// </summary>
         public string MimeMetadata { get; set; }
