@@ -99,6 +99,60 @@ namespace Rnwood.Smtp4dev.Tests.Server
         }
 
         [Fact]
+        public async Task AnalysisQueue_ConcurrentCompletionAndForcedRerunDoesNotLoseMessage()
+        {
+            var queue = new MessageAnalysisQueue();
+            for (int i = 0; i < 500; i++)
+            {
+                Guid id = Guid.NewGuid();
+                Assert.True(queue.Enqueue(id));
+
+                Task<bool> completion = Task.Run(() => queue.MarkCompleted(id));
+                Task<bool> requeue = Task.Run(() => queue.Enqueue(id, forceRerun: true));
+                await Task.WhenAll(completion, requeue);
+
+                // The message must still be tracked as pending or scheduled for a rerun.
+                Assert.False(queue.Enqueue(id));
+                while (queue.MarkCompleted(id))
+                {
+                }
+            }
+        }
+
+        [Fact]
+        public void ApplySpamFields_ClearsStaleValuesWhenSpamCheckNotComplete()
+        {
+            foreach (string status in new[]
+                     {
+                         AnalysisCheckStatuses.Disabled,
+                         AnalysisCheckStatuses.Skipped,
+                         AnalysisCheckStatuses.Failed
+                     })
+            {
+                var message = new DbModel.Message
+                {
+                    SpamScore = 8.5,
+                    SpamThreshold = 6.0,
+                    SpamIsSpam = true,
+                    SpamAction = "add header",
+                    SpamRules = "[\"RULE\"]",
+                    SpamSymbols = "[{\"name\":\"RULE\",\"score\":8.5}]",
+                    SpamThresholds = "{\"add header\":6.0}"
+                };
+
+                MessageAnalysisService.ApplySpamFields(message, new SpamAnalysisCheck { Status = status });
+
+                Assert.Null(message.SpamScore);
+                Assert.Null(message.SpamThreshold);
+                Assert.Null(message.SpamIsSpam);
+                Assert.Null(message.SpamAction);
+                Assert.Null(message.SpamRules);
+                Assert.Null(message.SpamSymbols);
+                Assert.Null(message.SpamThresholds);
+            }
+        }
+
+        [Fact]
         public void BuildSummary_CountsWarningsAndExcludesNonSpamAndDisabledChecks()
         {
             var emptyMessages = JsonDocument.Parse("[]").RootElement.Clone();
@@ -220,6 +274,13 @@ namespace Rnwood.Smtp4dev.Tests.Server
             context.Mailboxes.Add(mailbox);
             var message = CreateMessage();
             message.Mailbox = mailbox;
+            message.SpamScore = 8.5;
+            message.SpamThreshold = 6.0;
+            message.SpamIsSpam = true;
+            message.SpamAction = "add header";
+            message.SpamRules = "[\"RULE\"]";
+            message.SpamSymbols = "[{\"name\":\"RULE\",\"score\":8.5}]";
+            message.SpamThresholds = "{\"add header\":6.0}";
             context.Messages.Add(message);
             await context.SaveChangesAsync();
 
@@ -239,6 +300,13 @@ namespace Rnwood.Smtp4dev.Tests.Server
             Assert.Equal(1, saved.AnalysisWarningCount);
             Assert.False(string.IsNullOrWhiteSpace(saved.AnalysisSummaryJson));
             Assert.False(string.IsNullOrWhiteSpace(saved.AnalysisResultsJson));
+            Assert.Null(saved.SpamScore);
+            Assert.Null(saved.SpamThreshold);
+            Assert.Null(saved.SpamIsSpam);
+            Assert.Null(saved.SpamAction);
+            Assert.Null(saved.SpamRules);
+            Assert.Null(saved.SpamSymbols);
+            Assert.Null(saved.SpamThresholds);
             Assert.Single(hub.Calls);
             Assert.Equal(message.Id, hub.Calls[0].MessageId);
             Assert.Equal(AnalysisStatuses.Failed, hub.Calls[0].Summary.Status);

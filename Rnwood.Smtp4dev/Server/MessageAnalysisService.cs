@@ -106,6 +106,7 @@ namespace Rnwood.Smtp4dev.Server
                     }
                 };
 
+                ApplySpamFields(message, failedChecks.Spam);
                 message.AnalysisStatus = failedSummary.Status;
                 message.AnalysisWarningCount = failedSummary.WarningCount;
                 message.AnalysisSummaryJson = MessageAnalysisJson.Serialize(failedSummary);
@@ -136,10 +137,19 @@ namespace Rnwood.Smtp4dev.Server
             return outcome.Summary;
         }
 
-        private static void ApplySpamFields(DbModel.Message message, SpamAnalysisCheck spam)
+        internal static void ApplySpamFields(DbModel.Message message, SpamAnalysisCheck spam)
         {
             if (spam?.Status != AnalysisCheckStatuses.Complete)
             {
+                // Re-analysis may disable or skip spam scoring, or the check may fail. Do not keep
+                // stale spam values from a previous analysis run.
+                message.SpamScore = null;
+                message.SpamThreshold = null;
+                message.SpamIsSpam = null;
+                message.SpamAction = null;
+                message.SpamRules = null;
+                message.SpamSymbols = null;
+                message.SpamThresholds = null;
                 return;
             }
 
