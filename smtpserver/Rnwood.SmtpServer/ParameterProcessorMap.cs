@@ -36,7 +36,7 @@ public class ParameterProcessorMap
     /// <param name="parameters">The parameters<see cref="ParameterParser" />.</param>
     /// <param name="throwOnUnknownParameter">The throwOnUnknownParameter<see cref="bool" />.</param>
     /// <returns>A <see cref="Task{T}" /> representing the async operation.</returns>
-    public Task Process(IConnection connection, ParameterParser parameters, bool throwOnUnknownParameter)
+    public async Task Process(IConnection connection, ParameterParser parameters, bool throwOnUnknownParameter)
     {
         foreach (Parameter parameter in parameters.Parameters)
         {
@@ -44,7 +44,7 @@ public class ParameterProcessorMap
 
             if (parameterProcessor != null)
             {
-                parameterProcessor.SetParameter(connection, parameter.Name, parameter.Value);
+                await parameterProcessor.SetParameter(connection, parameter.Name, parameter.Value).ConfigureAwait(false);
             }
             else if (throwOnUnknownParameter)
             {
@@ -55,8 +55,6 @@ public class ParameterProcessorMap
                         parameter.Name));
             }
         }
-
-        return Task.CompletedTask;
     }
 
     /// <summary>

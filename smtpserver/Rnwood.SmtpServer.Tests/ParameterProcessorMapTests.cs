@@ -105,4 +105,22 @@ public class ParameterProcessorMapTests
 
         Assert.Equal("Parameter KEYA is not recognised", e.Message);
     }
+
+    [Fact]
+    public async Task Process_ProcessorFaults_ExceptionPropagated()
+    {
+        TestMocks mocks = new TestMocks();
+        Mock<IParameterProcessor> processor = new Mock<IParameterProcessor>();
+        processor.Setup(p => p.SetParameter(It.IsAny<IConnection>(), It.IsAny<string>(), It.IsAny<string>()))
+            .Returns(Task.FromException(new SmtpServerException(
+                new SmtpResponse(StandardSmtpResponseCode.SyntaxErrorInCommandArguments, "Bad value"))));
+
+        ParameterProcessorMap map = new ParameterProcessorMap();
+        map.SetProcessor("KEYA", processor.Object);
+
+        SmtpServerException e = await Assert.ThrowsAsync<SmtpServerException>(() =>
+            map.Process(mocks.Connection.Object, new[] { "KEYA=VALUEA" }, true));
+
+        Assert.Equal("Bad value", e.Message);
+    }
 }
