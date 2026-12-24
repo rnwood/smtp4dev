@@ -5,8 +5,8 @@ using System.Linq;
 using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
-using Esprima;
-using Esprima.Ast;
+using Acornima;
+using Acornima.Ast;
 using Jint;
 using Jint.Native;
 using Jint.Runtime;
@@ -39,7 +39,7 @@ public class ScriptingHost
         ParseScripts(relayOptions.CurrentValue, serverOptions.CurrentValue);
     }
 
-    private void ParseScript(string type, string expression, ref Script script, ref string source)
+    private void ParseScript(string type, string expression, ref Prepared<Script>? script, ref string source)
     {
         if (source != expression)
         {
@@ -53,22 +53,18 @@ public class ScriptingHost
             else
             {
                 log.Debug("Parsing {type} - {expression}", type, expression);
-                var parser = new JavaScriptParser();
-
                 try
                 {
-                    script = parser.ParseScript(expression);
+                    script = Engine.PrepareScript(expression);
                     source = expression;
                 }
-                catch (Esprima.ParserException e)
+                catch (ParseErrorException e)
                 {
                     log.Error("Error parsing {type} - {error}", type, e.Message);
                     script = null;
                     source = "";
                 }
             }
-
-
         }
     }
 
@@ -86,19 +82,19 @@ public class ScriptingHost
     }
 
     private string shouldRelaySource;
-    private Script shouldRelayScript;
+    private Prepared<Script>? shouldRelayScript;
     
     private string credValidationSource;
-    private Script credValidationScript;
+    private Prepared<Script>? credValidationScript;
     
     private string recipValidationSource;
-    private Script recipValidationScript;
+    private Prepared<Script>? recipValidationScript;
 
     private string messageValidationSource;
-    private Script messageValidationScript;
+    private Prepared<Script>? messageValidationScript;
 
     private string commandValidationSource;
-    private Script commandValidationScript;
+    private Prepared<Script>? commandValidationScript;
 
     public bool HasValidateMessageExpression { get => this.messageValidationScript != null; }
     public bool HasValidateCommandExpression { get => this.commandValidationScript != null; }
@@ -136,7 +132,7 @@ public class ScriptingHost
 
         try
         {
-            JsValue result = jsEngine.Evaluate(shouldRelayScript);
+            JsValue result = jsEngine.Evaluate(shouldRelayScript.Value);
 
             List<string> relayRecipients = new List<string>();
             if (result.IsNull())
@@ -207,7 +203,7 @@ public class ScriptingHost
 
         try
         {
-            JsValue result = jsEngine.Evaluate(credValidationScript);
+            JsValue result = jsEngine.Evaluate(credValidationScript.Value);
 
             bool success = result.AsBoolean();
 
@@ -251,7 +247,7 @@ public class ScriptingHost
 
         try
         {
-            JsValue result = jsEngine.Evaluate(recipValidationScript);
+            JsValue result = jsEngine.Evaluate(recipValidationScript.Value);
 
             bool success = result.AsBoolean();
 
@@ -295,7 +291,7 @@ public class ScriptingHost
 
         try
         {
-            JsValue result = jsEngine.Evaluate(commandValidationScript);
+            JsValue result = jsEngine.Evaluate(commandValidationScript.Value);
 
             SmtpResponse response;
 
@@ -356,7 +352,7 @@ public class ScriptingHost
 
         try
         {
-            JsValue result = jsEngine.Evaluate(messageValidationScript);
+            JsValue result = jsEngine.Evaluate(messageValidationScript.Value);
 
             SmtpResponse response;
 

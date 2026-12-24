@@ -266,3 +266,4 @@ out/
 
 rspamd-runtime/
 rspamd-wasi/
+harper-wasi/

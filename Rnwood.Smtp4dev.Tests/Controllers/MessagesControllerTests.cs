@@ -17,6 +17,7 @@ using NSubstitute;
 using Rnwood.Smtp4dev.Data;
 using Rnwood.Smtp4dev.Hubs;
 using Rnwood.Smtp4dev.Tests.DBMigrations.Helpers;
+using Rnwood.Smtp4dev.Tests.TestHelpers;
 using Xunit;
 using Rnwood.Smtp4dev.Server.Settings;
 using Rnwood.Smtp4dev.DbModel;
@@ -70,6 +71,9 @@ namespace Rnwood.Smtp4dev.Tests.Controllers
         [InlineData(nameof(MessagesController.GetMessageSource))]
         [InlineData(nameof(MessagesController.GetMessagePlainText))]
         [InlineData(nameof(MessagesController.GetMessageHtml))]
+        [InlineData(nameof(MessagesController.GetMessageGrammar))]
+        [InlineData(nameof(MessagesController.GetMessageHtmlCompatibility))]
+        [InlineData(nameof(MessagesController.GetMessageHtmlValidation))]
         public void MessageContentEndpoints_AreNotSharedCached(string actionName)
         {
             var action = typeof(MessagesController).GetMethod(actionName);
@@ -672,6 +676,48 @@ Test body content";
                 dbMessage.ReceivedDate
             );
             Assert.Equal(dbMessage.ImapUid, imapMsgInfo.UID);
+        }
+
+        [Fact]
+        public async Task MessageCheckEndpoints_ReturnServerCheckResults()
+        {
+            DbModel.Message testMessage = await GetTestMessageWithExtras(
+                "check endpoints",
+                htmlBody: "<html><body><img src=\"https://example.com/image.png\"></body></html>",
+                textBody: "I could of finished it.");
+
+            using var harperService = new HarperService(Microsoft.Extensions.Logging.Abstractions.NullLogger<HarperService>.Instance);
+            using var htmlChecksService = new ServerHtmlChecksService(Microsoft.Extensions.Logging.Abstractions.NullLogger<ServerHtmlChecksService>.Instance);
+            var options = new TestOptionsMonitor<Rnwood.Smtp4dev.Server.Settings.ServerOptions>(new Rnwood.Smtp4dev.Server.Settings.ServerOptions
+            {
+                HtmlValidateConfig = "{ \"extends\": [ \"html-validate:recommended\" ] }"
+            });
+
+            var messagesController = new MessagesController(
+                new TestMessagesRepository(testMessage),
+                null,
+                new MimeProcessingService(),
+                harperService,
+                htmlChecksService,
+                options);
+
+            var grammarResult = await messagesController.GetMessageGrammar(testMessage.Id);
+            var grammarOk = Assert.IsType<OkObjectResult>(grammarResult.Result);
+            var grammarScan = Assert.IsType<HarperScanResult>(grammarOk.Value);
+            if (harperService.IsAvailable)
+            {
+                Assert.Contains(grammarScan.Lints, lint => lint.ProblemText.Equals("could of", StringComparison.OrdinalIgnoreCase));
+            }
+
+            var compatibilityResult = await messagesController.GetMessageHtmlCompatibility(testMessage.Id);
+            var compatibilityOk = Assert.IsType<OkObjectResult>(compatibilityResult.Result);
+            var compatibility = Assert.IsType<System.Collections.Generic.List<HtmlCompatibilityWarning>>(compatibilityOk.Value);
+            Assert.NotEmpty(compatibility);
+
+            var validationResult = await messagesController.GetMessageHtmlValidation(testMessage.Id);
+            var validationOk = Assert.IsType<OkObjectResult>(validationResult.Result);
+            var validation = Assert.IsType<System.Text.Json.JsonElement>(validationOk.Value);
+            Assert.True(validation.GetArrayLength() > 0);
         }
     }
 

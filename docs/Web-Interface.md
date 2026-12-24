@@ -52,6 +52,7 @@ The message view has these tabs:
 - **Parts**: expandable MIME part tree. Selecting a part shows tabs for **Preview** (raster images only), **Headers**, **Source** and **Source (Encoded)**, with open/download buttons.
 - **Attachments**: quick list/buttons for attachments and inline parts.
 - **Spam**: Rspamd WebAssembly scoring result with classification, a score meter against the configured thresholds, score, spam threshold, Rspamd action and triggered symbols with their scores and descriptions (highest score first). See [Spam Scoring](Spam-Scoring.md).
+- **Grammar**: server-side Harper WebAssembly grammar check of the message body with issue types, messages and suggested replacements. Click an issue to highlight it in the message preview. See [Grammar Check](Grammar-Check.md).
 - **Source**: syntax-highlighted decoded message body (HTML if present, otherwise plain text) with an Open button that calls `/api/Messages/{id}/source`.
 
 Warnings shown in the message view include MIME parse errors, relay errors, bare line feeds, duplicate/missing content headers and attachment issues.
@@ -109,6 +110,7 @@ When permission is granted, smtp4dev can show browser notifications for newly re
 
 - [Configuration Reference](Configuration-Reference.md)
 - [Spam Scoring (Rspamd WebAssembly)](Spam-Scoring.md)
+- [Grammar Check](Grammar-Check.md)
 - [REST API](API.md)
 - [Relay and Scripting](Relay-and-Scripting.md)
 - [Security and Authentication](Security-and-Authentication.md)

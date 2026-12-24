@@ -23,6 +23,10 @@
     <ProjectReference Include="..\Rnwood.Smtp4dev\Rnwood.Smtp4dev.csproj" />
   </ItemGroup>
 
+  <Target Name="CopyBundledHarperWasiRuntimeToTestOutput" AfterTargets="Build" Condition="Exists('$(MSBuildProjectDirectory)\..\harper-wasi\harper-wasi-scan.wasm')">
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\..\harper-wasi\harper-wasi-scan.wasm" DestinationFolder="$(OutputPath)harper-wasi" SkipUnchangedFiles="true" />
+  </Target>
+
   <ItemGroup>
     <PackageReference Include="AwesomeAssertions" Version="9.6.0" />
     <PackageReference Include="MailKit" Version="4.18.2" />

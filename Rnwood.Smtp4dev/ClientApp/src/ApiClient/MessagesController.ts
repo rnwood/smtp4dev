@@ -193,6 +193,33 @@ export default class MessagesController {
         return (await axios.get(this.getMessagePlainText_url(id), null || undefined)).data as string;
     }
 
+    // get: api/Messages/${encodeURIComponent(id)}/grammar
+    public getMessageGrammar_url(id: string): string {
+        return `${this.apiBaseUrl}/${encodeURIComponent(id)}/grammar`;
+    }
+
+    public async getMessageGrammar(id: string): Promise<{ lints: any[]; count: number }> {
+        return (await axios.get(this.getMessageGrammar_url(id), null || undefined)).data;
+    }
+
+    // get: api/Messages/${encodeURIComponent(id)}/html-compatibility
+    public getMessageHtmlCompatibility_url(id: string): string {
+        return `${this.apiBaseUrl}/${encodeURIComponent(id)}/html-compatibility`;
+    }
+
+    public async getMessageHtmlCompatibility(id: string): Promise<any[]> {
+        return (await axios.get(this.getMessageHtmlCompatibility_url(id), null || undefined)).data as any[];
+    }
+
+    // get: api/Messages/${encodeURIComponent(id)}/html-validation
+    public getMessageHtmlValidation_url(id: string): string {
+        return `${this.apiBaseUrl}/${encodeURIComponent(id)}/html-validation`;
+    }
+
+    public async getMessageHtmlValidation(id: string): Promise<any[]> {
+        return (await axios.get(this.getMessageHtmlValidation_url(id), null || undefined)).data as any[];
+    }
+
     // delete: api/Messages/${encodeURIComponent(id)}  
     public delete_url(id: string): string {
         return `${this.apiBaseUrl}/${encodeURIComponent(id)}`;

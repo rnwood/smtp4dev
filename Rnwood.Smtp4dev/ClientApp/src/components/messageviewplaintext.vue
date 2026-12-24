@@ -7,7 +7,7 @@
             <el-button v-on:click="loadMessage">Retry</el-button>
         </el-alert>
 
-        <iframe class="fill plaintextview" ref="htmlframe"></iframe>
+        <iframe class="fill plaintextview" ref="htmlframe" @load="highlightGrammarIssue"></iframe>
     </div>
 </template>
 <script lang="ts">
@@ -15,6 +15,7 @@
     
     import MessagesController from "../ApiClient/MessagesController";
     import Message from "../ApiClient/Message";
+    import { highlightGrammarIssue } from "../grammarHighlight";
     import * as srcDoc from 'srcdoc-polyfill';
 
     @Component
@@ -22,6 +23,10 @@
 
         @Prop({ default: null })
         message: Message | null | undefined;
+
+        @Prop({ default: null })
+        highlightIssue: any | null;
+
         html: string | null = null;
 
         error: Error | null = null;
@@ -38,6 +43,15 @@
         @Watch("html")
         async onHtmlChanged(value: string) {
             this.updateIframe();
+        }
+
+        @Watch("highlightIssue")
+        async onHighlightIssueChanged() {
+            this.highlightGrammarIssue();
+        }
+        highlightGrammarIssue() {
+            const frame = this.$refs.htmlframe as HTMLIFrameElement | undefined;
+            highlightGrammarIssue(frame?.contentDocument, this.highlightIssue);
         }
 
         private updateIframe() {

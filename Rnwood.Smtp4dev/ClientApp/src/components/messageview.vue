@@ -94,32 +94,32 @@
 
             </div>
 
-            <el-tabs v:model="selectedTabId" style="height: 100%; width:100%" class="fill" type="border-card">
-                <el-tab-pane id="view" class="hfillpanel">
+            <el-tabs v-model="selectedTabId" style="height: 100%; width:100%" class="fill" type="border-card">
+                <el-tab-pane id="view" name="view" class="hfillpanel">
                     <template #label>
                         <el-icon><View /></el-icon>&nbsp;View
                     </template>
                     <messageviewattachments :message="message" v-if="message && messageSummary.attachmentCount"></messageviewattachments>
 
                     <UseDark v-slot="{isDark}">
-                        <messageview-html v-if="message && message.hasHtmlBody && !message.hasPlainTextBody" :isDark="isDark" :connection="connection" :message="message" class="fill messagepreview"></messageview-html>
+                        <messageview-html v-if="message && message.hasHtmlBody && !message.hasPlainTextBody" :isDark="isDark" :connection="connection" :message="message" :highlight-issue="highlightIssue" class="fill messagepreview"></messageview-html>
                     </UseDark>
-                    <messageview-plaintext v-if="message && !message.hasHtmlBody && message.hasPlainTextBody" :message="message" class="fill messageplaintext"></messageview-plaintext>
+                    <messageview-plaintext v-if="message && !message.hasHtmlBody && message.hasPlainTextBody" :message="message" :highlight-issue="highlightIssue" class="fill messageplaintext"></messageview-plaintext>
                     <div v-if="message && !message.hasHtmlBody && !message.hasPlainTextBody">This MIME message has no HTML or plain text body.</div>
 
                     <el-tabs v-if="message && message.hasPlainTextBody && message.hasHtmlBody" value="html" style="height: 100%; width:100%" class="fill">
                         <el-tab-pane id="html" label="HTML" class="hfillpanel">
                             <UseDark v-slot="{isDark}">
-                                <messageview-html :isDark="isDark" :connection="connection" :message="message" class="fill messagepreview"></messageview-html>
+                                <messageview-html :isDark="isDark" :connection="connection" :message="message" :highlight-issue="highlightIssue" class="fill messagepreview"></messageview-html>
                             </UseDark>
                         </el-tab-pane>
                         <el-tab-pane id="plaintext" label="Plain text" class="hfillpanel">
-                            <messageview-plaintext :message="message" class="fill messageplaintext"></messageview-plaintext>
+                            <messageview-plaintext :message="message" :highlight-issue="highlightIssue" class="fill messageplaintext"></messageview-plaintext>
                         </el-tab-pane>
                     </el-tabs>
                 </el-tab-pane>
 
-                <el-tab-pane label="Analysis" id="analysis">
+                <el-tab-pane label="Analysis" id="analysis" name="analysis">
                     <template #label>
 
                         <el-icon><FirstAidKit /></el-icon>&nbsp;Analysis
@@ -147,7 +147,7 @@
                     </el-tabs>
                 </el-tab-pane>
 
-                <el-tab-pane label="Spam" id="spam" class="hfillpanel">
+                <el-tab-pane label="Spam" id="spam" name="spam" class="hfillpanel">
                     <template #label>
                         <el-icon><WarnTriangleFilled /></el-icon>&nbsp;Spam
                         <el-tag v-if="message && message.spamScore != null"
@@ -162,7 +162,14 @@
                     <messagespamanalysis class="fill" :message="message"></messagespamanalysis>
                 </el-tab-pane>
 
-                <el-tab-pane label="Source" id="source" class="fill vfillpanel">
+                <el-tab-pane label="Grammar" id="grammar" name="grammar" class="hfillpanel">
+                    <template #label>
+                        <el-icon><EditPen /></el-icon>&nbsp;Grammar
+                    </template>
+                    <messagegrammaranalysis class="fill" :message="message" @show-issue="onGrammarIssue"></messagegrammaranalysis>
+                </el-tab-pane>
+
+                <el-tab-pane label="Source" id="source" name="source" class="fill vfillpanel">
                     <template #label>
                         <el-icon><Document /></el-icon>&nbsp;Source
                     </template>
@@ -263,6 +270,7 @@
     import MessageClientAnalysis from "@/components/messageclientanalysis.vue";
     import MessageHtmlValidation from "@/components/messagehtmlvalidation.vue";
     import MessageSpamAnalysis from "@/components/messagespamanalysis.vue";
+    import MessageGrammarAnalysis from "@/components/messagegrammaranalysis.vue";
     import { ElMessageBox, ElNotification } from 'element-plus';
     import ServerController from '../ApiClient/ServerController';
     import MessageViewPlainText from "./messageviewplaintext.vue";
@@ -281,6 +289,7 @@
             messageclientanalysis: MessageClientAnalysis,
             messagehtmlvalidation: MessageHtmlValidation,
             messagespamanalysis: MessageSpamAnalysis,
+            messagegrammaranalysis: MessageGrammarAnalysis,
             messagecompose: MessageCompose,
             messagepartpreview: MessagePartPreview,
             UseDark
@@ -294,6 +303,7 @@
         @Prop({})
         messageSummary: MessageSummary | null = null;
         selectedTabId = "view";
+        highlightIssue: any | null = null;
         message: Message | null = null;
         selectedPart: MessageEntitySummary | null = null;
         warnings: MessageWarning[] = [];
@@ -337,6 +347,7 @@
             this.loading = true;
             this.message = null;
             this.selectedPart = null;
+            this.highlightIssue = null;
 
             try {
 
@@ -406,6 +417,11 @@
 
         onPartSelection(part: MessageEntitySummary | null) {
             this.selectedPart = part;
+        }
+
+        onGrammarIssue(issue: any) {
+            this.highlightIssue = { ...issue };
+            this.selectedTabId = "view";
         }
 
         async reply(command: string) {

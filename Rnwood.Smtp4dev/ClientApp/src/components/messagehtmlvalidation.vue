@@ -47,9 +47,8 @@
 
     import MessagesController from "../ApiClient/MessagesController";
     import Message from "../ApiClient/Message";
-    import { Message as HtmlValidateMessage } from "html-validate";
+    import type { Message as HtmlValidateMessage } from "html-validate";
     import HubConnectionManager from "../ApiClient/HubConnectionManager";
-    import { HtmlValidationWorkerManager } from "../workers/HtmlValidationWorkerManager";
 
     @Component
     class MessageHtmlValidation extends Vue {
@@ -63,7 +62,6 @@
         
         warnings: HtmlValidateMessage[] = [];
         isHtmlValidationDisabled = false;
-        private workerManager = new HtmlValidationWorkerManager();
 
 
         @Prop({ default: null })
@@ -120,10 +118,7 @@
                     
                     if (!this.isHtmlValidationDisabled) {
                         this.html = await new MessagesController().getMessageHtml(this.message.id);
-                        const config = JSON.parse(server.htmlValidateConfig);
-
-                        // Use web worker for validation
-                        const validationResults = await this.workerManager.validateHtml(this.html, config);
+                        const validationResults = await new MessagesController().getMessageHtmlValidation(this.message.id);
                         newWarnings.push(...validationResults);
                     }
                 }
@@ -138,10 +133,6 @@
         async created() {
 
             this.loadMessage();
-        }
-
-        async destroyed() {
-            this.workerManager.destroy();
         }
 
     }

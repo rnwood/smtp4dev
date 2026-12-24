@@ -1,4 +1,4 @@
-﻿<template>
+<template>
 
     <div class="hfillpanel" v-loading="loading">
 
@@ -59,6 +59,7 @@
     import MessagesController from "../ApiClient/MessagesController";
     import ServerController from "../ApiClient/ServerController";
     import Message from "../ApiClient/Message";
+    import { highlightGrammarIssue } from "../grammarHighlight";
     import * as srcDoc from 'srcdoc-polyfill';
     import sanitizeHtml from 'sanitize-html';
     import { deviceSizes, Brand } from 'device-sizes'
@@ -87,6 +88,10 @@
 
         @Prop({ default: null })
         message: Message | null | undefined;
+
+        @Prop({ default: null })
+        highlightIssue: any | null;
+
         html: string | null = null;
         enableSanitization = true;
         sanitizedHtml: string | null = null;
@@ -172,6 +177,11 @@
         @Watch("isDark")
         async onIsDarkChanged() {
             this.updateIframe();
+        }
+
+        @Watch("highlightIssue")
+        async onHighlightIssueChanged() {
+            this.highlightGrammarIssue();
         }
 
         @Watch("previewColorScheme")
@@ -410,6 +420,11 @@
             baseElement.setAttribute("target", "_blank");
 
             doc.body.appendChild(baseElement);
+            this.highlightGrammarIssue();
+        }
+        highlightGrammarIssue() {
+            const frame = this.$refs.htmlframe as HTMLIFrameElement | undefined;
+            highlightGrammarIssue(frame?.contentDocument, this.highlightIssue);
         }
 
         private serverChangedHandler: (() => void) | null = null;
