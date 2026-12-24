@@ -16,7 +16,7 @@ smtp4dev can score received and imported messages locally with Rspamd compiled t
 
 Rspamd returns a total score, a required score, a recommended action and the symbols that were triggered:
 
-- **Action** is Rspamd's recommendation, for example `no action`, `greylist`, `add header`, `rewrite subject` or `reject`. smtp4dev treats a message as spam when Rspamd's action is `add header`, `rewrite subject` or `reject` (and the message was not skipped).
+- **Action** is Rspamd's recommendation, for example `no action`, `greylist`, `add header`, `rewrite subject`, `reject` or `soft reject`. smtp4dev treats a message as spam when Rspamd's action is `add header`, `rewrite subject`, `reject` or `soft reject` (and the message was not skipped).
 - **Score** and **Spam threshold** show the total score and the threshold returned by Rspamd. The threshold is Rspamd's `add header` action threshold (falling back to `required_score` when that action is not configured), so it depends on your Rspamd configuration.
 - **Symbols** are listed highest score first, with their Rspamd description when Rspamd provides one. Symbols can have negative scores, which lower the total score of the message.
 

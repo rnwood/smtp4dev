@@ -210,11 +210,12 @@ namespace Rnwood.Smtp4dev.Server
             // List the highest-scoring symbols first, including negative scores.
             symbols = symbols.OrderByDescending(s => s.Score).ThenBy(s => s.Name, StringComparer.OrdinalIgnoreCase).ToList();
 
-            // Match Mailpit's classification: add header, rewrite subject and reject are spam.
+            // Match Mailpit's classification: add header, rewrite subject, reject and soft reject are spam.
             var isSpam = !isSkipped &&
                 (string.Equals(action, "add header", StringComparison.OrdinalIgnoreCase) ||
                  string.Equals(action, "rewrite subject", StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(action, "reject", StringComparison.OrdinalIgnoreCase));
+                 string.Equals(action, "reject", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(action, "soft reject", StringComparison.OrdinalIgnoreCase));
             if (string.IsNullOrEmpty(action))
             {
                 isSpam = score >= threshold && threshold > 0;

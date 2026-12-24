@@ -132,7 +132,7 @@ def main():
                 else:
                     if item.get("isSpam") is not True or not item.get("spamRules") or not item.get("spamSymbols"):
                         raise AssertionError("spam message was not classified as spam")
-                    if item.get("spamAction") not in ("add header", "rewrite subject", "reject"):
+                    if item.get("spamAction") not in ("add header", "rewrite subject", "reject", "soft reject"):
                         raise AssertionError("spam message did not trigger a spam action: %r" % item.get("spamAction"))
                 verified[kind] = summary
 

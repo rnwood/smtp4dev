@@ -87,6 +87,26 @@ namespace Rnwood.Smtp4dev.Tests.Server
         }
 
         [Fact]
+        public void ParseResponse_SoftRejectAction_IsSpam()
+        {
+            var json = """
+            {
+              "score": 6.5,
+              "required_score": 15.0,
+              "action": "soft reject",
+              "thresholds": { "reject": 15.0, "add header": 6.0, "greylist": 4.0 },
+              "symbols": {}
+            }
+            """;
+
+            var result = RspamdService.ParseResponse(json);
+
+            result.IsSpam.Should().BeTrue();
+            result.Action.Should().Be("soft reject");
+            result.Threshold.Should().Be(6.0);
+        }
+
+        [Fact]
         public void ParseResponse_SkippedMessage_IsNotSpam()
         {
             var json = """
