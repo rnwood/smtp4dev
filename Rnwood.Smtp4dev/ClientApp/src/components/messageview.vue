@@ -123,7 +123,7 @@
                     <template #label>
 
                         <el-icon><FirstAidKit /></el-icon>&nbsp;Analysis
-                        <el-tag v-if="totalAnalysisWarningCount" style="margin-left: 6px;" type="warning" size="small" effect="dark" round><el-icon><WarnTriangleFilled /></el-icon> {{totalAnalysisWarningCount ? totalAnalysisWarningCount : ''}}</el-tag>
+                        <el-tag v-if="totalAnalysisWarningCount" class="warning-count-tag" style="margin-left: 6px;" type="warning" size="small" effect="dark" round><el-icon><WarnTriangleFilled /></el-icon> {{totalAnalysisWarningCount ? totalAnalysisWarningCount : ''}}</el-tag>
 
                     </template>
 
@@ -131,7 +131,7 @@
                         <el-tab-pane label="Spam" name="spam" class="hfillpanel">
                             <template #label>
                                 Spam
-                                <el-tag v-if="analysisCategoryCount('spam')" style="margin-left: 6px;" type="warning" size="small" effect="dark" round><el-icon><WarnTriangleFilled /></el-icon> {{analysisCategoryCount('spam')}}</el-tag>
+                                <el-tag v-if="analysisCategoryCount('spam')" class="warning-count-tag" style="margin-left: 6px;" type="warning" size="small" effect="dark" round><el-icon><WarnTriangleFilled /></el-icon> {{analysisCategoryCount('spam')}}</el-tag>
                             </template>
                             <messagespamanalysis class="fill" :message="message" :analysis="analysisDetails"></messagespamanalysis>
                         </el-tab-pane>
@@ -139,7 +139,7 @@
                         <el-tab-pane label="Grammar" name="grammar" class="hfillpanel">
                             <template #label>
                                 Grammar
-                                <el-tag v-if="analysisCategoryCount('grammar')" style="margin-left: 6px;" type="warning" size="small" effect="dark" round><el-icon><WarnTriangleFilled /></el-icon> {{analysisCategoryCount('grammar')}}</el-tag>
+                                <el-tag v-if="analysisCategoryCount('grammar')" class="warning-count-tag" style="margin-left: 6px;" type="warning" size="small" effect="dark" round><el-icon><WarnTriangleFilled /></el-icon> {{analysisCategoryCount('grammar')}}</el-tag>
                             </template>
                             <messagegrammaranalysis class="fill" :message="message" :analysis="analysisDetails" @show-issue="onGrammarIssue"></messagegrammaranalysis>
                         </el-tab-pane>
@@ -147,7 +147,7 @@
                         <el-tab-pane label="HTML Compatibility" name="htmlCompatibility" class="hfillpanel">
                             <template #label>
                                 HTML Compatibility
-                                <el-tag v-if="analysisCategoryCount('htmlCompatibility')" style="margin-left: 6px;" type="warning" size="small" effect="dark" round><el-icon><WarnTriangleFilled /></el-icon> {{analysisCategoryCount('htmlCompatibility')}}</el-tag>
+                                <el-tag v-if="analysisCategoryCount('htmlCompatibility')" class="warning-count-tag" style="margin-left: 6px;" type="warning" size="small" effect="dark" round><el-icon><WarnTriangleFilled /></el-icon> {{analysisCategoryCount('htmlCompatibility')}}</el-tag>
                             </template>
                             <messageclientanalysis class="fill" :message="message" :analysis="analysisDetails"></messageclientanalysis>
                         </el-tab-pane>
@@ -155,7 +155,7 @@
                         <el-tab-pane label="HTML Validation" name="htmlValidation" class="hfillpanel">
                             <template #label>
                                 HTML Validation
-                                <el-tag v-if="analysisCategoryCount('htmlValidation')" style="margin-left: 6px;" type="warning" size="small" effect="dark" round><el-icon><WarnTriangleFilled /></el-icon> {{analysisCategoryCount('htmlValidation')}}</el-tag>
+                                <el-tag v-if="analysisCategoryCount('htmlValidation')" class="warning-count-tag" style="margin-left: 6px;" type="warning" size="small" effect="dark" round><el-icon><WarnTriangleFilled /></el-icon> {{analysisCategoryCount('htmlValidation')}}</el-tag>
                             </template>
                             <messagehtmlvalidation class="fill" :connection="connection" :message="message" :analysis="analysisDetails"></messagehtmlvalidation>
                         </el-tab-pane>
@@ -544,3 +544,18 @@
 
     export default toNative(MessageView);
 </script>
+
+<style scoped>
+    .warning-count-tag :deep(.el-tag__content) {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        white-space: nowrap;
+    }
+
+    .warning-count-tag :deep(.el-tag__content .el-icon) {
+        display: inline-flex;
+        flex-shrink: 0;
+        cursor: default;
+    }
+</style>
