@@ -153,7 +153,10 @@ function processMarkdownPage({ markdown, relPath, version, pagesByRel }, docFile
       if (docFiles.has(targetFile)) {
         $a.attr('href', href(versionedDocsPath(version, docsSlugFromPath(targetFile))) + hash);
       } else {
-        $a.attr('href', githubBlobUrl(version, `docs/${resolved}`, pathPart.endsWith('/'))).attr('target', '_blank').attr('rel', 'noopener noreferrer');
+        // The snapshot links to a markdown file that does not exist in this
+        // release (for example docs/dev/enhanced-coverage-reports.md). Send
+        // readers to the docs tree for this tag instead of a dead GitHub blob.
+        $a.attr('href', githubBlobUrl(version, 'docs', true)).attr('target', '_blank').attr('rel', 'noopener noreferrer');
       }
       return;
     }

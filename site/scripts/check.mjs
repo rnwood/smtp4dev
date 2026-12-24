@@ -271,6 +271,10 @@ function main() {
     for (const e of docEntries) {
       const target = `docs/v${latest.tag}/${e.slug ? `${e.slug}/` : ''}index.html`;
       if (!htmlSet.has(target)) fail(`Search index: docs entry ${e.slug} points to missing ${target}`);
+      if (!Array.isArray(e.versions) || !e.versions.includes(latest.tag)) fail(`Search index: docs entry ${e.slug} lacks version metadata`);
+      for (const tag of e.versions || []) {
+        if (!htmlSet.has(`docs/v${tag}/${e.slug ? `${e.slug}/` : ''}index.html`)) fail(`Search index: ${e.slug} claims missing v${tag} page`);
+      }
     }
     for (const e of guideEntries) {
       if (!htmlSet.has(`guides/${e.slug}/index.html`)) fail(`Search index: guide entry ${e.slug} has no page`);

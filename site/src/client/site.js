@@ -228,7 +228,9 @@
   function entryUrl(entry) {
     if (entry.type === 'docs') {
       const docsBase = body.dataset.docsBase;
-      if (docsBase) return docsBase + (entry.slug ? `${entry.slug}/` : '');
+      const currentVersion = body.dataset.docsVersion;
+      const inThisVersion = !entry.versions || !currentVersion || entry.versions.includes(currentVersion);
+      if (docsBase && inThisVersion) return docsBase + (entry.slug ? `${entry.slug}/` : '');
       return `${base}docs/${entry.slug ? `${entry.slug}/` : ''}`;
     }
     if (entry.type === 'guide') return `${base}guides/${entry.slug}/`;
