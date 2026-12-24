@@ -56,10 +56,12 @@ namespace Rnwood.Smtp4dev.Controllers
             return messagesRepository.GetMessageSummaries(mailboxName, MailboxFolder.INBOX)
                 .OrderByDescending(m => m.ReceivedDate)
                 .ThenByDescending(m => m.Id)
+                // Limit in SQL. Equivalent to TakeWhile().Take() since both only keep a prefix.
+                // Clamped because SQLite treats a negative LIMIT as "no limit".
+                .Take(Math.Max(0, pageSize))
                 .AsEnumerable()
                 .TakeWhile(m => m.Id != lastSeenMessageId)
                 .Select(m => new MessageSummary(m))
-                .Take(pageSize)
                 .ToArray();
         }
 
@@ -100,9 +102,7 @@ namespace Rnwood.Smtp4dev.Controllers
                 );
             }
 
-            return query
-                .Select(m => new MessageSummary(m))
-                .GetPaged(page, pageSize);
+            return query.GetPaged(page, pageSize, m => new MessageSummary(m));
         }
 
         private async Task<Message> GetDbMessage(Guid id, bool tracked)
