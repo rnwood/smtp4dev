@@ -39,7 +39,7 @@ Validate OAuth2 bearer tokens for SMTP XOAUTH2 authentication against an OpenID 
 
 ## Spam Scoring (Rspamd WebAssembly)
 
-smtp4dev scores received and imported messages locally with Rspamd compiled to WebAssembly and hosted in-process with Wasmtime. No external Rspamd or SpamAssassin service is required. Scoring is controlled by `RspamdWasmEnabled` (default `true`) and uses the bundled `rspamd-wasi/` runtime folder next to the executable; set `SMTP4DEV_RSPAMD_WASI_DIR` to point at a different runtime location. See [Spam Scoring (Rspamd WebAssembly)](Spam-Scoring.md) for details, platform notes and screenshots.
+smtp4dev scores received and imported messages locally with Rspamd compiled to WebAssembly and hosted in-process with Wasmtime. No external Rspamd or SpamAssassin service is required. Scoring is controlled by `SpamScoringEnabled` (default `true`) and uses the bundled `rspamd-wasi/` runtime folder next to the executable; set `SMTP4DEV_RSPAMD_WASI_DIR` to point at a different runtime location. See [Spam Scoring (Rspamd WebAssembly)](Spam-Scoring.md) for details, platform notes and screenshots.
 
 ## Related configuration guides
 

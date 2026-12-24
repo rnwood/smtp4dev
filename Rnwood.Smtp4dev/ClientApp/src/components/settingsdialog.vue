@@ -83,15 +83,14 @@
                             <el-switch v-model="server.disableHtmlCompatibilityCheck" :disabled="server.lockedSettings.disableHtmlCompatibilityCheck" />
                         </el-form-item>
 
-                        <el-form-item label="Enable Rspamd WebAssembly spam scoring" prop="server.rspamdWasmEnabled">
-                            <el-icon v-if="server.lockedSettings.rspamdWasmEnabled" :title="`Locked: ${server.lockedSettings.rspamdWasmEnabled}`"><Lock /></el-icon>
+                        <el-form-item label="Enable spam scoring" prop="server.spamScoringEnabled">
+                            <el-icon v-if="server.lockedSettings.spamScoringEnabled" :title="`Locked: ${server.lockedSettings.spamScoringEnabled}`"><Lock /></el-icon>
 
-                            <el-switch v-model="server.rspamdWasmEnabled" :disabled="server.lockedSettings.rspamdWasmEnabled" />
+                            <el-switch v-model="server.spamScoringEnabled" :disabled="server.lockedSettings.spamScoringEnabled" />
                         </el-form-item>
 
                         <div class="spam-wasm-note">
-                            Messages are scored locally by the bundled Rspamd scanner compiled to WebAssembly and hosted in-process with Wasmtime.
-                            No SpamAssassin or external Rspamd server is required.
+                            Messages are scored locally by the bundled spam scanner. No external service is required.
                         </div>
                     </el-tab-pane>
                     <el-tab-pane label="User Settings" v-if="clientSettings">

@@ -37,16 +37,16 @@ namespace Rnwood.Smtp4dev.Tests.CommandLine
         [Fact]
         public void CanParseRspamdWasmScoringOptions()
         {
-            new ServerOptions().RspamdWasmEnabled.Should().BeTrue();
+            new ServerOptions().SpamScoringEnabled.Should().BeTrue();
 
             var commandLineOptions = CommandLineParser.TryParseCommandLine(new[]
             {
-                "--rspamdwasmenabled-"
+                "--spamscoringenabled-"
             }, false);
             var cmdLineOptions = new CommandLineOptions();
             new ConfigurationBuilder().AddCommandLineOptions(commandLineOptions).Build().Bind(cmdLineOptions);
 
-            cmdLineOptions.ServerOptions.RspamdWasmEnabled.Should().BeFalse();
+            cmdLineOptions.ServerOptions.SpamScoringEnabled.Should().BeFalse();
         }
 
         [Fact]

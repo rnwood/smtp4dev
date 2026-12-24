@@ -289,7 +289,7 @@
         spamTooltip(row: MessageSummary): string {
             const required = row.spamThreshold != null ? ` (required ${row.spamThreshold.toFixed(1)})` : "";
             const rules = row.spamRules?.length ? `\nRules: ${row.spamRules.join(", ")}` : "";
-            return `Rspamd score ${row.spamScore!.toFixed(1)}${required}${rules}`;
+            return `Spam score ${row.spamScore!.toFixed(1)}${required}${rules}`;
         }
 
 
@@ -436,14 +436,7 @@
                     }
                 }
 
-                // Show final success notification
                 if (successCount > 0) {
-                    ElNotification.success({
-                        title: "Import Complete",
-                        message: `Successfully imported ${successCount} of ${files.length} files`,
-                        duration: 4000
-                    });
-
                     // Refresh the message list
                     await this.refresh(false);
                     
@@ -468,6 +461,14 @@
                             retryCount++;
                         }
                     }
+
+                    // Show final success notification only after the list is refreshed and the
+                    // imported message is selected, so the UI is consistent when it appears.
+                    ElNotification.success({
+                        title: "Import Complete",
+                        message: `Successfully imported ${successCount} of ${files.length} files`,
+                        duration: 4000
+                    });
                 }
             } finally {
                 // Always dismiss the progress notification when import completes

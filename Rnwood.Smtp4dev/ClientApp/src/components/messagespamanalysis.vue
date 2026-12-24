@@ -5,13 +5,13 @@
         </div>
         <div v-else-if="message.spamScore == null" class="fill nodetails centrecontents">
             <div>
-                <p>This message was not scored by the bundled Rspamd WebAssembly runtime.</p>
-                <p>Enable Rspamd WebAssembly spam scoring in Settings and ensure the bundled runtime is present.</p>
+                <p>This message was not scored by the bundled spam scanner.</p>
+                <p>Enable spam scoring in Settings and ensure the bundled runtime is present.</p>
             </div>
         </div>
         <div v-else class="spamreport pad">
             <el-alert :type="message.isSpam ? 'error' : 'success'"
-                      :title="message.isSpam ? 'Rspamd classified this message as spam' : 'Rspamd classified this message as not spam'"
+                      :title="message.isSpam ? 'This message was classified as spam' : 'This message was classified as not spam'"
                       :closable="false"
                       show-icon />
 

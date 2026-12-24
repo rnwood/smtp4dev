@@ -49,7 +49,7 @@ def main():
     while time.time() < deadline:
         try:
             server = get_json(api_base + "/api/server")
-            print("smtp4dev API ready: rspamdWasmEnabled=%s" % server.get("rspamdWasmEnabled"), flush=True)
+            print("smtp4dev API ready: spamScoringEnabled=%s" % server.get("spamScoringEnabled"), flush=True)
             break
         except Exception as ex:  # noqa: BLE001 - retry until deadline
             last_error = ex

@@ -68,7 +68,7 @@ namespace Rnwood.Smtp4dev.Server
         public async Task ScoreMessageAsync(DbModel.Message message, CancellationToken cancellationToken = default)
         {
             var options = optionsMonitor.CurrentValue;
-            if (!options.RspamdWasmEnabled || scanner == null || message?.Data == null || message.Data.Length == 0)
+            if (!options.SpamScoringEnabled || scanner == null || message?.Data == null || message.Data.Length == 0)
             {
                 return;
             }

@@ -19,17 +19,17 @@ Spam scoring is enabled by default:
 ```json
 {
   "ServerOptions": {
-    "RspamdWasmEnabled": true
+    "SpamScoringEnabled": true
   }
 }
 ```
 
 Disable it with any configuration source:
 
-- Web UI: **Settings -> General -> Enable Rspamd WebAssembly spam scoring**.
-- Environment variable: `ServerOptions__RspamdWasmEnabled=false`.
-- Command line: `--rspamdwasmenabled-` (the flag form sets it to `false`).
-- `appsettings.json`: `"RspamdWasmEnabled": false`.
+- Web UI: **Settings -> General -> Enable spam scoring**.
+- Environment variable: `ServerOptions__SpamScoringEnabled=false`.
+- Command line: `--spamscoringenabled-` (the flag form sets it to `false`).
+- `appsettings.json`: `"SpamScoringEnabled": false`.
 
 The setting applies to newly received or imported messages; existing messages keep the score stored when they were processed.
 
@@ -54,6 +54,10 @@ The directory must contain both `rspamd-wasi-scan.wasm` and the `runtime/` folde
 ![Spam analysis tab](rspamd-wasm-spam-analysis.png)
 
 ![Rspamd WebAssembly setting](rspamd-wasm-settings.png)
+
+## Performance
+
+Scoring runs synchronously before a message is stored, so the message list and API only see the message once the scan has finished. On a development machine, a warm scan adds roughly 1.5-2 seconds per message compared with scoring disabled; the first message after startup also pays one-time Wasmtime/Rspamd initialisation (several seconds). Disable `SpamScoringEnabled` if you need the lowest possible message latency.
 
 ## Platform notes
 

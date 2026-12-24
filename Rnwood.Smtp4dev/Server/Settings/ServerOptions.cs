@@ -100,7 +100,7 @@ namespace Rnwood.Smtp4dev.Server.Settings
         /// (hosted in-process with Wasmtime) and the score/rules are shown in the web UI.
         /// If the runtime is unavailable, messages are still accepted and left unscored.
         /// </summary>
-        public bool RspamdWasmEnabled { get; set; } = true;
+        public bool SpamScoringEnabled { get; set; } = true;
 
         public long? MaxMessageSize { get; set; }
         
