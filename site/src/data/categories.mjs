@@ -1,0 +1,51 @@
+export const GUIDE_CATEGORIES = [
+  {
+    id: 'languages-frameworks',
+    name: 'Languages & frameworks',
+    kicker: 'Write it in code',
+    description: 'Libraries and frameworks that send mail from application code — with the exact transport or mailer settings to aim at smtp4dev.',
+    icon: 'terminal',
+  },
+  {
+    id: 'cms-publishing',
+    name: 'CMS & publishing',
+    kicker: 'Content, courses and communities',
+    description: 'WordPress, Drupal, Joomla, Ghost, MediaWiki, Moodle and Flarum, pointed at a local SMTP server instead of PHP mail().',
+    icon: 'book',
+  },
+  {
+    id: 'ecommerce-ops',
+    name: 'E-commerce, CRM & ERP',
+    kicker: 'Orders, invoices and records',
+    description: 'Capture order confirmations, invoices and workflow notifications from WooCommerce, Magento, PrestaShop, Odoo and ERPNext.',
+    icon: 'layers',
+  },
+  {
+    id: 'collaboration',
+    name: 'Collaboration & community',
+    kicker: 'Invites, resets and forums',
+    description: 'Nextcloud, Discourse, phpBB, NodeBB, Mattermost and Rocket.Chat all speak SMTP. Point them at localhost and test the flows.',
+    icon: 'mail',
+  },
+  {
+    id: 'devops-monitoring',
+    name: 'DevOps & monitoring',
+    kicker: 'Alerts without the noise',
+    description: 'Route build notifications, alerts and task-failure email from Jenkins, GitLab, Gitea, Grafana, Zabbix, Alertmanager and more into smtp4dev.',
+    icon: 'shield',
+  },
+  {
+    id: 'automation-apps',
+    name: 'Automation & self-hosted apps',
+    kicker: 'Workflows and dashboards',
+    description: 'Test email from n8n, Node-RED, Home Assistant, Listmonk and Matomo without sending a single message to a real inbox.',
+    icon: 'spark',
+  },
+  {
+    id: 'tools-testing',
+    name: 'CLI tools, CI & testing',
+    kicker: 'Send it from the terminal',
+    description: 'Direct SMTP tools, relay tricks, containers, GitHub Actions and test-framework recipes that verify captured mail through smtp4dev’s API.',
+    icon: 'check',
+  },
+];

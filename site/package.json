@@ -1,0 +1,21 @@
+{
+  "name": "smtp4dev-website",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Official smtp4dev website and versioned documentation, published to GitHub Pages.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node scripts/check.mjs",
+    "preview": "node scripts/preview.mjs"
+  },
+  "dependencies": {
+    "cheerio": "^1.1.2",
+    "github-slugger": "^2.0.0",
+    "highlight.js": "^11.11.1",
+    "marked": "^16.4.1"
+  }
+}

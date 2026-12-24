@@ -1,6 +1,8 @@
 # <img src='Rnwood.Smtp4dev/ClientApp/public/logo.png' alt='logo'/>
 **smtp4dev - the fake SMTP email server for development and testing.**
 
+[Website](https://rnwood.github.io/smtp4dev/) · [Documentation](https://rnwood.github.io/smtp4dev/docs/) · [Email testing guides](https://rnwood.github.io/smtp4dev/guides/)
+
 A dummy SMTP server for Windows, Linux, Mac OS-X (and maybe elsewhere where .NET Core is available). Lets you test your application without spamming your real customers.
 
 smtp4dev support many advanced features:
@@ -78,18 +80,20 @@ There are several fake SMTP servers available for development and testing. Here'
 
 
 ## Getting Started
-[Installation Instructions](docs/Installation.md)
+[Installation Instructions](https://rnwood.github.io/smtp4dev/docs/installation/)
 
-[Configuration](docs/Configuration.md)
+[Configuration](https://rnwood.github.io/smtp4dev/docs/configuration/)
 
-[Configuring your programs to send mails to smtp4dev](docs/Configuring-Clients.md)
+[Configuring your programs to send mails to smtp4dev](https://rnwood.github.io/smtp4dev/docs/configuring-clients/)
 
-[API](docs/API.md)
+[API](https://rnwood.github.io/smtp4dev/docs/api/)
 
-[📚 **View Full Documentation**](docs/README.md)
+[📚 **View Full Documentation**](https://rnwood.github.io/smtp4dev/docs/)
+
+[🧭 **Email Testing Guides** — step-by-step setup for popular frameworks, apps and tools](https://rnwood.github.io/smtp4dev/guides/)
 
 ## Security
-**⚠️ Docker Users**: Please read [Docker Security Guidelines](docs/Docker-Security.md) to prevent accidental public exposure of your smtp4dev instance to the world!
+**⚠️ Docker Users**: Please read [Docker Security Guidelines](https://rnwood.github.io/smtp4dev/docs/docker-security/) to prevent accidental public exposure of your smtp4dev instance to the world!
 
 
 ## Screenshots
