@@ -14,6 +14,10 @@ public class MessageSummaryProjection
     public string DeliveredTo { get; set; }
     public bool IsUnread { get; set; }
     public bool HasBareLineFeed { get; set; }
+    public double? SpamScore { get; set; }
+    public double? SpamThreshold { get; set; }
+    public bool? SpamIsSpam { get; set; }
+    public string SpamRules { get; set; }
     public string MimeMetadata { get; set; }
     public string BodyText { get; set; }
 }

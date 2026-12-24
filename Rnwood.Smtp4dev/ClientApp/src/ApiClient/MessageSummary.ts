@@ -33,4 +33,8 @@
   isUnread: boolean;
   isRelayed: boolean;
   hasWarnings: boolean;
+  spamScore?: number | null;
+  spamThreshold?: number | null;
+  isSpam?: boolean | null;
+  spamRules?: string[] | null;
 }

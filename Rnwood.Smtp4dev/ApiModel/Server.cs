@@ -77,6 +77,7 @@ namespace Rnwood.Smtp4dev.ApiModel
         public string HtmlValidateConfig { get; set; }
         public bool DisableHtmlValidation { get; set; }
         public bool DisableHtmlCompatibilityCheck { get; set; }
+        public bool RspamdWasmEnabled { get; set; }
         public string CommandValidationExpression { get; set; }
         
         public string OAuth2Authority { get; set; }

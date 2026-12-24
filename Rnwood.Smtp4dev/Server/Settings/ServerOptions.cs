@@ -95,6 +95,13 @@ namespace Rnwood.Smtp4dev.Server.Settings
 
         public bool DisableHtmlCompatibilityCheck { get; set; } = false;
 
+        /// <summary>
+        /// When true, messages are scored on receipt by the bundled Rspamd WebAssembly runtime
+        /// (hosted in-process with Wasmtime) and the score/rules are shown in the web UI.
+        /// If the runtime is unavailable, messages are still accepted and left unscored.
+        /// </summary>
+        public bool RspamdWasmEnabled { get; set; } = true;
+
         public long? MaxMessageSize { get; set; }
         
         public bool ValidateBareLineFeed { get; set; } = false;

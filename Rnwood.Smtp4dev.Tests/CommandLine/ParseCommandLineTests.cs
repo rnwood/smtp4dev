@@ -3,6 +3,7 @@ using System.Reflection;
 using CommandLiners;
 using AwesomeAssertions;
 using Microsoft.Extensions.Configuration;
+using Rnwood.Smtp4dev.Server.Settings;
 using Xunit;
 
 namespace Rnwood.Smtp4dev.Tests.CommandLine
@@ -31,6 +32,21 @@ namespace Rnwood.Smtp4dev.Tests.CommandLine
             var cmdLineOptions = new CommandLineOptions();
             Action act = () => new ConfigurationBuilder().AddCommandLineOptions(commandLineOptions).Build().Bind(cmdLineOptions);
             act.Should().Throw<TargetInvocationException>().WithInnerException<ArgumentOutOfRangeException>();
+        }
+
+        [Fact]
+        public void CanParseRspamdWasmScoringOptions()
+        {
+            new ServerOptions().RspamdWasmEnabled.Should().BeTrue();
+
+            var commandLineOptions = CommandLineParser.TryParseCommandLine(new[]
+            {
+                "--rspamdwasmenabled-"
+            }, false);
+            var cmdLineOptions = new CommandLineOptions();
+            new ConfigurationBuilder().AddCommandLineOptions(commandLineOptions).Build().Bind(cmdLineOptions);
+
+            cmdLineOptions.ServerOptions.RspamdWasmEnabled.Should().BeFalse();
         }
 
         [Fact]

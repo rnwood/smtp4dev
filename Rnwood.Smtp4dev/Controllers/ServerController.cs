@@ -125,6 +125,7 @@ namespace Rnwood.Smtp4dev.Controllers
                 HtmlValidateConfig = serverOptionsCurrentValue.HtmlValidateConfig != null ? serverOptionsCurrentValue.HtmlValidateConfig : null,
                 DisableHtmlValidation = serverOptionsCurrentValue.DisableHtmlValidation,
                 DisableHtmlCompatibilityCheck = serverOptionsCurrentValue.DisableHtmlCompatibilityCheck,
+                RspamdWasmEnabled = serverOptionsCurrentValue.RspamdWasmEnabled,
                 OAuth2Authority = serverOptionsCurrentValue.OAuth2Authority,
                 OAuth2Audience = serverOptionsCurrentValue.OAuth2Audience,
                 OAuth2Issuer = serverOptionsCurrentValue.OAuth2Issuer
@@ -308,6 +309,7 @@ namespace Rnwood.Smtp4dev.Controllers
             newSettings.HtmlValidateConfig = serverUpdate.HtmlValidateConfig != defaultSettingsFile.ServerOptions.HtmlValidateConfig ?  serverUpdate.HtmlValidateConfig : null;
             newSettings.DisableHtmlValidation = serverUpdate.DisableHtmlValidation != defaultSettingsFile.ServerOptions.DisableHtmlValidation ? serverUpdate.DisableHtmlValidation : null;
             newSettings.DisableHtmlCompatibilityCheck = serverUpdate.DisableHtmlCompatibilityCheck != defaultSettingsFile.ServerOptions.DisableHtmlCompatibilityCheck ? serverUpdate.DisableHtmlCompatibilityCheck : null;
+            newSettings.RspamdWasmEnabled = serverUpdate.RspamdWasmEnabled != defaultSettingsFile.ServerOptions.RspamdWasmEnabled ? serverUpdate.RspamdWasmEnabled : null;
             newSettings.OAuth2Authority = serverUpdate.OAuth2Authority != defaultSettingsFile.ServerOptions.OAuth2Authority ? serverUpdate.OAuth2Authority : null;
             newSettings.OAuth2Audience = serverUpdate.OAuth2Audience != defaultSettingsFile.ServerOptions.OAuth2Audience ? serverUpdate.OAuth2Audience : null;
             newSettings.OAuth2Issuer = serverUpdate.OAuth2Issuer != defaultSettingsFile.ServerOptions.OAuth2Issuer ? serverUpdate.OAuth2Issuer : null;

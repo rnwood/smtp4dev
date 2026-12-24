@@ -27,6 +27,10 @@ namespace Rnwood.Smtp4dev.ApiModel
             SecureConnection = dbMessage.SecureConnection;
             SessionEncoding = dbMessage.SessionEncoding;
             EightBitTransport = dbMessage.EightBitTransport;
+            SpamScore = dbMessage.SpamScore;
+            SpamThreshold = dbMessage.SpamThreshold;
+            IsSpam = dbMessage.SpamIsSpam;
+            SpamRules = MessageSummary.ParseSpamRules(dbMessage.SpamRules);
 
             Parts = new List<MessageEntitySummary>(1);
             RelayError = dbMessage.RelayError;
@@ -298,7 +302,15 @@ namespace Rnwood.Smtp4dev.ApiModel
         public string MimeParseError { get; set; }
 
         public string RelayError { get; set; }
-        
+
+        public double? SpamScore { get; set; }
+
+        public double? SpamThreshold { get; set; }
+
+        public bool? IsSpam { get; set; }
+
+        public string[] SpamRules { get; set; } = Array.Empty<string>();
+
         public List<MessageWarning> Warnings { get; set; } = new List<MessageWarning>();
 
         [JsonIgnore]

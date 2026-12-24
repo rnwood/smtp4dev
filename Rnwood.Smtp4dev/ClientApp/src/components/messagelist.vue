@@ -156,6 +156,24 @@
                     </el-tooltip>
                 </template>
             </el-table-column>
+            <el-table-column property="spamScore"
+                             label="Spam"
+                             width="76"
+                             sortable="custom">
+                <template #default="scope">
+                    <el-tooltip v-if="scope.row.spamScore != null"
+                                effect="light"
+                                placement="top-start"
+                                :content="spamTooltip(scope.row)">
+                        <el-tag :type="scope.row.isSpam ? 'danger' : 'success'"
+                                size="small"
+                                effect="dark"
+                                round>
+                            {{ scope.row.spamScore.toFixed(1) }}
+                        </el-tag>
+                    </el-tooltip>
+                </template>
+            </el-table-column>
         </el-table>
         <messagelistpager :paged-data="pagedServerMessages"
                           @on-current-page-change="handlePaginationCurrentChange"
@@ -266,6 +284,12 @@
 
         formatDate(row: number, column: number, cellValue: Date): string {
             return cellValue?.toLocaleString();
+        }
+
+        spamTooltip(row: MessageSummary): string {
+            const required = row.spamThreshold != null ? ` (required ${row.spamThreshold.toFixed(1)})` : "";
+            const rules = row.spamRules?.length ? `\nRules: ${row.spamRules.join(", ")}` : "";
+            return `Rspamd score ${row.spamScore!.toFixed(1)}${required}${rules}`;
         }
 
 
@@ -665,6 +689,10 @@
                         (sourceItem: MessageSummary, targetItem: MessageSummary) => {
                             targetItem.isUnread = sourceItem.isUnread;
                             targetItem.isRelayed = sourceItem.isRelayed;
+                            targetItem.spamScore = sourceItem.spamScore;
+                            targetItem.spamThreshold = sourceItem.spamThreshold;
+                            targetItem.isSpam = sourceItem.isSpam;
+                            targetItem.spamRules = sourceItem.spamRules;
                         }
                     );
                 }

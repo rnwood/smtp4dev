@@ -21,6 +21,10 @@ namespace Rnwood.Smtp4dev.ApiModel
             IsRelayed = dbMessage.Relays.Count > 0;
             DeliveredTo = dbMessage.DeliveredTo ?? "";
             HasWarnings = dbMessage.HasBareLineFeed;
+            SpamScore = dbMessage.SpamScore;
+            SpamThreshold = dbMessage.SpamThreshold;
+            IsSpam = dbMessage.SpamIsSpam;
+            SpamRules = ParseSpamRules(dbMessage.SpamRules);
         }
         
         public MessageSummary(DbModel.Projections.MessageSummaryProjection messagesSummaryProjection)
@@ -34,6 +38,10 @@ namespace Rnwood.Smtp4dev.ApiModel
             IsUnread = messagesSummaryProjection.IsUnread;
             IsRelayed = messagesSummaryProjection.IsRelayed;
             DeliveredTo = messagesSummaryProjection.DeliveredTo ?? "";
+            SpamScore = messagesSummaryProjection.SpamScore;
+            SpamThreshold = messagesSummaryProjection.SpamThreshold;
+            IsSpam = messagesSummaryProjection.SpamIsSpam;
+            SpamRules = ParseSpamRules(messagesSummaryProjection.SpamRules);
 
             MimeMetadata mimeMetadata = !string.IsNullOrEmpty(messagesSummaryProjection.MimeMetadata) ?
                 JsonSerializer.Deserialize<MimeMetadata>(messagesSummaryProjection.MimeMetadata)
@@ -59,7 +67,32 @@ namespace Rnwood.Smtp4dev.ApiModel
 
         public bool HasWarnings { get; set; }
 
+        public double? SpamScore { get; set; }
+
+        public double? SpamThreshold { get; set; }
+
+        public bool? IsSpam { get; set; }
+
+        public string[] SpamRules { get; set; } = Array.Empty<string>();
+
+        internal static string[] ParseSpamRules(string spamRules)
+        {
+            if (string.IsNullOrWhiteSpace(spamRules))
+            {
+                return Array.Empty<string>();
+            }
+
+            try
+            {
+                return JsonSerializer.Deserialize<string[]>(spamRules) ?? Array.Empty<string>();
+            }
+            catch (JsonException)
+            {
+                return spamRules.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            }
+        }
+
         [JsonIgnore]
-        string ICacheByKey.CacheKey => Id.ToString() + IsUnread + IsRelayed + HasWarnings + "v5";
+        string ICacheByKey.CacheKey => Id.ToString() + IsUnread + IsRelayed + HasWarnings + SpamScore + SpamThreshold + IsSpam + string.Join(",", SpamRules ?? Array.Empty<string>()) + "v6";
     }
 }

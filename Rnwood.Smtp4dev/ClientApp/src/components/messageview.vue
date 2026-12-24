@@ -147,6 +147,21 @@
                     </el-tabs>
                 </el-tab-pane>
 
+                <el-tab-pane label="Spam" id="spam" class="hfillpanel">
+                    <template #label>
+                        <el-icon><WarnTriangleFilled /></el-icon>&nbsp;Spam
+                        <el-tag v-if="message && message.spamScore != null"
+                                style="margin-left: 6px;"
+                                :type="message.isSpam ? 'danger' : 'success'"
+                                size="small"
+                                effect="dark"
+                                round>
+                            {{ message.spamScore.toFixed(1) }}
+                        </el-tag>
+                    </template>
+                    <messagespamanalysis class="fill" :message="message"></messagespamanalysis>
+                </el-tab-pane>
+
                 <el-tab-pane label="Source" id="source" class="fill vfillpanel">
                     <template #label>
                         <el-icon><Document /></el-icon>&nbsp;Source
@@ -247,6 +262,7 @@
     import MessageSource from "@/components/messagesource.vue";
     import MessageClientAnalysis from "@/components/messageclientanalysis.vue";
     import MessageHtmlValidation from "@/components/messagehtmlvalidation.vue";
+    import MessageSpamAnalysis from "@/components/messagespamanalysis.vue";
     import { ElMessageBox, ElNotification } from 'element-plus';
     import ServerController from '../ApiClient/ServerController';
     import MessageViewPlainText from "./messageviewplaintext.vue";
@@ -264,6 +280,7 @@
             messagesource: MessageSource,
             messageclientanalysis: MessageClientAnalysis,
             messagehtmlvalidation: MessageHtmlValidation,
+            messagespamanalysis: MessageSpamAnalysis,
             messagecompose: MessageCompose,
             messagepartpreview: MessagePartPreview,
             UseDark

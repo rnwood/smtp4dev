@@ -6,6 +6,7 @@ export default class Server {
     bindAddress: any;
     disableHtmlValidation: any;
     disableHtmlCompatibilityCheck: any;
+    rspamdWasmEnabled: boolean;
     port: any;
     relayAutomaticRelayExpression: any;
     desktopMinimiseToTrayIcon: any;

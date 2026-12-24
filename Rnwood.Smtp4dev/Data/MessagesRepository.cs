@@ -92,6 +92,10 @@ namespace Rnwood.Smtp4dev.Data
                     IsRelayed = m.Relays.Count > 0,
                     IsUnread = m.IsUnread,
                     HasBareLineFeed = m.HasBareLineFeed,
+                    SpamScore = m.SpamScore,
+                    SpamThreshold = m.SpamThreshold,
+                    SpamIsSpam = m.SpamIsSpam,
+                    SpamRules = m.SpamRules,
                     MimeMetadata = m.MimeMetadata,
                     BodyText = m.BodyText
                 }).AsNoTracking();
