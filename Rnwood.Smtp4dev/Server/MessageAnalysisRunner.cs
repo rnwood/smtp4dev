@@ -47,7 +47,7 @@ namespace Rnwood.Smtp4dev.Server
             this.logger = logger;
         }
 
-        public async Task<MessageAnalysisOutcome> AnalyzeAsync(DbModel.Message message, CancellationToken cancellationToken = default)
+        public virtual async Task<MessageAnalysisOutcome> AnalyzeAsync(DbModel.Message message, CancellationToken cancellationToken = default)
         {
             var checks = new MessageAnalysisChecks();
             var findings = new List<AnalysisFinding>();
@@ -80,6 +80,7 @@ namespace Rnwood.Smtp4dev.Server
             AddGrammarFindings(checks.Grammar, findings);
             AddCompatibilityFindings(checks.HtmlCompatibility, findings);
             AddValidationFindings(checks.HtmlValidation, findings);
+            AddFailedCheckFindings(checks, findings);
 
             var summary = BuildSummary(checks);
             return new MessageAnalysisOutcome
@@ -214,6 +215,21 @@ namespace Rnwood.Smtp4dev.Server
                 }
 
                 var result = await harperService.CheckAsync(text, "american", cancellationToken).ConfigureAwait(false);
+                if (result == null)
+                {
+                    return new GrammarAnalysisCheck { Status = AnalysisCheckStatuses.Failed };
+                }
+
+                if (string.Equals(result.Status, "unavailable", StringComparison.OrdinalIgnoreCase))
+                {
+                    return new GrammarAnalysisCheck { Status = AnalysisCheckStatuses.Skipped };
+                }
+
+                if (string.Equals(result.Status, "failed", StringComparison.OrdinalIgnoreCase))
+                {
+                    return new GrammarAnalysisCheck { Status = AnalysisCheckStatuses.Failed };
+                }
+
                 return new GrammarAnalysisCheck
                 {
                     Status = AnalysisCheckStatuses.Complete,
@@ -400,7 +416,54 @@ namespace Rnwood.Smtp4dev.Server
             }
         }
 
-        private static AnalysisSummary BuildSummary(MessageAnalysisChecks checks)
+        private static void AddFailedCheckFindings(MessageAnalysisChecks checks, List<AnalysisFinding> findings)
+        {
+            if (checks.Spam.Status == AnalysisCheckStatuses.Failed)
+            {
+                findings.Add(new AnalysisFinding
+                {
+                    Category = AnalysisCategories.Spam,
+                    Severity = AnalysisSeverities.Error,
+                    Title = "Spam scoring failed",
+                    Detail = "The spam scoring check failed for this message."
+                });
+            }
+
+            if (checks.Grammar.Status == AnalysisCheckStatuses.Failed)
+            {
+                findings.Add(new AnalysisFinding
+                {
+                    Category = AnalysisCategories.Grammar,
+                    Severity = AnalysisSeverities.Error,
+                    Title = "Grammar check failed",
+                    Detail = "The grammar check failed for this message."
+                });
+            }
+
+            if (checks.HtmlCompatibility.Status == AnalysisCheckStatuses.Failed)
+            {
+                findings.Add(new AnalysisFinding
+                {
+                    Category = AnalysisCategories.HtmlCompatibility,
+                    Severity = AnalysisSeverities.Error,
+                    Title = "HTML compatibility check failed",
+                    Detail = "The HTML compatibility check failed for this message."
+                });
+            }
+
+            if (checks.HtmlValidation.Status == AnalysisCheckStatuses.Failed)
+            {
+                findings.Add(new AnalysisFinding
+                {
+                    Category = AnalysisCategories.HtmlValidation,
+                    Severity = AnalysisSeverities.Error,
+                    Title = "HTML validation failed",
+                    Detail = "The HTML validation check failed for this message."
+                });
+            }
+        }
+
+        internal static AnalysisSummary BuildSummary(MessageAnalysisChecks checks)
         {
             var summary = new AnalysisSummary();
             int total = 0;
@@ -412,10 +475,11 @@ namespace Rnwood.Smtp4dev.Server
                 checks.Mime.Warnings.Select(w => w.Details));
             total += checks.Mime.Warnings.Count;
 
-            int spamCount = checks.Spam.Status == AnalysisCheckStatuses.Complete && checks.Spam.IsSpam == true ? 1 : 0;
+            bool spamFailed = checks.Spam.Status == AnalysisCheckStatuses.Failed;
+            int spamCount = (checks.Spam.Status == AnalysisCheckStatuses.Complete && checks.Spam.IsSpam == true ? 1 : 0) + (spamFailed ? 1 : 0);
             string spamSummary = checks.Spam.Status switch
             {
-                AnalysisCheckStatuses.Complete => $"Score {FormatScore(checks.Spam.Score)} (threshold {FormatScore(checks.Spam.Threshold)}): {(spamCount > 0 ? "spam" : "not spam")}",
+                AnalysisCheckStatuses.Complete => $"Score {FormatScore(checks.Spam.Score)} (threshold {FormatScore(checks.Spam.Threshold)}): {(checks.Spam.IsSpam == true ? "spam" : "not spam")}",
                 AnalysisCheckStatuses.Disabled => "Spam scoring disabled",
                 AnalysisCheckStatuses.Skipped => "Spam scoring unavailable",
                 AnalysisCheckStatuses.Failed => "Spam scoring failed",
@@ -430,6 +494,10 @@ namespace Rnwood.Smtp4dev.Server
             {
                 spamDetails.Add($"Symbols: {string.Join(", ", checks.Spam.Rules.Take(5))}");
             }
+            if (spamFailed)
+            {
+                spamDetails.Add("The spam scoring check failed.");
+            }
             summary.Categories[AnalysisCategories.Spam] = BuildCategory(checks.Spam.Status, spamCount, spamSummary, spamDetails);
             total += spamCount;
 
@@ -437,27 +505,44 @@ namespace Rnwood.Smtp4dev.Server
                 .Select(l => $"{(string.IsNullOrWhiteSpace(l.Kind) ? "Grammar" : l.Kind)}: {l.Message}" +
                     (string.IsNullOrWhiteSpace(l.ProblemText) ? "" : $" ({l.ProblemText})"))
                 .ToList();
+            int grammarCount = checks.Grammar.Lints.Count + (checks.Grammar.Status == AnalysisCheckStatuses.Failed ? 1 : 0);
+            if (checks.Grammar.Status == AnalysisCheckStatuses.Failed)
+            {
+                grammarDetails.Add("The grammar check failed.");
+            }
             summary.Categories[AnalysisCategories.Grammar] = BuildCategory(
                 checks.Grammar.Status,
-                checks.Grammar.Lints.Count,
+                grammarCount,
                 null,
                 grammarDetails);
-            total += checks.Grammar.Lints.Count;
+            total += grammarCount;
 
+            var compatibilityDetails = checks.HtmlCompatibility.Warnings.Select(w => w.Message).ToList();
+            int compatibilityCount = checks.HtmlCompatibility.Warnings.Count + (checks.HtmlCompatibility.Status == AnalysisCheckStatuses.Failed ? 1 : 0);
+            if (checks.HtmlCompatibility.Status == AnalysisCheckStatuses.Failed)
+            {
+                compatibilityDetails.Add("The HTML compatibility check failed.");
+            }
             summary.Categories[AnalysisCategories.HtmlCompatibility] = BuildCategory(
                 checks.HtmlCompatibility.Status,
-                checks.HtmlCompatibility.Warnings.Count,
+                compatibilityCount,
                 null,
-                checks.HtmlCompatibility.Warnings.Select(w => w.Message));
-            total += checks.HtmlCompatibility.Warnings.Count;
+                compatibilityDetails);
+            total += compatibilityCount;
 
             var validationMessages = GetArray(checks.HtmlValidation.Messages);
+            var validationDetails = validationMessages.Select(item => GetString(item, "message")).Where(m => !string.IsNullOrWhiteSpace(m)).ToList();
+            int validationCount = validationMessages.Count + (checks.HtmlValidation.Status == AnalysisCheckStatuses.Failed ? 1 : 0);
+            if (checks.HtmlValidation.Status == AnalysisCheckStatuses.Failed)
+            {
+                validationDetails.Add("The HTML validation check failed.");
+            }
             summary.Categories[AnalysisCategories.HtmlValidation] = BuildCategory(
                 checks.HtmlValidation.Status,
-                validationMessages.Count,
+                validationCount,
                 null,
-                validationMessages.Select(item => GetString(item, "message")).Where(m => !string.IsNullOrWhiteSpace(m)));
-            total += validationMessages.Count;
+                validationDetails);
+            total += validationCount;
 
             summary.WarningCount = total;
             summary.Status = ComputeOverallStatus(checks);

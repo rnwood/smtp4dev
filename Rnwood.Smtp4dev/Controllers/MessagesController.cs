@@ -440,8 +440,9 @@ namespace Rnwood.Smtp4dev.Controllers
             string status = dbMessage.AnalysisStatus;
             if (string.IsNullOrWhiteSpace(status) || status == AnalysisStatuses.NotAnalyzed || status == AnalysisStatuses.Pending)
             {
-                if (analysisQueue?.Enqueue(id) == true)
+                if (analysisQueue != null)
                 {
+                    analysisQueue.Enqueue(id);
                     status = AnalysisStatuses.Pending;
                 }
             }
@@ -464,6 +465,11 @@ namespace Rnwood.Smtp4dev.Controllers
                 return NotFound();
             }
 
+            string previousStatus = dbMessage.AnalysisStatus;
+            string previousSummary = dbMessage.AnalysisSummaryJson;
+            string previousResults = dbMessage.AnalysisResultsJson;
+            int previousWarningCount = dbMessage.AnalysisWarningCount;
+
             dbMessage.AnalysisStatus = AnalysisStatuses.Pending;
             dbMessage.AnalysisSummaryJson = null;
             dbMessage.AnalysisResultsJson = null;
@@ -473,7 +479,21 @@ namespace Rnwood.Smtp4dev.Controllers
                 await messagesRepository.DbContext.SaveChangesAsync();
             }
 
-            analysisQueue?.Enqueue(id);
+            bool queued = analysisQueue == null || analysisQueue.Enqueue(id, forceRerun: true);
+            if (!queued)
+            {
+                dbMessage.AnalysisStatus = previousStatus;
+                dbMessage.AnalysisSummaryJson = previousSummary;
+                dbMessage.AnalysisResultsJson = previousResults;
+                dbMessage.AnalysisWarningCount = previousWarningCount;
+                if (messagesRepository.DbContext != null)
+                {
+                    await messagesRepository.DbContext.SaveChangesAsync();
+                }
+
+                return new ObjectResult("The background analysis queue is unavailable.") { StatusCode = 503 };
+            }
+
             return Accepted(MessageAnalysisJson.BuildDetails(dbMessage, AnalysisStatuses.Pending));
         }
 

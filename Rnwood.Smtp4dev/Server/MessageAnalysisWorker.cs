@@ -42,24 +42,35 @@ namespace Rnwood.Smtp4dev.Server
             {
                 await foreach (var messageId in queue.ReadAllAsync(stoppingToken).ConfigureAwait(false))
                 {
-                    try
+                    bool rerun;
+                    do
                     {
-                        using var scope = scopeFactory.CreateScope();
-                        var service = scope.ServiceProvider.GetRequiredService<MessageAnalysisService>();
-                        await service.AnalyzeAndSaveAsync(messageId, stoppingToken).ConfigureAwait(false);
+                        rerun = false;
+                        try
+                        {
+                            using var scope = scopeFactory.CreateScope();
+                            var service = scope.ServiceProvider.GetRequiredService<MessageAnalysisService>();
+                            await service.AnalyzeAndSaveAsync(messageId, stoppingToken).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                        {
+                            break;
+                        }
+                        catch (Exception ex)
+                        {
+                            logger?.LogWarning(ex, "Message analysis job failed. MessageId: {messageId}", messageId);
+                        }
+                        finally
+                        {
+                            rerun = queue.MarkCompleted(messageId);
+                        }
+
+                        if (stoppingToken.IsCancellationRequested)
+                        {
+                            break;
+                        }
                     }
-                    catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-                    {
-                        break;
-                    }
-                    catch (Exception ex)
-                    {
-                        logger?.LogWarning(ex, "Message analysis job failed. MessageId: {messageId}", messageId);
-                    }
-                    finally
-                    {
-                        queue.MarkCompleted(messageId);
-                    }
+                    while (rerun);
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

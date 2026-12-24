@@ -34,7 +34,7 @@ namespace Rnwood.Smtp4dev.Hubs
             }
         }
 
-        public async Task OnMessageAnalysisChanged(Guid messageId, string mailbox, object analysis)
+        public virtual async Task OnMessageAnalysisChanged(Guid messageId, string mailbox, object analysis)
         {
             if (Clients != null)
             {

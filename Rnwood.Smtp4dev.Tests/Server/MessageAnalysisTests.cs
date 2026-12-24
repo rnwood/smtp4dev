@@ -1,11 +1,15 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Rnwood.Smtp4dev.ApiModel;
+using Rnwood.Smtp4dev.Controllers;
 using Rnwood.Smtp4dev.Data;
 using Rnwood.Smtp4dev.DbModel;
 using Rnwood.Smtp4dev.Hubs;
@@ -57,16 +61,193 @@ namespace Rnwood.Smtp4dev.Tests.Server
                 NullLogger<MessageAnalysisRunner>.Instance);
         }
 
+        private sealed class ThrowingRunner : MessageAnalysisRunner
+        {
+            public ThrowingRunner() : base(null, null, null, null, null, NullLogger<MessageAnalysisRunner>.Instance)
+            {
+            }
+
+            public override Task<MessageAnalysisOutcome> AnalyzeAsync(DbModel.Message message, CancellationToken cancellationToken = default)
+            {
+                return Task.FromException<MessageAnalysisOutcome>(new InvalidOperationException("boom"));
+            }
+        }
+
+        private sealed class RecordingHub : NotificationsHub
+        {
+            public List<(Guid MessageId, string Mailbox, AnalysisSummary Summary)> Calls { get; } = new();
+
+            public override Task OnMessageAnalysisChanged(Guid messageId, string mailbox, object analysis)
+            {
+                Calls.Add((messageId, mailbox, (AnalysisSummary)analysis));
+                return Task.CompletedTask;
+            }
+        }
+
         [Fact]
-        public void AnalysisQueue_DeduplicatesUntilCompleted()
+        public void AnalysisQueue_DeduplicatesAndSchedulesForcedRerun()
         {
             var queue = new MessageAnalysisQueue();
             Guid id = Guid.NewGuid();
 
             Assert.True(queue.Enqueue(id));
             Assert.False(queue.Enqueue(id));
-            queue.MarkCompleted(id);
+            Assert.True(queue.Enqueue(id, forceRerun: true));
+            Assert.True(queue.MarkCompleted(id));
+            Assert.False(queue.MarkCompleted(id));
             Assert.True(queue.Enqueue(id));
+        }
+
+        [Fact]
+        public void BuildSummary_CountsWarningsAndExcludesNonSpamAndDisabledChecks()
+        {
+            var emptyMessages = JsonDocument.Parse("[]").RootElement.Clone();
+            var checks = new MessageAnalysisChecks
+            {
+                Mime = new MimeAnalysisCheck
+                {
+                    Status = AnalysisCheckStatuses.Complete,
+                    Warnings = { new MessageWarning { Details = "MIME warning" } }
+                },
+                Spam = new SpamAnalysisCheck
+                {
+                    Status = AnalysisCheckStatuses.Complete,
+                    IsSpam = false,
+                    Score = 0.3,
+                    Threshold = 6.0,
+                    Action = "no action",
+                    Rules = new[] { "MIME_UNKNOWN" }
+                },
+                Grammar = new GrammarAnalysisCheck
+                {
+                    Status = AnalysisCheckStatuses.Complete,
+                    Lints =
+                    {
+                        new HarperLint { Kind = "Word Choice", Message = "Use have rather than of here.", ProblemText = "could of" },
+                        new HarperLint { Kind = "Grammar", Message = "Did you mean they're?", ProblemText = "Their" }
+                    }
+                },
+                HtmlCompatibility = new HtmlCompatibilityAnalysisCheck
+                {
+                    Status = AnalysisCheckStatuses.Complete,
+                    Warnings =
+                    {
+                        new HtmlCompatibilityWarning
+                        {
+                            Message = "`<body> element` is partially supported",
+                            Feature = "<body> element",
+                            Type = "partially supported",
+                            IsError = false
+                        }
+                    }
+                },
+                HtmlValidation = new HtmlValidationAnalysisCheck
+                {
+                    Status = AnalysisCheckStatuses.Disabled,
+                    Messages = emptyMessages
+                }
+            };
+
+            AnalysisSummary summary = MessageAnalysisRunner.BuildSummary(checks);
+
+            Assert.Equal(4, summary.WarningCount);
+            Assert.Equal(1, summary.Categories[AnalysisCategories.Mime].Count);
+            Assert.Equal(0, summary.Categories[AnalysisCategories.Spam].Count);
+            Assert.Contains("not spam", summary.Categories[AnalysisCategories.Spam].Summary);
+            Assert.Contains(summary.Categories[AnalysisCategories.Spam].Details, detail => detail.Contains("MIME_UNKNOWN"));
+            Assert.Equal(2, summary.Categories[AnalysisCategories.Grammar].Count);
+            Assert.Contains("could of", summary.Categories[AnalysisCategories.Grammar].Details.First());
+            Assert.Equal(1, summary.Categories[AnalysisCategories.HtmlCompatibility].Count);
+            Assert.Equal(0, summary.Categories[AnalysisCategories.HtmlValidation].Count);
+            Assert.Equal(AnalysisStatuses.Complete, summary.Status);
+        }
+
+        [Fact]
+        public void BuildSummary_CountsFailedChecksAndExcludesSkippedOrDisabledChecks()
+        {
+            var emptyMessages = JsonDocument.Parse("[]").RootElement.Clone();
+            var checks = new MessageAnalysisChecks
+            {
+                Mime = new MimeAnalysisCheck { Status = AnalysisCheckStatuses.Complete },
+                Spam = new SpamAnalysisCheck { Status = AnalysisCheckStatuses.Failed },
+                Grammar = new GrammarAnalysisCheck { Status = AnalysisCheckStatuses.Failed },
+                HtmlCompatibility = new HtmlCompatibilityAnalysisCheck { Status = AnalysisCheckStatuses.Skipped },
+                HtmlValidation = new HtmlValidationAnalysisCheck { Status = AnalysisCheckStatuses.Disabled, Messages = emptyMessages }
+            };
+
+            AnalysisSummary summary = MessageAnalysisRunner.BuildSummary(checks);
+
+            Assert.Equal(2, summary.WarningCount);
+            Assert.Equal(1, summary.Categories[AnalysisCategories.Spam].Count);
+            Assert.Equal(1, summary.Categories[AnalysisCategories.Grammar].Count);
+            Assert.Equal(0, summary.Categories[AnalysisCategories.HtmlCompatibility].Count);
+            Assert.Equal(0, summary.Categories[AnalysisCategories.HtmlValidation].Count);
+            Assert.Contains("failed", summary.Categories[AnalysisCategories.Grammar].Details.Last(), StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(AnalysisStatuses.Partial, summary.Status);
+        }
+
+        [Fact]
+        public async Task QueueMessageAnalysis_ForInFlightMessage_SchedulesRerun()
+        {
+            var message = CreateMessage();
+            message.AnalysisStatus = AnalysisStatuses.Complete;
+            var queue = new MessageAnalysisQueue();
+            Assert.True(queue.Enqueue(message.Id));
+            var repository = new TestHelpers.TestMessagesRepository();
+            await repository.AddMessage(message);
+            var controller = new MessagesController(
+                repository,
+                null,
+                new MimeProcessingService(),
+                analysisQueue: queue);
+
+            var result = await controller.QueueMessageAnalysis(message.Id);
+
+            Assert.IsType<AcceptedResult>(result.Result);
+            Assert.Equal(AnalysisStatuses.Pending, message.AnalysisStatus);
+            Assert.True(queue.MarkCompleted(message.Id));
+            Assert.False(queue.MarkCompleted(message.Id));
+        }
+
+        [Fact]
+        public async Task Service_FailurePathPersistsFailedStateAndNotifiesClients()
+        {
+            var sqlite = new SqliteInMemory();
+            await using var context = new Smtp4devDbContext(sqlite.ContextOptions);
+            await context.Database.MigrateAsync();
+
+            var mailbox = new Mailbox { Name = "Default" };
+            context.Mailboxes.Add(mailbox);
+            var message = CreateMessage();
+            message.Mailbox = mailbox;
+            context.Messages.Add(message);
+            await context.SaveChangesAsync();
+
+            var hub = new RecordingHub();
+            var service = new MessageAnalysisService(
+                context,
+                new ThrowingRunner(),
+                hub,
+                NullLogger<MessageAnalysisService>.Instance);
+
+            AnalysisSummary summary = await service.AnalyzeAndSaveAsync(message.Id);
+            context.ChangeTracker.Clear();
+            var saved = await context.Messages.SingleAsync(m => m.Id == message.Id);
+
+            Assert.Equal(AnalysisStatuses.Failed, summary.Status);
+            Assert.Equal(AnalysisStatuses.Failed, saved.AnalysisStatus);
+            Assert.Equal(1, saved.AnalysisWarningCount);
+            Assert.False(string.IsNullOrWhiteSpace(saved.AnalysisSummaryJson));
+            Assert.False(string.IsNullOrWhiteSpace(saved.AnalysisResultsJson));
+            Assert.Single(hub.Calls);
+            Assert.Equal(message.Id, hub.Calls[0].MessageId);
+            Assert.Equal(AnalysisStatuses.Failed, hub.Calls[0].Summary.Status);
+
+            MessageAnalysisDetails details = MessageAnalysisJson.BuildDetails(saved);
+            Assert.Equal(AnalysisStatuses.Failed, details.Status);
+            Assert.NotEmpty(details.Warnings);
+            Assert.Equal(AnalysisCheckStatuses.Failed, details.Checks.Grammar.Status);
+            Assert.Equal(AnalysisCheckStatuses.Failed, details.Checks.Spam.Status);
         }
 
         [Fact]

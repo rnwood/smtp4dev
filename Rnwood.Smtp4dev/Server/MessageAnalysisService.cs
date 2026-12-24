@@ -70,10 +70,54 @@ namespace Rnwood.Smtp4dev.Server
             catch (Exception ex)
             {
                 logger?.LogWarning(ex, "Message analysis failed. MessageId: {messageId}", message.Id);
-                message.AnalysisStatus = AnalysisStatuses.Failed;
-                message.AnalysisWarningCount = 0;
+                var failedChecks = new MessageAnalysisChecks
+                {
+                    Mime = new MimeAnalysisCheck { Status = AnalysisCheckStatuses.Failed },
+                    Spam = new SpamAnalysisCheck { Status = AnalysisCheckStatuses.Failed },
+                    Grammar = new GrammarAnalysisCheck { Status = AnalysisCheckStatuses.Failed },
+                    HtmlCompatibility = new HtmlCompatibilityAnalysisCheck { Status = AnalysisCheckStatuses.Failed },
+                    HtmlValidation = new HtmlValidationAnalysisCheck { Status = AnalysisCheckStatuses.Failed }
+                };
+                var failedSummary = new AnalysisSummary
+                {
+                    Status = AnalysisStatuses.Failed,
+                    WarningCount = 1,
+                    Categories = new System.Collections.Generic.Dictionary<string, AnalysisCategorySummary>
+                    {
+                        [AnalysisCategories.Mime] = new AnalysisCategorySummary { Status = AnalysisCheckStatuses.Failed, Summary = "Analysis failed" },
+                        [AnalysisCategories.Spam] = new AnalysisCategorySummary { Status = AnalysisCheckStatuses.Failed, Summary = "Analysis failed" },
+                        [AnalysisCategories.Grammar] = new AnalysisCategorySummary { Status = AnalysisCheckStatuses.Failed, Summary = "Analysis failed" },
+                        [AnalysisCategories.HtmlCompatibility] = new AnalysisCategorySummary { Status = AnalysisCheckStatuses.Failed, Summary = "Analysis failed" },
+                        [AnalysisCategories.HtmlValidation] = new AnalysisCategorySummary { Status = AnalysisCheckStatuses.Failed, Summary = "Analysis failed" }
+                    }
+                };
+                var failedResults = new MessageAnalysisResults
+                {
+                    Checks = failedChecks,
+                    Findings = new System.Collections.Generic.List<AnalysisFinding>
+                    {
+                        new AnalysisFinding
+                        {
+                            Category = "analysis",
+                            Severity = AnalysisSeverities.Error,
+                            Title = "Message analysis failed",
+                            Detail = "The background message analysis job failed."
+                        }
+                    }
+                };
+
+                message.AnalysisStatus = failedSummary.Status;
+                message.AnalysisWarningCount = failedSummary.WarningCount;
+                message.AnalysisSummaryJson = MessageAnalysisJson.Serialize(failedSummary);
+                message.AnalysisResultsJson = MessageAnalysisJson.Serialize(failedResults);
                 await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-                return MessageAnalysisJson.ParseSummary(message.AnalysisSummaryJson);
+
+                if (notificationsHub != null)
+                {
+                    await notificationsHub.OnMessageAnalysisChanged(message.Id, message.Mailbox?.Name, failedSummary).ConfigureAwait(false);
+                }
+
+                return failedSummary;
             }
 
             ApplySpamFields(message, outcome.Results.Checks.Spam);
