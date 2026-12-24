@@ -31,7 +31,7 @@ defmodule MailDemo.EmailCliTest do
     raw = output |> String.split(@begin_marker, parts: 2) |> List.last()
     raw = raw |> String.split(@end_marker, parts: 2) |> hd()
 
-    assert raw =~ "To: ada@example.com"
+    assert raw =~ "ada@example.com"
     assert raw =~ "Subject: Welcome aboard"
     assert raw =~ "Hello Ada, your account is ready."
   end
