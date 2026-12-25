@@ -245,7 +245,10 @@ jobs:
             exe: smtp4dev
             rustflags: ''
             apt: musl-tools
-            linker: musl-gcc
+            # Compile C dependencies with musl headers, but let rustc drive
+            # the final link through the host GCC driver: Ubuntu's musl-gcc
+            # specs break rustc's static-pie CRT (the binary segfaults 139).
+            linker: cc
             cc: musl-gcc
             ar: ar
             target_env: X86_64_UNKNOWN_LINUX_MUSL
@@ -293,14 +296,6 @@ jobs:
           echo "CARGO_TARGET_${{ matrix.target_env }}_LINKER=${{ matrix.linker }}" >> "$GITHUB_ENV"
           echo "CC_${{ matrix.cc_env }}=${{ matrix.cc }}" >> "$GITHUB_ENV"
           echo "AR_${{ matrix.cc_env }}=${{ matrix.ar }}" >> "$GITHUB_ENV"
-
-      - name: Configure static musl linking
-        if: matrix.name == 'linux-musl-x64'
-        shell: bash
-        run: |
-          # Ubuntu's musl-gcc wrapper does not support rustc's default
-          # static-pie invocation (the resulting binary exits with SIGSEGV 139).
-          echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS=-C relocation-model=static" >> "$GITHUB_ENV"
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
