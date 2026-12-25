@@ -1,0 +1,7 @@
+wasm=rspamd-wasi-scan
+target=wasm32-wasip1
+wasi_sdk=/opt/wasi-sdk-official
+deps=wasi-deps-v1
+source_commit=48d48f7b889a28e73c825622052a3f02bf6d5fc4
+upstream_master=8e205e81bb83a377f6c0ea188eaee383c729e5f8
+built_utc=2026-12-24T16:44:01Z

@@ -1,0 +1,18 @@
+[package]
+name = "smtp4dev-gpui-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+smtp4dev-desktop = { path = "../smtp4dev-desktop" }
+gpui-fluent-ui = "=0.3.2-alpha"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+gpui_platform = { version = "=0.3.0", default-features = false }
+wasm-bindgen = "0.2"
+web-sys = { version = "0.3", features = ["Window", "Location", "console"] }

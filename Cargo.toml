@@ -1,0 +1,58 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "4.0.0"
+edition = "2024"
+license = "BSD-3-Clause"
+repository = "https://github.com/smtp4dev/smtp4dev-rust"
+
+[workspace.dependencies]
+anyhow = "1"
+axum = { version = "0.8", features = ["ws", "multipart", "macros"] }
+base64 = "0.22"
+bytes = "1"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive", "env"] }
+futures-util = "0.3"
+globset = "0.4"
+hmac = "0.12"
+http = "1"
+mailparse = "0.16"
+parking_lot = "0.12"
+rand = "0.9"
+regex = "1"
+rusqlite = { version = "0.41", features = ["bundled"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rcgen = "0.14"
+webpki-roots = "1"
+rustls-pemfile = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+socket2 = "0.6"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+tokio-tungstenite = "0.28"
+tower = "0.5"
+tower-http = { version = "0.6", features = ["fs", "compression-gzip"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+url = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+
+[profile.dev]
+debug = 1
+opt-level = 0
+
+[profile.release]
+strip = true
+lto = "thin"
+opt-level = 2
+
+[patch.crates-io]
+boa_parser = { path = "vendor/boa_parser" }
+boa_engine = { path = "vendor/boa_engine" }
+gpui_renderer_d3d11 = { path = "vendor/gpui_renderer_d3d11" }

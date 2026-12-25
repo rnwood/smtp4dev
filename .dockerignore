@@ -7,5 +7,8 @@
 .idea
 **/bin
 **/obj
-Rnwood.Smtp4dev/ClientApp/node_modules
-Rnwood.Smtp4dev/wwwroot
+target
+target-*
+downloaded
+release-artifacts
+tests

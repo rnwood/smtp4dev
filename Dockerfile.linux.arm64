@@ -1,16 +1,16 @@
-FROM --platform=linux/arm64 mcr.microsoft.com/dotnet/aspnet:10.0.16 AS runtime
-RUN apt update
-RUN apt install -y curl
+FROM --platform=linux/arm64 debian:bookworm-slim
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/*
 COPY out /app
-RUN mkdir -p /smtp4dev && chown -R app:app /smtp4dev
+RUN mkdir -p /smtp4dev && chown 1654:1654 /smtp4dev
 VOLUME ["/smtp4dev"]
 WORKDIR /
-ENV XDG_CONFIG_HOME /
-ENV ASPNETCORE_HTTP_PORTS 80
-ENV SERVEROPTIONS__URLS http://*:80
-ENV DOTNET_USE_POLLING_FILE_WATCHER true
+ENV XDG_CONFIG_HOME=/
+ENV ASPNETCORE_HTTP_PORTS=80
+ENV SERVEROPTIONS__URLS=http://*:80
 EXPOSE 80
 EXPOSE 25
 EXPOSE 143
 EXPOSE 110
-ENTRYPOINT ["dotnet", "/app/smtp4dev.dll"]
+ENTRYPOINT ["/app/smtp4dev"]

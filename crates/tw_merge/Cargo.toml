@@ -1,0 +1,12 @@
+[package]
+name = "tw_merge"
+version = "0.1.22"
+edition = "2024"
+license = "MIT"
+description = "Tailwind CSS class merging macros vendored from Rust/UI (https://rust-ui.com)"
+
+[dependencies]
+nom = "7"
+
+[features]
+debug = []
