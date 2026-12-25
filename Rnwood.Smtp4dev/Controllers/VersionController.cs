@@ -1,4 +1,5 @@
-﻿using System.Reflection;
+﻿using Rnwood.Smtp4dev.Access;
+using System.Reflection;
 using Microsoft.AspNetCore.Mvc;
 using Rnwood.Smtp4dev.ApiModel;
 
@@ -17,6 +18,7 @@ namespace Rnwood.Smtp4dev.Controllers
         /// </summary>
         /// <returns></returns>
         [HttpGet]
+        [AllowMailboxUser(MailboxUserScope.General)]
         public ActionResult<VersionInfo> Get()
         {
             var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString();

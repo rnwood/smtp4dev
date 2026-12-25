@@ -29,7 +29,22 @@ Users are configured in `ServerOptions:Users` (or **Settings → Users**):
 - `Username` and `Password` are shared by web/API Basic auth, SMTP authentication and IMAP login.
 - `DefaultMailbox` selects the mailbox for IMAP/POP3 and authenticated-user mailbox routing; it must name a configured mailbox (or `Default`).
 - Usernames are compared case-insensitively; passwords are compared exactly.
-- There are no roles/permissions: every authenticated user can access all API endpoints and settings when editable.
+- `IsAdmin` (default `false`) marks a web/API admin, see [Admins and mailbox users](#admins-and-mailbox-users).
+
+## Admins and mailbox users
+
+These rules apply to the web interface, the API and live notifications when `WebAuthenticationRequired=true`. When it is `false`, everyone has full access.
+
+- If at least one user has `IsAdmin=true`, only the marked users are admins.
+- If no user is marked, the users whose `DefaultMailbox` is `Default` are the admins.
+- Admins can access all mailboxes, sessions, the server log and settings.
+- Every other user can access only the mailbox in their `DefaultMailbox`: read, mark as read and delete its messages. Relaying, replying, sending and importing are for admins only. A message in another mailbox is reported as not found (404), other refused requests return 403.
+- API requests without `mailboxName` use the user's own mailbox.
+- Settings cannot be saved with web authentication on and no admin.
+
+Set the **Admin** checkbox under **Settings > Users**, or `"IsAdmin": true` in the settings file. Changes apply immediately.
+
+These rules do not cover IMAP and POP3, see [below](#imap-and-pop3-authentication).
 
 ## Web and API authentication
 

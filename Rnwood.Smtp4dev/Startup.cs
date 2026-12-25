@@ -1,3 +1,4 @@
+using Rnwood.Smtp4dev.Access;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -308,6 +309,7 @@ namespace Rnwood.Smtp4dev
 
 
             services.AddSignalR();
+            services.AddSingleton<ConnectedClients>();
             services.AddSingleton<NotificationsHub>();
 
 
@@ -315,6 +317,7 @@ namespace Rnwood.Smtp4dev
             services.AddControllers(o =>
             {
                 o.InputFormatters.Add(new HtmlBodyInputFormatter());
+                o.Filters.Add<UserAccessFilter>();
             });
             services.AddRequestLocalization(options => { options.SupportedCultures = CultureInfo.GetCultures(CultureTypes.AllCultures); });
 
@@ -379,7 +382,7 @@ namespace Rnwood.Smtp4dev
 
                 subdir.UseEndpoints(e =>
                 {
-                    e.MapHub<NotificationsHub>("/hubs/notifications");
+                    e.MapHub<ClientNotificationsHub>("/hubs/notifications");
 
                     subdir.Use(async (context, next) =>
                      {

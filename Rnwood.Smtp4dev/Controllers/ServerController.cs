@@ -1,3 +1,4 @@
+using Rnwood.Smtp4dev.Access;
 using System;
 using System.Linq;
 using Microsoft.AspNetCore.Mvc;
@@ -58,6 +59,7 @@ namespace Rnwood.Smtp4dev.Controllers
         /// </summary>
         /// <returns></returns>
         [HttpGet]
+        [AllowMailboxUser(MailboxUserScope.General)]
         public ApiModel.Server GetServer()
         {
             string currentUserName = this.User?.Identity?.Name;
@@ -70,6 +72,11 @@ namespace Rnwood.Smtp4dev.Controllers
                 {
                     currentUserDefaultMailbox = user.DefaultMailbox ?? MailboxOptions.DEFAULTNAME;
                 }
+            }
+
+            if (!UserAccess.Resolve(serverOptions.CurrentValue, this.User).IsAdmin)
+            {
+                return GetServerForMailboxUser(currentUserName, currentUserDefaultMailbox);
             }
 
             var lockedSettings = GetLockedSettings(true);
@@ -122,6 +129,7 @@ namespace Rnwood.Smtp4dev.Controllers
                 SmtpEnabledAuthTypesWhenSecureConnection = serverOptionsCurrentValue.SmtpEnabledAuthTypesWhenSecureConnection.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries),
                 CurrentUserName = currentUserName,
                 CurrentUserDefaultMailboxName = currentUserDefaultMailbox,
+                CurrentUserIsAdmin = true,
                 HtmlValidateConfig = serverOptionsCurrentValue.HtmlValidateConfig != null ? serverOptionsCurrentValue.HtmlValidateConfig : null,
                 DisableHtmlValidation = serverOptionsCurrentValue.DisableHtmlValidation,
                 DisableHtmlCompatibilityCheck = serverOptionsCurrentValue.DisableHtmlCompatibilityCheck,
@@ -130,6 +138,36 @@ namespace Rnwood.Smtp4dev.Controllers
                 OAuth2Authority = serverOptionsCurrentValue.OAuth2Authority,
                 OAuth2Audience = serverOptionsCurrentValue.OAuth2Audience,
                 OAuth2Issuer = serverOptionsCurrentValue.OAuth2Issuer
+            };
+        }
+
+        /// <summary>
+        /// Only what the message pages need. No users, passwords, relay or routing settings.
+        /// </summary>
+        private ApiModel.Server GetServerForMailboxUser(string userName, string mailboxName)
+        {
+            ServerOptions options = serverOptions.CurrentValue;
+
+            return new ApiModel.Server
+            {
+                IsRunning = server.IsRunning,
+                SettingsAreEditable = false,
+                LockedSettings = new Dictionary<string, string>(),
+                HostName = options.HostName,
+                Port = options.Port,
+                DisableMessageSanitisation = options.DisableMessageSanitisation,
+                DisableHtmlValidation = options.DisableHtmlValidation,
+                DisableHtmlCompatibilityCheck = options.DisableHtmlCompatibilityCheck,
+                SpamScoringEnabled = options.SpamScoringEnabled,
+                WebAuthenticationRequired = options.WebAuthenticationRequired,
+                Users = [],
+                Mailboxes = [],
+                RelayAutomaticEmails = [],
+                SmtpEnabledAuthTypesWhenNotSecureConnection = [],
+                SmtpEnabledAuthTypesWhenSecureConnection = [],
+                CurrentUserName = userName,
+                CurrentUserDefaultMailboxName = mailboxName,
+                CurrentUserIsAdmin = false
             };
         }
 
@@ -245,6 +283,11 @@ namespace Rnwood.Smtp4dev.Controllers
             if (!hostingEnvironmentHelper.SettingsAreEditable)
             {
                 return Unauthorized("Settings are locked");
+            }
+
+            if (serverUpdate.WebAuthenticationRequired && !UserAccess.HasAdmin(serverUpdate.Users))
+            {
+                return BadRequest("At least one user must be an admin, or use the 'Default' mailbox, when web authentication is required.");
             }
 
             var currentSettings = GetServer();

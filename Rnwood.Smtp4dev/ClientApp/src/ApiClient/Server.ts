@@ -3,6 +3,7 @@ import User from './User';
 export default class Server {
     currentUserName: string;
     currentUserDefaultMailboxName: string;
+    currentUserIsAdmin: boolean = false;
     bindAddress: any;
     disableHtmlValidation: any;
     disableHtmlCompatibilityCheck: any;

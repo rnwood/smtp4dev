@@ -391,6 +391,11 @@
 
                         </el-form-item>
 
+                        <p>
+                            When web authentication is required, admins can access all mailboxes, sessions, the server log and settings. Other users can only access their own mailbox.
+                            If no user is marked as admin, the users of the 'Default' mailbox are admins.
+                        </p>
+
                         <div v-for="(user, index) in server.users" :key="index">
                             <el-form-item :prop="'server.users[' + index + ']'" :rules="{validator: checkUsernameUnique}">
                                 <el-form-item label="Username" :prop="'server.users[' + index + '].username'" :rules="{required: true, message: 'Required'}">
@@ -414,6 +419,9 @@
                                         </template>
                                     </el-select>
                                 </el-form-item>
+                                <el-form-item label="Admin" :prop="'server.users[' + index + '].isAdmin'">
+                                    <el-checkbox v-model="user.isAdmin" aria-label="Admin" :disabled="!!server.lockedSettings.users" />
+                                </el-form-item>
                                 <el-button title="Remove" @click="server.users.splice(index, 1)" :disabled="server.lockedSettings.users">
                                     <el-icon><Close /></el-icon>
                                 </el-button>
@@ -422,7 +430,8 @@
                         <el-button size="small" @click="server.users.push({
     username: '',
     password: '',
-    defaultMailbox: ''
+    defaultMailbox: '',
+    isAdmin: false
 })" :disabled="server.lockedSettings.users">New User</el-button>
 
 
@@ -652,7 +661,7 @@
         }
 
         checkUsernameUnique(rule: any, value: any, callback: any) {
-            if (value && this.server?.users.filter(u => u != value).find(u => u.username == value.username)) {
+            if (value && this.server?.users.filter(u => u != value).find(u => u.username?.toLowerCase() == value.username?.toLowerCase())) {
                 callback(new Error('Username must be unique'));
             } else {
                 callback();
@@ -663,6 +672,8 @@
         checkWebAuthHasUsers(rule: any, value: any, callback: any) {
             if (value && !this.server?.users?.length) {
                 callback("You must add at least one user under 'Users' to enable this setting.")
+            } else if (value && !this.server?.users.some(u => u.isAdmin || u.defaultMailbox === "Default")) {
+                callback("At least one user must be marked as admin, or use the 'Default' mailbox, to enable this setting.")
             } else {
                 callback();
             }
