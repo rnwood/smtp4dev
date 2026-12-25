@@ -122,7 +122,10 @@ Known CI-fix notes: the ARM/AArch64 cross jobs install
 `libc6-dev-armhf-cross`/`libc6-dev-arm64-cross` together with the cross GCC
 toolchain (without the libc headers `zstd-sys` fails); the workspace no longer
 pulls `aws-lc-sys` into cross builds by selecting the `ring` provider for
-`tokio-rustls`.
+`tokio-rustls`; the musl x64 job sets
+`CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS=-C relocation-model=static`
+because Ubuntu's `musl-gcc` wrapper cannot handle rustc's default static-pie
+invocation (the binary segfaults with exit 139 at startup).
 
 ## IIS hosting compatibility
 

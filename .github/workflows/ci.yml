@@ -294,6 +294,14 @@ jobs:
           echo "CC_${{ matrix.cc_env }}=${{ matrix.cc }}" >> "$GITHUB_ENV"
           echo "AR_${{ matrix.cc_env }}=${{ matrix.ar }}" >> "$GITHUB_ENV"
 
+      - name: Configure static musl linking
+        if: matrix.name == 'linux-musl-x64'
+        shell: bash
+        run: |
+          # Ubuntu's musl-gcc wrapper does not support rustc's default
+          # static-pie invocation (the resulting binary exits with SIGSEGV 139).
+          echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS=-C relocation-model=static" >> "$GITHUB_ENV"
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
