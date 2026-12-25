@@ -1,5 +1,6 @@
 //! Message list/detail/dialogs, sessions and server log screens.
 use super::*;
+use crate::browser_preview;
 use base64::Engine as _;
 use gpui_fluent_ui::component::DataGrid;
 use gpui_fluent_ui::{
@@ -311,6 +312,7 @@ impl DesktopApp {
     fn render_detail(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let colors = cx.fluent().colors;
         if self.selected_message.is_none() {
+            browser_preview::hide();
             return v_flex().size_full().items_center().justify_center().gap_3().p_8()
                 .child(Icon::new(IconName::Document))
                 .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child("Select a message to view it"))
@@ -318,12 +320,15 @@ impl DesktopApp {
                 .into_any_element();
         }
         if self.detail_loading {
+            browser_preview::hide();
             return v_flex().size_full().items_center().justify_center().child(Spinner::new("detail-loading").label("Loading message")).into_any_element();
         }
         if let Some(err) = &self.message_error {
+            browser_preview::hide();
             return v_flex().size_full().p_4().child(MessageBar::new("detail-error", err.clone()).with_intent(MessageBarIntent::Error).title("Could not load message")).into_any_element();
         }
         let Some(d) = self.detail.clone() else {
+            browser_preview::hide();
             return v_flex().size_full().items_center().justify_center().child(Spinner::new("detail-empty").label("Loading message")).into_any_element();
         };
 
@@ -351,6 +356,7 @@ impl DesktopApp {
 
         let body: AnyElement = match self.detail_tab.as_ref() {
             "headers" => {
+                browser_preview::hide();
                 let rows: Vec<AnyElement> = d.headers.iter().map(|h| {
                     h_flex().items_start().gap_3().px_4().py_1().border_b_1().border_color(colors.neutral_stroke_2)
                         .child(div().w(px(170.)).flex_none().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(colors.neutral_foreground_2).child(h.name.clone()))
@@ -360,10 +366,12 @@ impl DesktopApp {
                 v_flex().gap_0().children(rows).into_any_element()
             }
             "source" => {
+                browser_preview::hide();
                 let src = if self.raw_source.is_empty() { "(no source available)".to_string() } else { self.raw_source.clone() };
                 div().p_4().child(div().text_xs().font_family(mono_font_family()).line_height(px(18.)).child(src)).into_any_element()
             }
             "parts" => {
+                browser_preview::hide();
                 let parts = flatten_parts(&d.parts);
                 let selected_id = self.selected_part.clone();
                 let rows: Vec<AnyElement> = parts.iter().map(|(depth, p)| {
@@ -438,7 +446,10 @@ impl DesktopApp {
                 };
                 v_flex().gap_0().child(list).child(panel).into_any_element()
             }
-            "analysis" => render_analysis(self, cx),
+            "analysis" => {
+                browser_preview::hide();
+                render_analysis(self, cx)
+            }
             _ => {
                 let preview = self.preview_tab.clone();
                 let inner_tabs = TabList::new("preview-tabs")
@@ -451,12 +462,14 @@ impl DesktopApp {
                     .tab(Tab::new("html").label("HTML preview"))
                     .tab(Tab::new("plain").label("Plain text"));
                 let content: AnyElement = if preview.as_ref() == "plain" {
+                    browser_preview::hide();
                     if self.plain_body.is_empty() {
                         empty_preview("This message does not have a plain text body.", colors.neutral_foreground_3)
                     } else {
                         v_flex().p_5().child(div().max_w(px(840.)).text_sm().line_height(px(22.)).child(self.plain_body.clone())).into_any_element()
                     }
                 } else if self.html_body.is_empty() {
+                    browser_preview::hide();
                     empty_preview("This message does not have an HTML body.", colors.neutral_foreground_3)
                 } else if let Some(doc) = self.html_doc.clone() {
                     // Compute the pane width using the same split contract as the
@@ -469,7 +482,6 @@ impl DesktopApp {
                     let preview_w = (detail_w - 32.0).max(240.0);
                     let preview_min_h = (total_h - 270.0).max(220.0);
                     let supports_dark = doc.supports_dark_mode;
-                    let is_dark = self.preview_is_dark();
                     let dark_forced = self.preview_dark_forced(supports_dark);
 
                     let viewport = html_preview::viewport::viewport_by_id(self.preview_viewport.as_ref())
@@ -539,20 +551,6 @@ impl DesktopApp {
                         );
                     }
 
-                    let base_w = if viewport.fill { preview_w } else if self.preview_rotate { viewport.height } else { viewport.width };
-                    let base_h = if viewport.fill { preview_min_h } else if self.preview_rotate { viewport.width } else { viewport.height };
-                    // Reference htmlFrameStyles multiplies CSS width/height by the
-                    // zoom scale and then applies transform: scale(zoom).
-                    let layout_width = if viewport.fill { preview_w } else { (base_w * zoom).max(1.0) };
-                    let measurer = html_preview::paint::GpuiMeasurer::new(window.text_system());
-                    let mut display = html_preview::layout::layout_document_with_options(
-                        &doc.dom, &doc.sheet, &self.html_images, layout_width, is_dark, dark_forced, &measurer,
-                    );
-                    html_preview::layout::scale_display_list(&mut display, zoom);
-                    let disp_w = display.width;
-                    let disp_h = display.height;
-                    let bg = display.background.to_gpui();
-                    let canvas = html_preview::paint::render_display(display);
                     let mut col = v_flex().p_4().gap_2().flex_1().min_w(px(0.)).min_h(px(preview_min_h));
                     col = col.child(toolbar);
                     if self.html_was_sanitized {
@@ -574,19 +572,36 @@ impl DesktopApp {
                                 .child(Badge::new("html-unsanitized-badge").label("Sanitisation disabled").with_color(BadgeColor::Warning).small()),
                         );
                     }
-                    let preview_area: AnyElement = if viewport.fill {
-                        v_flex().w(px(disp_w.max(preview_w))).min_h(px(preview_min_h)).bg(bg).child(canvas).into_any_element()
+                    let preview_area: AnyElement = if self.any_dialog_open() {
+                        browser_preview::hide();
+                        empty_preview("Rendering HTML preview...", colors.neutral_foreground_3)
+                    } else if !browser_preview::available(window) {
+                        browser_preview::hide();
+                        empty_preview("HTML preview is unavailable in this environment.", colors.neutral_foreground_3)
+                    } else if let Some(html) = self.browser_preview_html() {
+                        let spec = std::sync::Arc::new(browser_preview::PreviewSpec::new(html, zoom, dark_forced));
+                        if viewport.fill {
+                            browser_preview_stage(spec, preview_w * zoom, preview_min_h * zoom, 0.0)
+                        } else {
+                            let base_w = if self.preview_rotate { viewport.height } else { viewport.width };
+                            let base_h = if self.preview_rotate { viewport.width } else { viewport.height };
+                            // Reference htmlFrameStyles sizes the frame at
+                            // width/height * zoom and then CSS-transforms it
+                            // with scale(zoom); the 5px black frame scales too.
+                            let inner_w = base_w * zoom * zoom;
+                            let inner_h = base_h * zoom * zoom;
+                            let border = 5.0 * zoom;
+                            h_flex().w_full().justify_center().items_start()
+                                .child(browser_preview_stage(spec, inner_w, inner_h, border))
+                                .into_any_element()
+                        }
                     } else {
-                        let visual_w = disp_w;
-                        let visual_h = disp_h.max((base_h * zoom * zoom).max(1.0));
-                        h_flex().w_full().justify_center().items_start().child(
-                            div().p(px(5.)).bg(gpui_fluent_ui::rgba(0x000000ff)).child(
-                                v_flex().w(px(visual_w)).min_h(px(visual_h)).bg(bg).child(canvas),
-                            ),
-                        ).into_any_element()
+                        browser_preview::hide();
+                        empty_preview("Rendering HTML preview...", colors.neutral_foreground_3)
                     };
                     col.child(preview_area).into_any_element()
                 } else {
+                    browser_preview::hide();
                     empty_preview("Rendering HTML preview...", colors.neutral_foreground_3)
                 };
                 let attachments = collect_attachments(&d.parts);
@@ -653,8 +668,16 @@ impl DesktopApp {
             )
             .child(div().px_4().border_b_1().border_color(colors.neutral_stroke_2).child(tab_list))
             .child(
-                v_flex().id("detail-scroll").flex_1().min_h(px(0.)).overflow_y_scroll().track_scroll(&scroll)
-                    .child(body),
+                div().flex_1().min_h(px(0.)).w_full()
+                    .on_children_prepainted(|bounds, _, _| {
+                        if let Some(clip) = bounds.first().copied() {
+                            browser_preview::set_clip_bounds(clip);
+                        }
+                    })
+                    .child(
+                        v_flex().id("detail-scroll").flex_1().min_h(px(0.)).overflow_y_scroll().track_scroll(&scroll)
+                            .child(body),
+                    ),
             )
             .into_any_element()
     }
@@ -1044,26 +1067,45 @@ fn collect_attachments(parts: &[Part]) -> Vec<Attachment> {
     out
 }
 
-fn render_part_image(img: &html_preview::layout::LoadedImage) -> AnyElement {
-    let w = img.width as f32;
-    let h = img.height as f32;
-    let display = html_preview::layout::DisplayList {
-        width: w,
-        height: h,
-        background: html_preview::style::Color::white(),
-        items: vec![html_preview::layout::DrawItem::Image {
-            x: 0.0,
-            y: 0.0,
-            w,
-            h,
-            image: img.render.clone(),
-        }],
-    };
-    v_flex().p_4().items_start().child(html_preview::paint::render_display(display)).into_any_element()
+fn render_part_image(image: &html_preview::LoadedImage) -> AnyElement {
+    v_flex().p_4().items_start()
+        .child(gpui_fluent_ui::img(image.render.clone())
+            .w(px(image.width as f32))
+            .h(px(image.height as f32)))
+        .into_any_element()
 }
 
 fn empty_preview(msg: &'static str, muted: impl Into<gpui_fluent_ui::Hsla>) -> AnyElement {
     v_flex().p_8().items_center().justify_center().child(div().text_sm().text_color(muted).child(msg)).into_any_element()
+}
+
+fn browser_preview_stage(
+    spec: std::sync::Arc<browser_preview::PreviewSpec>,
+    inner_w: f32,
+    inner_h: f32,
+    border: f32,
+) -> AnyElement {
+    let outer_w = (inner_w + border * 2.0).max(1.0);
+    let outer_h = (inner_h + border * 2.0).max(1.0);
+    let inner_w = inner_w.max(1.0);
+    let inner_h = inner_h.max(1.0);
+    div()
+        .w(px(outer_w))
+        .h(px(outer_h))
+        .flex_none()
+        .p(px(border))
+        .bg(if border > 0.0 {
+            gpui_fluent_ui::rgba(0x000000ff)
+        } else {
+            gpui_fluent_ui::rgba(0xffffffff)
+        })
+        .on_children_prepainted(move |bounds, window, cx| {
+            if let Some(inner) = bounds.first().copied() {
+                browser_preview::sync_surface(spec.clone(), inner, window, cx);
+            }
+        })
+        .child(div().w(px(inner_w)).h(px(inner_h)))
+        .into_any_element()
 }
 
 fn flatten_parts(parts: &[Part]) -> Vec<(usize, Part)> {

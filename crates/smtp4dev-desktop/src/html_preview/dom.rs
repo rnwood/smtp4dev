@@ -1,10 +1,12 @@
 //! HTML5 parsing and a sanitizer matching the reference browser UI's
-//! `sanitize-html` configuration (`messageviewhtml.vue`).
+//! `sanitize-html` configuration (`messageviewhtml.vue`), backed by the
+//! `ammonia` sanitizer.
 use html5ever::driver::ParseOpts;
-use html5ever::parse_document;
+use html5ever::{parse_document, parse_fragment, LocalName, Namespace, QualName};
 use html5ever::tendril::TendrilSink;
 use markup5ever_rcdom::{Handle, NodeData, RcDom};
-use std::collections::HashMap;
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Debug)]
 pub struct ElementData {
@@ -73,33 +75,39 @@ pub struct BuiltDom {
     pub was_sanitized: bool,
 }
 
-/// Tags allowed by sanitize-html's defaults plus the extra tags enabled by the
-/// reference `messageviewhtml.vue` sanitization options.
-fn tag_allowed(tag: &str) -> bool {
-    matches!(
-        tag,
-        "address" | "article" | "aside" | "footer" | "header"
-            | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "hgroup"
-            | "main" | "nav" | "section"
-            | "blockquote" | "dd" | "div" | "dl" | "dt" | "figcaption" | "figure"
-            | "hr" | "li" | "menu" | "ol" | "p" | "pre" | "ul"
-            | "a" | "abbr" | "b" | "bdi" | "bdo" | "br" | "cite" | "code" | "data" | "dfn"
-            | "em" | "i" | "kbd" | "mark" | "q"
-            | "rb" | "rp" | "rt" | "rtc" | "ruby"
-            | "s" | "samp" | "small" | "span" | "strong" | "sub" | "sup" | "time" | "u" | "var" | "wbr"
-            | "caption" | "col" | "colgroup" | "table" | "tbody" | "td" | "tfoot" | "th"
-            | "thead" | "tr"
-            // added by the reference options:
-            | "img" | "style" | "meta" | "head" | "html" | "body"
-    )
-}
+/// Tags allowed by sanitize-html defaults plus the extra tags enabled by the
+/// reference `messageviewhtml.vue` sanitization options. Ammonia parses input
+/// as a fragment and strips real `<html>/<head>/<body>` tags, so document
+/// wrappers are mapped to allowed synthetic tag names for sanitization and
+/// mapped back to their real names when the sanitized fragment is parsed.
+const DOC_HTML_TAG: &str = "smtp4dev-html";
+const DOC_HEAD_TAG: &str = "smtp4dev-head";
+const DOC_BODY_TAG: &str = "smtp4dev-body";
+// Ammonia rewrites `srcset` after attribute filters using its own parser,
+// which splits data: URLs at their embedded comma. Route srcset through a
+// temporary attribute name so our reference-compatible candidate filter owns
+// the final value, then rename it back when building the sanitized DOM.
+const SRCSET_ATTR: &str = "data-smtp4dev-srcset";
 
-/// Tags whose contents are discarded together with the tag when disallowed.
-fn non_text_tag(tag: &str) -> bool {
-    matches!(tag, "script" | "textarea" | "option" | "xmp")
-}
+const ALLOWED_TAGS: &[&str] = &[
+    "address", "article", "aside", "footer", "header",
+    "h1", "h2", "h3", "h4", "h5", "h6", "hgroup",
+    "main", "nav", "section",
+    "blockquote", "dd", "div", "dl", "dt", "figcaption", "figure",
+    "hr", "li", "menu", "ol", "p", "pre", "ul",
+    "a", "abbr", "b", "bdi", "bdo", "br", "cite", "code", "data", "dfn",
+    "em", "i", "kbd", "mark", "q",
+    "rb", "rp", "rt", "rtc", "ruby",
+    "s", "samp", "small", "span", "strong", "sub", "sup", "time", "u", "var", "wbr",
+    "caption", "col", "colgroup", "table", "tbody", "td", "tfoot", "th",
+    "thead", "tr",
+    // added by the reference options:
+    "img", "style", "meta",
+    // synthetic document wrapper tags (mapped to html/head/body):
+    DOC_HTML_TAG, DOC_HEAD_TAG, DOC_BODY_TAG,
+];
 
-fn attr_allowed(tag: &str, attr: &str) -> bool {
+fn reference_attr_allowed(tag: &str, attr: &str) -> bool {
     // The reference options add `"*": ["style", "class", "id"]`.
     if matches!(attr, "style" | "class" | "id") {
         return true;
@@ -108,8 +116,8 @@ fn attr_allowed(tag: &str, attr: &str) -> bool {
         "a" => matches!(attr, "href" | "name" | "target"),
         "img" => matches!(attr, "src" | "srcset" | "alt" | "title" | "width" | "height" | "loading"),
         "meta" => matches!(attr, "name" | "content" | "charset" | "http-equiv"),
-        "html" => matches!(attr, "lang" | "dir"),
-        "body" => attr == "class",
+        "html" | DOC_HTML_TAG => matches!(attr, "lang" | "dir"),
+        "body" | DOC_BODY_TAG => attr == "class",
         _ => false,
     }
 }
@@ -187,59 +195,190 @@ fn meta_refresh_disallowed(content: &str) -> bool {
     !global_ok
 }
 
-/// Filter a `srcset` attribute; each candidate URL is checked with the
-/// per-tag scheme policy, disallowed candidates removed, attribute dropped if
-/// none remain.
+fn srcset_is_space(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\n' | '\r' | '\u{000c}')
+}
+
+fn srcset_valid_float(s: &str) -> bool {
+    // Matches parse-srcset's HTML-spec floating point regex:
+    // ^-?(?:[0-9]+|[0-9]*\.[0-9]+)(?:[eE][+-]?[0-9]+)?$
+    let t = s.strip_prefix('-').unwrap_or(s);
+    if t.is_empty() { return false; }
+    let (mantissa, exp) = match t.find(['e', 'E']) {
+        Some(pos) => (&t[..pos], Some(&t[pos + 1..])),
+        None => (t, None),
+    };
+    let mantissa_ok = if let Some((a, b)) = mantissa.split_once('.') {
+        !b.is_empty() && a.chars().all(|c| c.is_ascii_digit()) && b.chars().all(|c| c.is_ascii_digit())
+    } else {
+        !mantissa.is_empty() && mantissa.chars().all(|c| c.is_ascii_digit())
+    };
+    if !mantissa_ok { return false; }
+    if let Some(e) = exp {
+        let e = e.strip_prefix(['+', '-']).unwrap_or(e);
+        !e.is_empty() && e.chars().all(|c| c.is_ascii_digit())
+    } else {
+        true
+    }
+}
+
+fn format_srcset_number(v: f64) -> String {
+    if v.fract() == 0.0 {
+        format!("{}", v as i64)
+    } else {
+        format!("{v}")
+    }
+}
+
+/// Filter a `srcset` attribute following the reference sanitize-html /
+/// parse-srcset behavior: parse candidates with the HTML srcset algorithm,
+/// check each URL with the per-tag scheme policy, drop invalid/disallowed
+/// candidates and normalize the serialized candidate list.
 fn filter_srcset(tag: &str, value: &str) -> Option<String> {
-    let mut kept: Vec<String> = Vec::new();
-    // Split candidates on commas that separate entries. Data URLs contain
-    // commas in their payload; treat a comma followed by a URL start as a
-    // separator only when the current candidate already has a descriptor or
-    // was not a data URL.
-    let mut candidates: Vec<String> = Vec::new();
-    let mut cur = String::new();
-    let mut in_data = false;
-    for (i, ch) in value.chars().enumerate() {
-        if ch == ',' {
-            let next_is_url = value[i + 1..].trim_start().chars().next().map(|c| !c.is_whitespace()).unwrap_or(false);
-            if next_is_url && (!in_data || cur.split_whitespace().count() > 1) {
-                candidates.push(cur.trim().to_string());
-                cur.clear();
-                in_data = false;
+    #[derive(Clone)]
+    struct Candidate {
+        url: String,
+        w: Option<i64>,
+        h: Option<i64>,
+        d: Option<f64>,
+    }
+    let chars: Vec<char> = value.chars().collect();
+    let len = chars.len();
+    let mut pos = 0usize;
+    let mut candidates: Vec<Candidate> = Vec::new();
+
+    fn parse_descriptors(url: String, descriptors: &[String], out: &mut Vec<Candidate>) {
+        let mut error = false;
+        let mut w: Option<i64> = None;
+        let mut d: Option<f64> = None;
+        let mut h: Option<i64> = None;
+        for desc in descriptors {
+            let Some(last) = desc.chars().last() else {
+                error = true;
                 continue;
-            }
-        }
-        if ch.is_whitespace() && cur.to_ascii_lowercase().starts_with("data:") && !cur.contains(';') {
-            in_data = true;
-        }
-        cur.push(ch);
-    }
-    if !cur.trim().is_empty() {
-        candidates.push(cur.trim().to_string());
-    }
-    for cand in candidates {
-        let mut parts = cand.split_whitespace();
-        let Some(url) = parts.next() else { continue };
-        let descriptor: Vec<&str> = parts.collect();
-        if url_allowed(tag, url) {
-            if descriptor.is_empty() {
-                kept.push(url.to_string());
+            };
+            let val = &desc[..desc.len() - last.len_utf8()];
+            let all_digits = !val.is_empty() && val.chars().all(|c| c.is_ascii_digit());
+            if all_digits && last == 'w' {
+                if w.is_some() || d.is_some() { error = true; }
+                match val.parse::<i64>() {
+                    Ok(0) | Err(_) => error = true,
+                    Ok(n) => w = Some(n),
+                }
+            } else if srcset_valid_float(val) && last == 'x' {
+                if w.is_some() || d.is_some() || h.is_some() { error = true; }
+                match val.parse::<f64>() {
+                    Ok(v) if v >= 0.0 => d = Some(v),
+                    _ => error = true,
+                }
+            } else if all_digits && last == 'h' {
+                if h.is_some() || d.is_some() { error = true; }
+                match val.parse::<i64>() {
+                    Ok(0) | Err(_) => error = true,
+                    Ok(n) => h = Some(n),
+                }
             } else {
-                kept.push(format!("{} {}", url, descriptor.join(" ")));
+                error = true;
             }
         }
+        if !error {
+            out.push(Candidate { url, w, h, d });
+        }
+    }
+
+    while pos < len {
+        while pos < len && (chars[pos] == ',' || srcset_is_space(chars[pos])) { pos += 1; }
+        if pos >= len { break; }
+        let url_start = pos;
+        while pos < len && !srcset_is_space(chars[pos]) { pos += 1; }
+        let mut url: String = chars[url_start..pos].iter().collect();
+        if url.ends_with(',') {
+            while url.ends_with(',') { url.pop(); }
+            parse_descriptors(url, &[], &mut candidates);
+            continue;
+        }
+        let mut descriptors: Vec<String> = Vec::new();
+        while pos < len && srcset_is_space(chars[pos]) { pos += 1; }
+        let mut current = String::new();
+        // 0 = in descriptor, 1 = in parens, 2 = after descriptor
+        let mut state = 0u8;
+        loop {
+            let c = chars.get(pos).copied();
+            match state {
+                0 => {
+                    match c {
+                        None => {
+                            if !current.is_empty() { descriptors.push(std::mem::take(&mut current)); }
+                            parse_descriptors(std::mem::take(&mut url), &descriptors, &mut candidates);
+                            break;
+                        }
+                        Some(ch) if srcset_is_space(ch) => {
+                            if !current.is_empty() {
+                                descriptors.push(std::mem::take(&mut current));
+                                state = 2;
+                            }
+                        }
+                        Some(',') => {
+                            if !current.is_empty() { descriptors.push(std::mem::take(&mut current)); }
+                            pos += 1;
+                            parse_descriptors(std::mem::take(&mut url), &descriptors, &mut candidates);
+                            break;
+                        }
+                        Some('(') => { current.push('('); state = 1; }
+                        Some(ch) => current.push(ch),
+                    }
+                }
+                1 => {
+                    match c {
+                        None => {
+                            descriptors.push(std::mem::take(&mut current));
+                            parse_descriptors(std::mem::take(&mut url), &descriptors, &mut candidates);
+                            break;
+                        }
+                        Some(')') => { current.push(')'); state = 0; }
+                        Some(ch) => current.push(ch),
+                    }
+                }
+                _ => {
+                    match c {
+                        None => {
+                            parse_descriptors(std::mem::take(&mut url), &descriptors, &mut candidates);
+                            break;
+                        }
+                        Some(ch) if srcset_is_space(ch) => {}
+                        Some(_) => { state = 0; continue; } // re-read same char in descriptor state
+                    }
+                }
+            }
+            match c {
+                None => break,
+                Some(_) => pos += 1,
+            }
+        }
+    }
+
+    let mut kept: Vec<String> = Vec::new();
+    for cand in candidates {
+        if !url_allowed(tag, &cand.url) { continue; }
+        let mut s = cand.url;
+        if let Some(w) = cand.w { s.push_str(&format!(" {w}w")); }
+        if let Some(h) = cand.h { s.push_str(&format!(" {h}h")); }
+        if let Some(d) = cand.d {
+            if d != 0.0 { s.push_str(&format!(" {}x", format_srcset_number(d))); }
+        }
+        kept.push(s);
     }
     if kept.is_empty() { None } else { Some(kept.join(", ")) }
 }
 
 struct Builder {
     dom: Dom,
-    was_sanitized: bool,
+    rename_wrappers: bool,
 }
 
 impl Builder {
-    fn new() -> Self {
-        Self { dom: Dom::default(), was_sanitized: false }
+    fn new(rename_wrappers: bool) -> Self {
+        Self { dom: Dom::default(), rename_wrappers }
     }
     fn alloc(&mut self, parent: Option<usize>, kind: NodeKind) -> usize {
         let id = self.dom.nodes.len();
@@ -253,17 +392,17 @@ impl Builder {
         if text.is_empty() { return; }
         self.alloc(Some(parent), NodeKind::Text(text));
     }
-    fn build_children(&mut self, handle: &Handle, parent: usize, sanitize: bool) {
+    fn build_children(&mut self, handle: &Handle, parent: usize) {
         let children = handle.children.borrow().clone();
         for child in children {
-            self.build_node(&child, parent, sanitize);
+            self.build_node(&child, parent);
         }
     }
-    fn build_node(&mut self, handle: &Handle, parent: usize, sanitize: bool) {
+    fn build_node(&mut self, handle: &Handle, parent: usize) {
         match &handle.data {
             NodeData::Document => {
                 let doc = self.dom.document;
-                self.build_children(handle, doc, sanitize);
+                self.build_children(handle, doc);
             }
             NodeData::Doctype { .. } | NodeData::ProcessingInstruction { .. } | NodeData::Comment { .. } => {}
             NodeData::Text { contents } => {
@@ -271,119 +410,347 @@ impl Builder {
                 self.text(parent, text);
             }
             NodeData::Element { name, attrs, .. } => {
-                let tag = name.local.to_string().to_ascii_lowercase();
-                let raw_attrs: Vec<(String, String)> = attrs
+                let raw_tag = name.local.to_string().to_ascii_lowercase();
+                let tag = if self.rename_wrappers {
+                    match raw_tag.as_str() {
+                        DOC_HTML_TAG => "html".to_string(),
+                        DOC_HEAD_TAG => "head".to_string(),
+                        DOC_BODY_TAG => "body".to_string(),
+                        _ => raw_tag,
+                    }
+                } else {
+                    raw_tag
+                };
+                let attrs: Vec<(String, String)> = attrs
                     .borrow()
                     .iter()
-                    .map(|a| (a.name.local.to_string().to_ascii_lowercase(), a.value.to_string()))
+                    .map(|a| {
+                        let mut name = a.name.local.to_string().to_ascii_lowercase();
+                        if self.rename_wrappers && name == SRCSET_ATTR {
+                            name = "srcset".to_string();
+                        }
+                        (name, a.value.to_string())
+                    })
                     .collect();
-
-                if sanitize {
-                    if !tag_allowed(&tag) {
-                        self.was_sanitized = true;
-                        if non_text_tag(&tag) {
-                            return; // drop element and contents
-                        }
-                        // Drop the tag but retain children inside the parent.
-                        self.build_children(handle, parent, sanitize);
-                        return;
-                    }
-
-                    let mut filtered: Vec<(String, String)> = Vec::new();
-                    for (name, value) in raw_attrs {
-                        if !attr_allowed(&tag, &name) {
-                            self.was_sanitized = true;
-                            continue;
-                        }
-                        // Empty-valued known non-boolean attributes are dropped;
-                        // `alt` is the single allowedEmptyAttributes entry.
-                        if value.is_empty() && name != "alt" {
-                            continue;
-                        }
-                        let mut value = value;
-                        if matches!(name.as_str(), "href" | "src") {
-                            if !url_allowed(&tag, &value) {
-                                self.was_sanitized = true;
-                                continue;
-                            }
-                        } else if name == "srcset" {
-                            match filter_srcset(&tag, &value) {
-                                Some(v) => value = v,
-                                None => {
-                                    self.was_sanitized = true;
-                                    continue;
-                                }
-                            }
-                        } else if tag == "meta" && name == "content" {
-                            let is_refresh = filtered.iter().any(|(k, v)| k == "http-equiv" && v.trim().eq_ignore_ascii_case("refresh"));
-                            if is_refresh && meta_refresh_disallowed(&value) {
-                                self.was_sanitized = true;
-                                continue;
-                            }
-                        } else if name == "style" {
-                            match crate::html_preview::css::normalize_style_attribute(&value) {
-                                Some(v) => value = v,
-                                None => continue,
-                            }
-                        }
-                        if value.is_empty() && name != "alt" {
-                            continue;
-                        }
-                        filtered.push((name, value));
-                    }
-                    let cls = filtered
-                        .iter()
-                        .find(|(k, _)| k == "class")
-                        .map(|(_, v)| v.split_whitespace().map(|s| s.to_string()).collect())
-                        .unwrap_or_default();
-                    let id = filtered.iter().find(|(k, _)| k == "id").map(|(_, v)| v.clone());
-                    let elem_id = self.alloc(
-                        Some(parent),
-                        NodeKind::Element(ElementData { tag: tag.clone(), attrs: filtered, id, classes: cls }),
-                    );
-                    match tag.as_str() {
-                        "html" => self.dom.html = Some(elem_id),
-                        "head" => self.dom.head = Some(elem_id),
-                        "body" => self.dom.body = Some(elem_id),
-                        _ => {}
-                    }
-                    self.build_children(handle, elem_id, sanitize);
-                } else {
-                    // Raw mode: keep every tag and attribute. Comments are still
-                    // omitted from the native render tree.
-                    let cls = raw_attrs
-                        .iter()
-                        .find(|(k, _)| k == "class")
-                        .map(|(_, v)| v.split_whitespace().map(|s| s.to_string()).collect())
-                        .unwrap_or_default();
-                    let id = raw_attrs.iter().find(|(k, _)| k == "id").map(|(_, v)| v.clone());
-                    let elem_id = self.alloc(
-                        Some(parent),
-                        NodeKind::Element(ElementData { tag: tag.clone(), attrs: raw_attrs, id, classes: cls }),
-                    );
-                    match tag.as_str() {
-                        "html" => self.dom.html = Some(elem_id),
-                        "head" => self.dom.head = Some(elem_id),
-                        "body" => self.dom.body = Some(elem_id),
-                        _ => {}
-                    }
-                    self.build_children(handle, elem_id, sanitize);
+                let cls = attrs
+                    .iter()
+                    .find(|(k, _)| k == "class")
+                    .map(|(_, v)| v.split_whitespace().map(|s| s.to_string()).collect())
+                    .unwrap_or_default();
+                let id = attrs.iter().find(|(k, _)| k == "id").map(|(_, v)| v.clone());
+                let elem_id = self.alloc(
+                    Some(parent),
+                    NodeKind::Element(ElementData { tag: tag.clone(), attrs, id, classes: cls }),
+                );
+                match tag.as_str() {
+                    "html" => self.dom.html = Some(elem_id),
+                    "head" => self.dom.head = Some(elem_id),
+                    "body" => self.dom.body = Some(elem_id),
+                    _ => {}
                 }
+                self.build_children(handle, elem_id);
             }
         }
     }
 }
 
-pub fn build_dom(html: &str, sanitize: bool) -> BuiltDom {
+fn dom_from_document(html: &str) -> Dom {
     let parsed = parse_document(RcDom::default(), ParseOpts::default()).one(html.to_string());
-    let mut builder = Builder::new();
+    let mut builder = Builder::new(false);
     let document = builder.alloc(None, NodeKind::Document);
     builder.dom.document = document;
-    builder.build_node(&parsed.document, document, sanitize);
-    // html5ever always synthesizes html/head/body in a document parse, but be
-    // defensive if a future parser configuration omits them.
-    let dom = builder.dom;
-    BuiltDom { dom, was_sanitized: builder.was_sanitized }
+    builder.build_node(&parsed.document, document);
+    builder.dom
+}
+
+fn dom_from_sanitized_fragment(html: &str) -> Dom {
+    let context = QualName::new(
+        None,
+        Namespace::from("http://www.w3.org/1999/xhtml"),
+        LocalName::from("div"),
+    );
+    let parsed = parse_fragment(RcDom::default(), ParseOpts::default(), context, Vec::new())
+        .one(html.to_string());
+    let mut builder = Builder::new(true);
+    let document = builder.alloc(None, NodeKind::Document);
+    builder.dom.document = document;
+    // html5ever's fragment parser creates an implicit `<html>` root element.
+    // Our serialized input always starts with the synthetic document wrapper,
+    // so unwrap that implicit root before renaming the synthetic tags.
+    let root_children = parsed.document.children.borrow().clone();
+    let mut unwrapped = false;
+    if root_children.len() == 1 {
+        if let NodeData::Element { name, .. } = &root_children[0].data {
+            if name.local.to_string().eq_ignore_ascii_case("html") {
+                let inner = root_children[0].children.borrow().clone();
+                if inner.iter().any(|c| matches!(&c.data, NodeData::Element { name, .. } if name.local.to_string() == DOC_HTML_TAG)) {
+                    for child in inner {
+                        builder.build_node(&child, document);
+                    }
+                    unwrapped = true;
+                }
+            }
+        }
+    }
+    if !unwrapped {
+        builder.build_node(&parsed.document, document);
+    }
+    builder.dom
+}
+
+fn escape_canonical_text(text: &str, out: &mut String) {
+    for ch in text.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            _ => out.push(ch),
+        }
+    }
+}
+
+fn escape_canonical_attr(value: &str, out: &mut String) {
+    for ch in value.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '"' => out.push_str("&quot;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            _ => out.push(ch),
+        }
+    }
+}
+
+fn is_void_element(tag: &str) -> bool {
+    matches!(
+        tag,
+        "area" | "base" | "br" | "col" | "embed" | "hr" | "img" | "input"
+            | "link" | "meta" | "param" | "source" | "track" | "wbr"
+    )
+}
+
+fn serialize_dom_internal(dom: &Dom, synthetic_wrappers: bool, prefilter_srcset: bool) -> String {
+    fn walk(dom: &Dom, id: usize, out: &mut String, synthetic_wrappers: bool, prefilter_srcset: bool) {
+        match &dom.nodes[id].kind {
+            NodeKind::Document => {
+                for &c in &dom.nodes[id].children {
+                    walk(dom, c, out, synthetic_wrappers, prefilter_srcset);
+                }
+            }
+            NodeKind::Text(text) => escape_canonical_text(text, out),
+            NodeKind::Element(el) => {
+                let out_tag = if synthetic_wrappers {
+                    match el.tag.as_str() {
+                        "html" => DOC_HTML_TAG,
+                        "head" => DOC_HEAD_TAG,
+                        "body" => DOC_BODY_TAG,
+                        // User-authored tags that collide with our internal
+                        // wrapper names must not be promoted to document tags.
+                        DOC_HTML_TAG | DOC_HEAD_TAG | DOC_BODY_TAG => "smtp4dev-stripped-tag",
+                        other => other,
+                    }
+                } else {
+                    el.tag.as_str()
+                };
+                out.push('<');
+                out.push_str(out_tag);
+                for (name, value) in &el.attrs {
+                    if prefilter_srcset && name == SRCSET_ATTR {
+                        continue; // synthetic attribute name is internal only
+                    }
+                    if prefilter_srcset && name == "srcset" {
+                        match filter_srcset(&el.tag, value) {
+                            Some(filtered) => {
+                                out.push(' ');
+                                out.push_str(SRCSET_ATTR);
+                                out.push_str("=\"");
+                                escape_canonical_attr(&filtered, out);
+                                out.push('"');
+                            }
+                            None => {}
+                        }
+                        continue;
+                    }
+                    out.push(' ');
+                    out.push_str(name);
+                    out.push_str("=\"");
+                    escape_canonical_attr(value, out);
+                    out.push('"');
+                }
+                out.push('>');
+                if is_void_element(&el.tag) {
+                    return;
+                }
+                if matches!(el.tag.as_str(), "style" | "script") {
+                    for &c in &dom.nodes[id].children {
+                        match &dom.nodes[c].kind {
+                            NodeKind::Text(t) => out.push_str(t),
+                            _ => walk(dom, c, out, synthetic_wrappers, prefilter_srcset),
+                        }
+                    }
+                } else {
+                    for &c in &dom.nodes[id].children {
+                        walk(dom, c, out, synthetic_wrappers, prefilter_srcset);
+                    }
+                }
+                out.push_str("</");
+                out.push_str(out_tag);
+                out.push('>');
+            }
+        }
+    }
+    let mut out = String::new();
+    walk(dom, dom.document, &mut out, synthetic_wrappers, prefilter_srcset);
+    out
+}
+
+fn map_synthetic_tag(tag: &str) -> &str {
+    match tag {
+        DOC_HTML_TAG => "html",
+        DOC_HEAD_TAG => "head",
+        DOC_BODY_TAG => "body",
+        other => other,
+    }
+}
+
+fn sanitize_attribute<'a>(tag: &str, attr: &str, value: &'a str) -> Option<Cow<'a, str>> {
+    let tag = map_synthetic_tag(tag);
+    if value.is_empty() && attr != "alt" {
+        return None;
+    }
+    match attr {
+        "href" | "src" => {
+            if !url_allowed(tag, value) {
+                return None;
+            }
+        }
+        "srcset" | SRCSET_ATTR => match filter_srcset(tag, value) {
+            Some(filtered) => {
+                if filtered != value {
+                    return Some(Cow::Owned(filtered));
+                }
+            }
+            None => return None,
+        },
+        "style" => match crate::html_preview::style_attr::normalize_style_attribute(value) {
+            Some(normalized) => {
+                if normalized != value {
+                    return Some(Cow::Owned(normalized));
+                }
+            }
+            None => return None,
+        },
+        _ => {}
+    }
+    Some(Cow::Borrowed(value))
+}
+
+fn sanitizer_builder() -> ammonia::Builder<'static> {
+    let tags: HashSet<&'static str> = ALLOWED_TAGS.iter().copied().collect();
+    let clean_content_tags: HashSet<&'static str> =
+        ["script", "textarea", "option", "xmp"].into_iter().collect();
+    let mut tag_attributes: HashMap<&'static str, HashSet<&'static str>> = HashMap::new();
+    tag_attributes.insert("a", ["href", "name", "target"].into_iter().collect());
+    tag_attributes.insert("img", ["src", SRCSET_ATTR, "alt", "title", "width", "height", "loading"].into_iter().collect());
+    tag_attributes.insert("meta", ["name", "content", "charset", "http-equiv"].into_iter().collect());
+    tag_attributes.insert(DOC_HTML_TAG, ["lang", "dir"].into_iter().collect());
+    tag_attributes.insert(DOC_BODY_TAG, ["class"].into_iter().collect());
+    let generic_attributes: HashSet<&'static str> = ["style", "class", "id"].into_iter().collect();
+    let url_schemes: HashSet<&'static str> =
+        ["http", "https", "ftp", "mailto", "tel", "cid", "data"].into_iter().collect();
+
+    let mut builder = ammonia::Builder::new();
+    builder
+        .tags(tags)
+        .clean_content_tags(clean_content_tags)
+        .tag_attributes(tag_attributes)
+        .generic_attributes(generic_attributes)
+        .url_schemes(url_schemes)
+        .link_rel(None)
+        .attribute_filter(sanitize_attribute);
+    builder
+}
+
+fn normalize_dom_for_compare(dom: &mut Dom) {
+    for node in &mut dom.nodes {
+        let NodeKind::Element(el) = &mut node.kind else { continue; };
+        let tag = el.tag.clone();
+        let mut attrs = Vec::with_capacity(el.attrs.len());
+        for (name, value) in el.attrs.drain(..) {
+            if value.is_empty() && name != "alt" && reference_attr_allowed(&tag, &name) {
+                continue;
+            }
+            let mut value = value;
+            if name == "style" && reference_attr_allowed(&tag, "style") {
+                match crate::html_preview::style_attr::normalize_style_attribute(&value) {
+                    Some(normalized) => value = normalized,
+                    None => continue,
+                }
+            } else if name == "srcset" && reference_attr_allowed(&tag, "srcset") {
+                if let Some(filtered) = filter_srcset(&tag, &value) {
+                    value = filtered;
+                }
+            }
+            attrs.push((name, value));
+        }
+        // The reference's normalized-original pass also strips disallowed
+        // meta-refresh targets, so this alone does not set wasSanitized.
+        if tag == "meta" {
+            let is_refresh = attrs.iter().any(|(k, v)| {
+                k.eq_ignore_ascii_case("http-equiv") && v.trim().eq_ignore_ascii_case("refresh")
+            });
+            if is_refresh {
+                attrs.retain(|(k, v)| {
+                    !(k.eq_ignore_ascii_case("content") && meta_refresh_disallowed(v))
+                });
+            }
+        }
+        el.attrs = attrs;
+    }
+}
+
+fn postprocess_sanitized_dom(dom: &mut Dom) {
+    for node in &mut dom.nodes {
+        let NodeKind::Element(el) = &mut node.kind else { continue; };
+        if el.tag != "meta" {
+            continue;
+        }
+        let is_refresh = el.attrs.iter().any(|(k, v)| {
+            k.eq_ignore_ascii_case("http-equiv") && v.trim().eq_ignore_ascii_case("refresh")
+        });
+        if !is_refresh {
+            continue;
+        }
+        let disallowed = el.attrs.iter().find(|(k, _)| k.eq_ignore_ascii_case("content"))
+            .map(|(_, v)| meta_refresh_disallowed(v))
+            .unwrap_or(false);
+        if disallowed {
+            el.attrs.retain(|(k, _)| !k.eq_ignore_ascii_case("content"));
+        }
+    }
+}
+
+pub fn build_dom(html: &str, sanitize: bool) -> BuiltDom {
+    let raw_dom = dom_from_document(html);
+    if !sanitize {
+        return BuiltDom { dom: raw_dom, was_sanitized: false };
+    }
+
+    // Ammonia parses fragments and drops real html/head/body tags; serialize
+    // document wrappers as allowed synthetic tags so the reference's allowed
+    // document tags and their attributes survive sanitization unchanged.
+    let input = serialize_dom_internal(&raw_dom, true, true);
+    let sanitized = sanitizer_builder().clean(&input).to_string();
+    let mut dom = dom_from_sanitized_fragment(&sanitized);
+    postprocess_sanitized_dom(&mut dom);
+
+    let mut raw_compare = raw_dom;
+    normalize_dom_for_compare(&mut raw_compare);
+    let mut sanitized_compare = dom.clone();
+    normalize_dom_for_compare(&mut sanitized_compare);
+    let was_sanitized = serialize_dom_internal(&raw_compare, false, false)
+        != serialize_dom_internal(&sanitized_compare, false, false);
+    BuiltDom { dom, was_sanitized }
 }
 
 /// Collect all `<style>` element text in document order.
@@ -407,24 +774,6 @@ pub fn collect_style_text(dom: &Dom) -> String {
     }
     walk(dom, dom.document, &mut out);
     out
-}
-
-/// Locate the element to start layout from: `<body>` if present, otherwise
-/// the document root's element children.
-pub fn body_node(dom: &Dom) -> usize {
-    if let Some(b) = dom.body {
-        return b;
-    }
-    if let Some(h) = dom.html {
-        return h;
-    }
-    // Find the first element child of the document.
-    for &c in &dom.nodes[dom.document].children {
-        if matches!(dom.nodes[c].kind, NodeKind::Element(_)) {
-            return c;
-        }
-    }
-    dom.document
 }
 
 /// Returns true when the document advertises dark color-scheme support via
@@ -458,93 +807,4 @@ pub fn supports_dark_mode(dom: &Dom, css_text: &str) -> bool {
     lower.contains("@media")
         && lower.contains("prefers-color-scheme")
         && lower.contains("dark")
-}
-
-/// Collect image URLs from `img[src]` and CSS `url(...)` values, for the
-/// native preview's inline-image loader.
-pub fn collect_image_sources(dom: &Dom, css_text: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    fn push(out: &mut Vec<String>, src: &str) {
-        let s = src.trim();
-        if s.is_empty() { return; }
-        if !out.iter().any(|x| x == s) {
-            out.push(s.to_string());
-        }
-    }
-    fn walk(dom: &Dom, id: usize, out: &mut Vec<String>) {
-        if let Some(el) = dom.element(id) {
-            if el.tag == "img" {
-                if let Some(src) = el.attr("src") {
-                    push(out, src);
-                }
-            }
-            if let Some(style) = el.attr("style") {
-                for u in extract_css_urls(style) {
-                    push(out, &u);
-                }
-            }
-            if el.tag == "style" {
-                // Already covered by the concatenated stylesheet text below.
-                return;
-            }
-        }
-        for &c in &dom.nodes[id].children {
-            walk(dom, c, out);
-        }
-    }
-    walk(dom, dom.document, &mut out);
-    for u in extract_css_urls(css_text) {
-        push(&mut out, &u);
-    }
-    out.retain(|src| {
-        let lower = src.to_ascii_lowercase();
-        // Only local API-relative URLs, protocol-relative/relative URLs and
-        // data URLs are fetched; absolute remote URLs are not loaded.
-        !(lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("ftp:"))
-            && !lower.starts_with("cid:")
-    });
-    out
-}
-
-pub fn extract_css_urls(css: &str) -> Vec<String> {
-    let mut urls = Vec::new();
-    let lower = css.to_ascii_lowercase();
-    let bytes = css.as_bytes();
-    let mut search_from = 0usize;
-    while let Some(pos) = lower[search_from..].find("url(") {
-        let start = search_from + pos + 4;
-        let mut i = start;
-        while i < bytes.len() && bytes[i].is_ascii_whitespace() { i += 1; }
-        let quote = if i < bytes.len() && (bytes[i] == b'"' || bytes[i] == b'\'') {
-            let q = bytes[i]; i += 1; Some(q)
-        } else { None };
-        let val_start = i;
-        if let Some(q) = quote {
-            while i < bytes.len() && bytes[i] != q { i += 1; }
-        } else {
-            while i < bytes.len() && bytes[i] != b')' { i += 1; }
-        }
-        if i > val_start && i <= bytes.len() {
-            if let Ok(s) = std::str::from_utf8(&bytes[val_start..i]) {
-                let s = s.trim();
-                if !s.is_empty() { urls.push(s.to_string()); }
-            }
-        }
-        search_from = i.min(bytes.len());
-        // advance past ")" to avoid re-matching
-        if search_from < bytes.len() { search_from += 1; }
-    }
-    urls
-}
-
-/// Build a lookup of element id -> attributes for quick matching.
-pub fn element_map(dom: &Dom) -> HashMap<usize, ElementData> {
-    dom.nodes
-        .iter()
-        .enumerate()
-        .filter_map(|(i, n)| match &n.kind {
-            NodeKind::Element(e) => Some((i, e.clone())),
-            _ => None,
-        })
-        .collect()
 }

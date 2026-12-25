@@ -1,6 +1,7 @@
 //! smtp4dev Desktop library: native Fluent 2 front end plus REST client models.
 pub mod api;
 pub mod app;
+pub mod browser_preview;
 pub mod html_preview;
 pub mod models;
 #[cfg(windows)]

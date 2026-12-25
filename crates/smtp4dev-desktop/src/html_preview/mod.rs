@@ -1,20 +1,27 @@
-//! Native HTML preview: HTML5 parsing, sanitisation matching the reference
-//! `sanitize-html` options, CSS cascade and a native GPUI paint backend.
-pub mod css;
+//! HTML preview document preparation: HTML5 parsing, ammonia-backed
+//! sanitisation matching the reference `sanitize-html` options, and
+//! serialisation for the real browser preview surface (`wry`/WebView2 natively
+//! and an `<iframe>` in the browser/WASM build).
 pub mod dom;
-pub mod layout;
-pub mod paint;
-pub mod style;
+pub mod style_attr;
 pub mod viewport;
 
-use dom::Dom;
-use css::Stylesheet;
+use dom::{Dom, NodeKind};
+use std::sync::Arc;
 
-/// Parsed HTML body with sanitized DOM, stylesheet and dark-mode metadata.
+/// Decoded image ready for GPUI preview rendering (used by attachment part
+/// previews and the application logo).
+#[derive(Clone)]
+pub struct LoadedImage {
+    pub render: Arc<gpui_fluent_ui::RenderImage>,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Parsed HTML body with sanitized DOM, stylesheet text and dark-mode metadata.
 #[derive(Clone)]
 pub struct HtmlDocument {
     pub dom: Dom,
-    pub sheet: Stylesheet,
     pub styles_text: String,
     pub was_sanitized: bool,
     pub supports_dark_mode: bool,
@@ -24,29 +31,209 @@ impl HtmlDocument {
     pub fn parse(html: &str, sanitize: bool) -> Self {
         let built = dom::build_dom(html, sanitize);
         let styles_text = dom::collect_style_text(&built.dom);
-        let sheet = css::parse_stylesheet(&styles_text);
         let supports_dark_mode = dom::supports_dark_mode(&built.dom, &styles_text);
         Self {
             dom: built.dom,
-            sheet,
             styles_text,
             was_sanitized: built.was_sanitized,
             supports_dark_mode,
         }
     }
 
-    pub fn image_sources(&self) -> Vec<String> {
-        dom::collect_image_sources(&self.dom, &self.styles_text)
+    /// Serialize this parsed (and, when enabled, sanitized) document as a
+    /// standalone HTML document suitable for a real browser preview surface
+    /// (`iframe` `srcdoc` in the browser build, or `wry`/WebView2 natively).
+    ///
+    /// The real browser performs layout and painting; this only reproduces the
+    /// reference component's document preparation: sanitized/raw markup plus
+    /// `<base target="_blank">` so links open outside the preview, optional
+    /// dark color-scheme override, and the forced-dark inversion style.
+    pub fn to_preview_html(
+        &self,
+        is_dark: bool,
+        force_dark: bool,
+        base_href: Option<&str>,
+    ) -> String {
+        let mut out = String::with_capacity(self.styles_text.len() + 1024);
+        out.push_str("<!DOCTYPE html>");
+        let mut serializer = PreviewSerializer {
+            dom: &self.dom,
+            supports_dark: self.supports_dark_mode,
+            scheme_order: if is_dark { "dark light" } else { "light dark" },
+            base_href,
+            force_dark,
+            has_color_scheme_meta: false,
+            out: &mut out,
+        };
+        serializer.has_color_scheme_meta = has_color_scheme_meta(&self.dom);
+        serializer.write_children(self.dom.document);
+        out
+    }
+}
+
+fn has_color_scheme_meta(dom: &Dom) -> bool {
+    fn walk(dom: &Dom, id: usize) -> bool {
+        if let Some(el) = dom.element(id) {
+            if el.tag == "meta"
+                && el
+                    .attr("name")
+                    .map(|v| v.trim().eq_ignore_ascii_case("color-scheme"))
+                    .unwrap_or(false)
+            {
+                return true;
+            }
+        }
+        dom.nodes[id].children.iter().any(|&c| walk(dom, c))
+    }
+    walk(dom, dom.document)
+}
+
+struct PreviewSerializer<'a> {
+    dom: &'a Dom,
+    supports_dark: bool,
+    scheme_order: &'static str,
+    base_href: Option<&'a str>,
+    force_dark: bool,
+    has_color_scheme_meta: bool,
+    out: &'a mut String,
+}
+
+impl PreviewSerializer<'_> {
+    fn write_children(&mut self, parent: usize) {
+        let children = self.dom.nodes[parent].children.clone();
+        for child in children {
+            self.write_node(child);
+        }
+    }
+
+    fn write_node(&mut self, id: usize) {
+        match &self.dom.nodes[id].kind {
+            NodeKind::Document => self.write_children(id),
+            NodeKind::Text(text) => escape_text_into(text, self.out),
+            NodeKind::Element(el) => {
+                let raw_text = matches!(el.tag.as_str(), "style" | "script");
+                let is_void = is_void_tag(&el.tag);
+                self.out.push('<');
+                self.out.push_str(&el.tag);
+                let color_meta = self.supports_dark
+                    && el.tag == "meta"
+                    && el
+                        .attr("name")
+                        .map(|v| v.trim().eq_ignore_ascii_case("color-scheme"))
+                        .unwrap_or(false);
+                if color_meta {
+                    let mut wrote_content = false;
+                    for (name, value) in &el.attrs {
+                        if name.eq_ignore_ascii_case("content") {
+                            if !wrote_content {
+                                self.write_attr("content", self.scheme_order);
+                                wrote_content = true;
+                            }
+                        } else {
+                            self.write_attr(name, value);
+                        }
+                    }
+                    if !wrote_content {
+                        self.write_attr("content", self.scheme_order);
+                    }
+                } else {
+                    for (name, value) in &el.attrs {
+                        self.write_attr(name, value);
+                    }
+                }
+                self.out.push('>');
+                if el.tag == "head" {
+                    self.write_head_injections();
+                }
+                if !is_void {
+                    if raw_text {
+                        for &child in &self.dom.nodes[id].children {
+                            if let NodeKind::Text(text) = &self.dom.nodes[child].kind {
+                                self.out.push_str(text);
+                            } else {
+                                self.write_node(child);
+                            }
+                        }
+                    } else {
+                        self.write_children(id);
+                    }
+                    self.out.push_str("</");
+                    self.out.push_str(&el.tag);
+                    self.out.push('>');
+                }
+            }
+        }
+    }
+
+    fn write_head_injections(&mut self) {
+        self.out.push_str("<base");
+        if let Some(href) = self.base_href {
+            self.write_attr("href", href);
+        }
+        self.write_attr("target", "_blank");
+        self.out.push('>');
+        if self.supports_dark {
+            if !self.has_color_scheme_meta {
+                self.out.push_str("<meta name=\"color-scheme\" content=\"");
+                self.out.push_str(self.scheme_order);
+                self.out.push_str("\">");
+            }
+            self.out.push_str("<style>:root { color-scheme: ");
+            self.out.push_str(self.scheme_order);
+            self.out.push_str("; }</style>");
+        }
+        if self.force_dark {
+            self.out.push_str("<style>html { filter: invert(1); }</style>");
+        }
+    }
+
+    fn write_attr(&mut self, name: &str, value: &str) {
+        self.out.push(' ');
+        self.out.push_str(name);
+        self.out.push_str("=\"");
+        escape_attr_into(value, self.out);
+        self.out.push('"');
+    }
+}
+
+fn is_void_tag(tag: &str) -> bool {
+    matches!(
+        tag,
+        "area" | "base" | "br" | "col" | "embed" | "hr" | "img" | "input"
+            | "link" | "meta" | "param" | "source" | "track" | "wbr"
+    )
+}
+
+fn escape_attr_into(value: &str, out: &mut String) {
+    for ch in value.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '"' => out.push_str("&quot;"),
+            '\u{00a0}' => out.push_str("&nbsp;"),
+            _ => out.push(ch),
+        }
+    }
+}
+
+fn escape_text_into(text: &str, out: &mut String) {
+    for ch in text.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '\u{00a0}' => out.push_str("&nbsp;"),
+            _ => out.push(ch),
+        }
     }
 }
 
 // ---------------------------------------------------------------------------
-// Inline image decoding
+// Inline image decoding (attachment previews / app logo)
 // ---------------------------------------------------------------------------
 
 /// Decode PNG/JPEG/GIF/WebP/BMP bytes into a GPUI render image. GPUI expects
 /// BGRA byte order in its RenderImage frames.
-pub fn decode_image_bytes(bytes: &[u8]) -> Option<layout::LoadedImage> {
+pub fn decode_image_bytes(bytes: &[u8]) -> Option<LoadedImage> {
     let img = image::load_from_memory(bytes).ok()?;
     let mut rgba = img.to_rgba8();
     for px in rgba.chunks_exact_mut(4) {
@@ -56,16 +243,7 @@ pub fn decode_image_bytes(bytes: &[u8]) -> Option<layout::LoadedImage> {
     let height = rgba.height();
     let frame = image::Frame::new(rgba);
     let render = std::sync::Arc::new(gpui_fluent_ui::RenderImage::new(vec![frame]));
-    let mut inverted = img.to_rgba8();
-    for px in inverted.chunks_exact_mut(4) {
-        px.swap(0, 2);
-        px[0] = 255 - px[0];
-        px[1] = 255 - px[1];
-        px[2] = 255 - px[2];
-    }
-    let frame_inv = image::Frame::new(inverted);
-    let render_inverted = std::sync::Arc::new(gpui_fluent_ui::RenderImage::new(vec![frame_inv]));
-    Some(layout::LoadedImage { render, render_inverted, width, height })
+    Some(LoadedImage { render, width, height })
 }
 
 fn data_url_bytes(src: &str) -> Option<Vec<u8>> {
@@ -114,9 +292,8 @@ fn data_url_bytes(src: &str) -> Option<Vec<u8>> {
 }
 
 /// Fetch and decode one preview image. Data URLs decode directly; relative
-/// API paths are loaded through the local HTTP client. Remote http(s) URLs are
-/// also fetched for unsanitised previews; failures produce a placeholder.
-pub async fn load_preview_image(api: &crate::api::Api, src: &str) -> Option<layout::LoadedImage> {
+/// API paths and remote URLs are loaded through the local HTTP client.
+pub async fn load_preview_image(api: &crate::api::Api, src: &str) -> Option<LoadedImage> {
     let lower = src.to_ascii_lowercase();
     if lower.starts_with("data:") {
         let bytes = data_url_bytes(src)?;
@@ -135,30 +312,13 @@ pub async fn load_preview_image(api: &crate::api::Api, src: &str) -> Option<layo
     decode_image_bytes(&bytes)
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::html_preview::layout::{layout_document, ApproxMeasurer, DisplayList, DrawItem, LoadedImage};
-    use crate::html_preview::style::Color;
-    use std::collections::HashMap;
 
-    fn lay(html: &str, width: f32, dark: bool, images: &HashMap<String, LoadedImage>) -> (HtmlDocument, DisplayList) {
-        let doc = HtmlDocument::parse(html, true);
-        let list = layout_document(&doc.dom, &doc.sheet, images, width, dark, &ApproxMeasurer);
-        (doc, list)
-    }
-
-    fn texts(list: &DisplayList) -> Vec<(String, f32, f32, Color, f32)> {
-        list.items.iter().filter_map(|i| match i {
-            DrawItem::Text { text, x, y, style, .. } => Some((text.clone(), *x, *y, style.color, style.font_size)),
-            _ => None,
-        }).collect()
-    }
-
-    fn rects(list: &DisplayList) -> Vec<(f32, f32, f32, f32, Option<Color>)> {
-        list.items.iter().filter_map(|i| match i {
-            DrawItem::Rect { x, y, w, h, fill, .. } if *w > 0.0 && *h > 0.0 => Some((*x, *y, *w, *h, *fill)),
+    fn find_elements<'a>(doc: &'a HtmlDocument, tag: &str) -> Vec<&'a dom::ElementData> {
+        doc.dom.nodes.iter().filter_map(|node| match &node.kind {
+            NodeKind::Element(el) if el.tag == tag => Some(el),
             _ => None,
         }).collect()
     }
@@ -169,468 +329,170 @@ mod tests {
         let doc = HtmlDocument::parse(html, true);
         assert!(doc.was_sanitized);
         assert!(doc.styles_text.contains("color:red"));
-        // Script element and content removed.
-        let mut script_found = false;
-        let mut div_attrs: Vec<(String,String)> = Vec::new();
-        let mut imgs: Vec<Option<String>> = Vec::new();
-        let mut anchors: Vec<Option<String>> = Vec::new();
-        for node in &doc.dom.nodes {
-            if let dom::NodeKind::Element(el) = &node.kind {
-                match el.tag.as_str() {
-                    "script" => script_found = true,
-                    "div" => div_attrs = el.attrs.clone(),
-                    "img" => imgs.push(el.attr("src").map(|s| s.to_string())),
-                    "a" => anchors.push(el.attr("href").map(|s| s.to_string())),
-                    _ => {}
-                }
-            }
-        }
-        assert!(!script_found);
-        assert!(div_attrs.iter().any(|(k, v)| k == "class" && v == "x"));
-        assert!(div_attrs.iter().any(|(k, v)| k == "id" && v == "d"));
-        assert!(div_attrs.iter().any(|(k, v)| k == "style" && v == "color:blue;font-size:20px"));
-        assert!(!div_attrs.iter().any(|(k, _)| k == "onclick"));
-        assert_eq!(imgs.len(), 3);
-        assert_eq!(imgs[0], None, "remote http image src is stripped by the img scheme override");
-        assert_eq!(imgs[1].as_deref(), Some("data:image/png;base64,AAAA"));
-        assert_eq!(imgs[2].as_deref(), Some("api/Messages/1/part/2/content"));
-        assert_eq!(anchors[0], None, "javascript href is stripped");
-        assert_eq!(anchors[1].as_deref(), Some("https://example.com"));
+        // Script element and its content removed.
+        assert!(find_elements(&doc, "script").is_empty());
+        assert!(!doc.to_preview_html(false, false, None).contains("alert(1)"));
+        let div = find_elements(&doc, "div")[0];
+        assert!(div.attrs.iter().any(|(k, v)| k == "class" && v == "x"));
+        assert!(div.attrs.iter().any(|(k, v)| k == "id" && v == "d"));
+        assert!(div.attrs.iter().any(|(k, v)| k == "style" && v == "color:blue;font-size:20px"));
+        assert!(!div.attrs.iter().any(|(k, _)| k == "onclick"));
+        let imgs: Vec<Option<&str>> = find_elements(&doc, "img").iter().map(|img| img.attr("src")).collect();
+        assert_eq!(imgs, vec![None, Some("data:image/png;base64,AAAA"), Some("api/Messages/1/part/2/content")]);
+        let anchors: Vec<Option<&str>> = find_elements(&doc, "a").iter().map(|a| a.attr("href")).collect();
+        assert_eq!(anchors, vec![None, Some("https://example.com")]);
 
         // Originally clean allowed markup is not reported as sanitized.
         let clean = HtmlDocument::parse(r#"<div class="x" style="color:red">Hi</div>"#, true);
         assert!(!clean.was_sanitized);
+        // Style spacing is normalised without counting as sanitisation.
+        let clean_spacing = HtmlDocument::parse(r#"<div style="color: red; font-size: 20px">Hi</div>"#, true);
+        assert!(!clean_spacing.was_sanitized);
+        assert_eq!(find_elements(&clean_spacing, "div")[0].attr("style"), Some("color:red;font-size:20px"));
 
         // Raw mode keeps disallowed tags/attributes and never reports was_sanitized.
         let raw = HtmlDocument::parse("<script>x</script><div onclick=\"y\" style=\"color:red\">Hi</div>", false);
         assert!(!raw.was_sanitized);
-        assert!(raw.dom.nodes.iter().any(|n| matches!(&n.kind, dom::NodeKind::Element(e) if e.tag == "script")));
-        assert!(raw.dom.nodes.iter().any(|n| matches!(&n.kind, dom::NodeKind::Element(e) if e.tag == "div" && e.attr("onclick").is_some())));
+        assert!(!find_elements(&raw, "script").is_empty());
+        assert!(find_elements(&raw, "div")[0].attr("onclick").is_some());
     }
 
     #[test]
-    fn css_cascade_inheritance_and_specificity() {
-        let (_, list) = lay(
-            r#"<style>p{color:green}.c{color:red}#x{color:blue}</style><div style="font-size:20px;color:#010203"><p id="x" class="c" style="color:#123456">Hello</p></div>"#,
-            400.0, false, &HashMap::new(),
-        );
-        let t = texts(&list);
-        let hello = t.iter().find(|x| x.0 == "Hello").expect("Hello text");
-        assert_eq!(hello.3, Color::rgba(0x12, 0x34, 0x56, 255));
-        assert_eq!(hello.4, 20.0, "font-size inherits from parent");
-        assert!(t[0].1 >= 8.0);
+    fn sanitizer_preserves_document_tags_and_all_reference_rules() {
+        let html = r#"<!DOCTYPE html><html lang="en" dir="ltr" onclick="bad()"><head><meta name="color-scheme" content="light dark"><meta http-equiv="refresh" content="0;url=javascript:evil()"><meta http-equiv="refresh" content="30;url=https://example.com"><title>Title text</title><style>.a { color: red }</style></head><body class="mail" id="b"><div><foo>kept child</foo><textarea><b>drop textarea content</b></textarea><option>drop option</option><xmp>drop xmp</xmp></div><img src="cid:logo" srcset="cid:small 1x, https://bad.test/x 2x, data:image/png;base64,AA== 3x" alt="" title=""><img src="javascript:alert(1)"><a href="cid:logo" name="n" target="_blank">link</a><blockquote cite="https://example.com">q</blockquote><div id="" class="" style="NOT VALID">empty attrs</div><div style="color: red; font-size: 20px !important">styled</div></body></html>"#;
+        let doc = HtmlDocument::parse(html, true);
+        assert!(doc.was_sanitized);
+        let out = doc.to_preview_html(false, false, None);
 
-        let (_, list) = lay(
-            r#"<style>p{color:green !important}</style><p style="color:red">Imp</p>"#,
-            400.0, false, &HashMap::new(),
-        );
-        let t = texts(&list);
-        let imp = t.iter().find(|x| x.0 == "Imp").unwrap();
-        assert_eq!(imp.3, Color::rgba(0, 128, 0, 255));
+        let html_el = find_elements(&doc, "html")[0];
+        assert_eq!(html_el.attr("lang"), Some("en"));
+        assert_eq!(html_el.attr("dir"), Some("ltr"));
+        assert_eq!(html_el.attr("onclick"), None);
+        let body = find_elements(&doc, "body")[0];
+        assert_eq!(body.attr("class"), Some("mail"));
+        assert_eq!(body.attr("id"), Some("b"));
+        let metas = find_elements(&doc, "meta");
+        assert!(metas.iter().any(|m| m.attr("name") == Some("color-scheme") && m.attr("content") == Some("light dark")));
+        let refreshes: Vec<&dom::ElementData> = metas.iter().copied()
+            .filter(|m| m.attr("http-equiv").map(|v| v.eq_ignore_ascii_case("refresh")).unwrap_or(false))
+            .collect();
+        assert_eq!(refreshes.len(), 2);
+        assert_eq!(refreshes[0].attr("content"), None, "javascript meta refresh content dropped");
+        assert_eq!(refreshes[1].attr("content"), Some("30;url=https://example.com"));
+        assert!(doc.styles_text.contains(".a { color: red }"));
+        assert!(out.contains(".a { color: red }"));
+        assert!(out.contains("kept child"));
+        assert!(!out.contains("foo>"));
+        assert!(!out.contains("drop textarea content"));
+        assert!(!out.contains("drop option"));
+        assert!(!out.contains("drop xmp"));
+        assert!(!out.contains("<title"));
 
-        // Inherited color from span parent; style rules with class and descendant selectors.
-        let (_, list) = lay(
-            r#"<style>.outer span { color: rgb(10, 20, 30); text-transform: uppercase; }</style><div class="outer"><span>abc</span></div>"#,
-            400.0, false, &HashMap::new(),
-        );
-        let t = texts(&list);
-        assert!(t.iter().any(|x| x.0 == "ABC" && x.3 == Color::rgba(10, 20, 30, 255)));
+        let imgs = find_elements(&doc, "img");
+        assert_eq!(imgs[0].attr("src"), Some("cid:logo"));
+        assert_eq!(imgs[0].attr("alt"), Some(""), "empty alt is the one allowedEmptyAttributes entry");
+        assert_eq!(imgs[0].attr("title"), None, "empty title is dropped");
+        assert_eq!(imgs[0].attr("srcset"), Some("cid:small 1x, data:image/png;base64,AA== 3x"));
+        assert_eq!(imgs[1].attr("src"), None, "javascript img src stripped");
+
+        let a = find_elements(&doc, "a")[0];
+        assert_eq!(a.attr("href"), None, "cid scheme rejected on a tags");
+        assert_eq!(a.attr("name"), Some("n"));
+        assert_eq!(a.attr("target"), Some("_blank"));
+        let bq = find_elements(&doc, "blockquote")[0];
+        assert_eq!(bq.attr("cite"), None);
+
+        let divs = find_elements(&doc, "div");
+        assert_eq!(divs[1].attr("id"), None);
+        assert_eq!(divs[1].attr("class"), None);
+        assert_eq!(divs[1].attr("style"), None);
+        assert_eq!(divs[2].attr("style"), Some("color:red;font-size:20px !important"));
+        assert!(!out.contains("onclick"));
+        assert!(!out.contains("javascript:"));
+        assert!(!out.contains("https://bad.test/x"));
     }
 
     #[test]
-    fn block_box_model_background_border_and_margins() {
-        let (_, list) = lay(
-            r#"<div style="width:200px;height:100px;background:#ff0000;padding:10px;border:2px solid #0000ff;margin:5px">Hi</div>"#,
-            400.0, false, &HashMap::new(),
+    fn sanitizer_matches_reference_srcset_style_and_meta_refresh_details() {
+        let cases = [
+            ("https://bad.test/x 2x, cid:small 1x", Some("cid:small 1x")),
+            ("data:image/png;base64,AA== 3x, cid:small 1x", Some("data:image/png;base64,AA== 3x, cid:small 1x")),
+            ("cid:a 1x,cid:b 2x", Some("cid:a 1x, cid:b 2x")),
+            ("cid:a 1.5x, data:image/svg+xml,%3Csvg%3E 2x", Some("cid:a 1.5x, data:image/svg+xml,%3Csvg%3E 2x")),
+            ("javascript:alert(1) 1x, cid:ok 2x", Some("cid:ok 2x")),
+            ("cid:a 1x,", Some("cid:a 1x")),
+            ("data:text/plain,hello world 1x", None),
+        ];
+        for (input, expected) in cases {
+            let html = format!(r#"<img srcset="{input}">"#);
+            let doc = HtmlDocument::parse(&html, true);
+            assert_eq!(find_elements(&doc, "img")[0].attr("srcset"), expected, "srcset {input:?}");
+        }
+
+        let styled = HtmlDocument::parse(r#"<div style="COLOR: red; Background-Color: #FFF">x</div>"#, true);
+        assert_eq!(find_elements(&styled, "div")[0].attr("style"), Some("COLOR:red;Background-Color:#FFF"));
+        assert!(!styled.was_sanitized);
+
+        let meta_only = HtmlDocument::parse(
+            r#"<meta http-equiv="refresh" content="0;url=javascript:evil()"><p>ok</p>"#,
+            true,
         );
-        let r = rects(&list);
-        let box_rect = r.iter().find(|(_, _, _, _, fill)| *fill == Some(Color::rgba(255, 0, 0, 255))).expect("red box");
-        // body margin 8 + div margin 5 = 13; content-box 200 wide + padding 20 + border 4 = 224.
-        assert!((box_rect.0 - 13.0).abs() < 0.01);
-        assert!((box_rect.1 - 13.0).abs() < 0.01);
-        assert!((box_rect.2 - 224.0).abs() < 0.01);
-        assert!((box_rect.3 - 124.0).abs() < 0.01);
-        let t = texts(&list);
-        let hi = t.iter().find(|x| x.0 == "Hi").unwrap();
-        assert!((hi.1 - 25.0).abs() < 0.01);
-        assert!((hi.2 - 25.0).abs() < 0.5, "text top {}", hi.2);
-        // Border color/width was applied from the shorthand.
-        let border_item = list.items.iter().find_map(|i| match i {
-            DrawItem::Rect { border, .. } if border[0].width > 0.0 => Some(border[0].color),
-            _ => None,
-        });
-        assert_eq!(border_item, Some(Color::rgba(0, 0, 255, 255)));
+        assert_eq!(find_elements(&meta_only, "meta")[0].attr("content"), None);
+        assert!(!meta_only.was_sanitized, "normalized-original also strips disallowed refresh targets");
     }
 
     #[test]
-    fn inline_words_wrap_to_multiple_lines() {
-        let (_, list) = lay(r#"<div style="width:100px">aaaa bbbb cccc dddd</div>"#, 400.0, false, &HashMap::new());
-        let t = texts(&list);
-        let ys: std::collections::BTreeSet<i32> = t.iter().map(|x| x.2.round() as i32).collect();
-        assert!(ys.len() >= 2, "expected wrapped text lines, got texts {:?}", t);
-        let aaaa = t.iter().find(|x| x.0 == "aaaa").unwrap();
-        let dddd = t.iter().find(|x| x.0 == "dddd").unwrap();
-        assert!(dddd.2 > aaaa.2);
+    fn sanitizer_rejects_internal_wrapper_and_srcset_attribute_names() {
+        let html = r#"<div><smtp4dev-html lang="x"><b>inside</b></smtp4dev-html><img src="cid:ok" data-smtp4dev-srcset="cid:evil 1x"></div>"#;
+        let doc = HtmlDocument::parse(html, true);
+        assert!(doc.was_sanitized);
+        assert_eq!(find_elements(&doc, "html").len(), 1, "internal wrapper name cannot create extra html tags");
+        assert!(find_elements(&doc, "smtp4dev-html").is_empty());
+        assert!(doc.to_preview_html(false, false, None).contains("inside"));
+        let img = find_elements(&doc, "img")[0];
+        assert_eq!(img.attr("src"), Some("cid:ok"));
+        assert_eq!(img.attr("srcset"), None);
     }
 
     #[test]
-    fn table_cells_distribute_width_and_backgrounds() {
-        let (_, list) = lay(
-            r#"<table style="width:100%;border-collapse:collapse"><tr><td style="width:50%;background:#ff0000">A</td><td style="background:#0000ff">B</td></tr></table>"#,
-            400.0, false, &HashMap::new(),
+    fn preview_document_serializes_sanitized_and_raw_markup() {
+        let html = r#"<style>.x{color:red}</style><script>alert(1)</script><div class="x" onclick="evil()">A &amp; B <img src="cid:logo"></div>"#;
+        let doc = HtmlDocument::parse(html, true);
+        let out = doc.to_preview_html(false, false, Some("http://127.0.0.1:1234/"));
+        assert!(out.starts_with("<!DOCTYPE html>"));
+        assert!(out.contains("<base href=\"http://127.0.0.1:1234/\" target=\"_blank\">"));
+        assert!(out.contains("<style>.x{color:red}</style>"));
+        assert!(out.contains("<div class=\"x\">"));
+        assert!(out.contains("A &amp; B"));
+        assert!(out.contains("cid:logo"));
+        assert!(!out.contains("script"));
+        assert!(!out.contains("onclick"));
+
+        let raw = HtmlDocument::parse(r#"<script>run()</script><div onclick="evil()">Raw &amp; text</div>"#, false);
+        let out = raw.to_preview_html(false, true, None);
+        assert!(out.contains("<base target=\"_blank\">"));
+        assert!(out.contains("<script>run()</script>"));
+        assert!(out.contains("onclick=\"evil()\""));
+        assert!(out.contains("html { filter: invert(1); }"));
+
+        let dark = HtmlDocument::parse(
+            r#"<meta name="color-scheme" content="light"><style>@media (prefers-color-scheme: dark){body{background:#000}}</style><p>Dark</p>"#,
+            true,
         );
-        let r = rects(&list);
-        let red = r.iter().find(|(_, _, _, _, f)| *f == Some(Color::rgba(255, 0, 0, 255))).expect("red cell");
-        let blue = r.iter().find(|(_, _, _, _, f)| *f == Some(Color::rgba(0, 0, 255, 255))).expect("blue cell");
-        assert!((red.2 - 192.0).abs() < 1.0, "red width {}", red.2);
-        assert!((blue.2 - 192.0).abs() < 1.0, "blue width {}", blue.2);
-        assert!((red.0 - 8.0).abs() < 0.2);
-        assert!((blue.0 - 200.0).abs() < 0.2);
-        let t = texts(&list);
-        assert!(t.iter().any(|x| x.0 == "A"));
-        assert!(t.iter().any(|x| x.0 == "B"));
+        assert!(dark.supports_dark_mode);
+        let out = dark.to_preview_html(true, false, None);
+        assert!(out.contains("<meta name=\"color-scheme\" content=\"dark light\">"));
+        assert!(out.contains("color-scheme: dark light"));
+        assert!(!out.contains("content=\"light\""));
     }
 
     #[test]
-    fn flex_row_grows_items_with_gap() {
-        let (_, list) = lay(
-            r#"<div style="display:flex;width:300px;gap:10px"><div style="flex:1;background:#ff0000">A</div><div style="flex:1;background:#0000ff">B</div></div>"#,
-            400.0, false, &HashMap::new(),
-        );
-        let r = rects(&list);
-        let red = r.iter().find(|(_, _, _, _, f)| *f == Some(Color::rgba(255, 0, 0, 255))).expect("red flex item");
-        let blue = r.iter().find(|(_, _, _, _, f)| *f == Some(Color::rgba(0, 0, 255, 255))).expect("blue flex item");
-        assert!((red.2 - 145.0).abs() < 1.0, "red width {}", red.2);
-        assert!((blue.2 - 145.0).abs() < 1.0, "blue width {}", blue.2);
-        assert!((blue.0 - 163.0).abs() < 1.0, "blue x {}", blue.0);
-        assert!((red.1 - 8.0).abs() < 0.2);
-        assert!((red.3 - blue.3).abs() < 0.2, "stretch heights should match: {} vs {}", red.3, blue.3);
-    }
-
-    #[test]
-    fn absolute_positioning_and_float_wrapping() {
-        let (_, list) = lay(
-            r#"<div style="position:relative;width:200px;height:100px"><div style="position:absolute;left:20px;top:30px;width:50px;height:20px;background:#ff0000"></div></div>"#,
-            400.0, false, &HashMap::new(),
-        );
-        let r = rects(&list);
-        let red = r.iter().find(|(_, _, _, _, f)| *f == Some(Color::rgba(255, 0, 0, 255))).unwrap();
-        assert!((red.0 - 28.0).abs() < 0.01);
-        assert!((red.1 - 38.0).abs() < 0.01);
-        assert!((red.2 - 50.0).abs() < 0.01);
-        assert!((red.3 - 20.0).abs() < 0.01);
-
-        let (_, list) = lay(
-            r#"<div style="width:300px"><div style="float:left;width:50px;height:30px;background:#ff0000"></div><span>Hello world</span></div>"#,
-            400.0, false, &HashMap::new(),
-        );
-        let r = rects(&list);
-        let red = r.iter().find(|(_, _, _, _, f)| *f == Some(Color::rgba(255, 0, 0, 255))).unwrap();
-        assert!((red.0 - 8.0).abs() < 0.01);
-        let t = texts(&list);
-        let hello = t.iter().find(|x| x.0 == "Hello").unwrap();
-        assert!(hello.1 >= 58.0 - 0.01, "text should wrap beside float, x={}", hello.1);
-    }
-
-    #[test]
-    fn lists_markers_inline_blocks_and_display_none() {
-        let (_, list) = lay(
-            r#"<ul><li>First</li><li>Second</li></ul><ol><li>One</li></ol><p style="display:none">Hidden</p><div style="width:300px"><span style="display:inline-block;padding:5px;background:#ff0000">Hi</span></div>"#,
-            400.0, false, &HashMap::new(),
-        );
-        let t = texts(&list);
-        assert!(t.iter().any(|x| x.0 == "•"));
-        assert!(t.iter().any(|x| x.0 == "1."));
-        assert!(t.iter().any(|x| x.0 == "First"));
-        assert!(!t.iter().any(|x| x.0 == "Hidden"));
-        let r = rects(&list);
-        let inline = r.iter().find(|(_, _, w, _, f)| *f == Some(Color::rgba(255, 0, 0, 255)) && *w < 100.0).expect("shrink-to-fit inline block");
-        assert!(inline.2 > 15.0 && inline.2 < 60.0, "inline block width {}", inline.2);
-    }
-
-    #[test]
-    fn dark_mode_detection_and_media_query() {
+    fn dark_mode_detection() {
         let html = r#"<style>@media (prefers-color-scheme: dark){body{background:#000000}}</style><meta name="color-scheme" content="light dark"><p>Hi</p>"#;
-        let (doc, light) = lay(html, 400.0, false, &HashMap::new());
+        let doc = HtmlDocument::parse(html, true);
         assert!(doc.supports_dark_mode);
-        assert_eq!(light.background, Color::white());
-        let (_, dark) = lay(html, 400.0, true, &HashMap::new());
-        assert_eq!(dark.background, Color::black());
-    }
-
-    #[test]
-    fn inline_image_data_url_and_size() {
-        let mut png = Vec::new();
-        let img = image::RgbaImage::from_pixel(20, 10, image::Rgba([200, 30, 40, 255]));
-        image::DynamicImage::ImageRgba8(img)
-            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-            .unwrap();
-        use base64::Engine as _;
-        let data_url = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(&png));
-        let decoded = decode_image_bytes(&png).expect("decode png");
-        assert_eq!((decoded.width, decoded.height), (20, 10));
-
-        let mut images = HashMap::new();
-        images.insert(data_url.clone(), decoded);
-        let html = format!(r#"<p style="width:400px">Before <img src="{}" alt="pic"> After</p>"#, data_url);
-        let (_, list) = lay(&html, 800.0, false, &images);
-        let img_item = list.items.iter().find_map(|i| match i {
-            DrawItem::Image { x, y, w, h, .. } => Some((*x, *y, *w, *h)),
-            _ => None,
-        }).expect("inline image item");
-        assert!((img_item.2 - 20.0).abs() < 0.01);
-        assert!((img_item.3 - 10.0).abs() < 0.01);
-        let t = texts(&list);
-        let before = t.iter().find(|x| x.0 == "Before").unwrap();
-        let after = t.iter().find(|x| x.0 == "After").unwrap();
-        assert!(img_item.0 > before.1);
-        assert!(after.1 >= img_item.0 + 20.0 - 0.02);
-        assert_eq!(before.2, after.2, "image and text share the same line");
-
-        // Missing image renders a placeholder box with alt label.
-        let html = r#"<p><img src="api/Messages/1/part/2/content" alt="broken" width="30" height="15"></p>"#;
-        let (_, list) = lay(html, 400.0, false, &HashMap::new());
-        assert!(list.items.iter().any(|i| matches!(i, DrawItem::Placeholder { label, w, h, .. } if label == "broken" && (*w - 30.0).abs() < 0.01 && (*h - 15.0).abs() < 0.01)));
-    }
-
-    #[test]
-    fn css_variables_calc_units_keyframes_and_comments() {
-        let (_, list) = lay(
-            r#"<style>
-                /* comment with { braces } and "quotes" */
-                :root { --brand: #112233; --pad: 6px; }
-                @keyframes spin { from { color: red; } to { color: blue; } }
-                .card { width: calc(100% - 40px); padding: var(--pad); color: var(--brand); background: #ffffff; margin: 0 auto; font-size: 1.25rem; }
-            </style><div class="card">Card</div>"#,
-            400.0, false, &HashMap::new(),
-        );
-        let r = rects(&list);
-        let card = r.iter().find(|(_, _, w, _, _)| *w > 300.0).expect("card rect");
-        // body content 384; width calc(100% - 40px) against containing 384 => 344.
-        assert!((card.2 - 356.0).abs() < 1.0, "card border width {}", card.2);
-        let t = texts(&list);
-        let card_text = t.iter().find(|x| x.0 == "Card").unwrap();
-        assert_eq!(card_text.3, Color::rgba(0x11, 0x22, 0x33, 255));
-        assert_eq!(card_text.4, 20.0, "1.25rem = 20px");
-    }
-
-    #[test]
-    fn css_grid_columns_gap_and_span() {
-        let (_, list) = lay(
-            r#"<div style="display:grid;grid-template-columns:100px 1fr;gap:10px;width:300px">
-                <div style="background:#ff0000;height:40px">A</div>
-                <div style="background:#0000ff;height:30px">B</div>
-                <div style="grid-column: span 2;background:#009900;height:20px">C</div>
-            </div>"#,
-            400.0, false, &HashMap::new(),
-        );
-        let r = rects(&list);
-        let red = r.iter().find(|(_, _, _, _, f)| *f == Some(Color::rgba(255, 0, 0, 255))).expect("red item");
-        let blue = r.iter().find(|(_, _, _, _, f)| *f == Some(Color::rgba(0, 0, 255, 255))).expect("blue item");
-        let green = r.iter().find(|(_, _, _, _, f)| *f == Some(Color::rgba(0, 153, 0, 255))).expect("green item");
-        assert!((red.0 - 8.0).abs() < 0.01 && (red.2 - 100.0).abs() < 0.01, "red {:?}", red);
-        assert!((blue.0 - 118.0).abs() < 0.01 && (blue.2 - 190.0).abs() < 0.01, "blue {:?}", blue);
-        assert!((green.0 - 8.0).abs() < 0.01 && (green.2 - 300.0).abs() < 0.01, "green {:?}", green);
-        assert!((green.1 - 58.0).abs() < 0.01, "spanning item wraps to row 2: {:?}", green);
-    }
-
-    #[test]
-    fn css_grid_auto_repeat_minmax_wraps_items() {
-        let html = r#"<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:10px;width:300px">
-            <div style="background:#ff0000;height:20px">1</div>
-            <div style="background:#00ff00;height:20px">2</div>
-            <div style="background:#0000ff;height:20px">3</div>
-            <div style="background:#ffff00;height:20px">4</div>
-        </div>"#;
-        let (_, list) = lay(html, 400.0, false, &HashMap::new());
-        let r = rects(&list);
-        let red = r.iter().find(|(_, _, _, _, f)| *f == Some(Color::rgba(255, 0, 0, 255))).unwrap();
-        let green = r.iter().find(|(_, _, _, _, f)| *f == Some(Color::rgba(0, 255, 0, 255))).unwrap();
-        let blue = r.iter().find(|(_, _, _, _, f)| *f == Some(Color::rgba(0, 0, 255, 255))).unwrap();
-        let yellow = r.iter().find(|(_, _, _, _, f)| *f == Some(Color::rgba(255, 255, 0, 255))).unwrap();
-        // Three columns fit: (300 - 2*10) / 3 = 93.33, fourth item wraps to row 2.
-        assert!((red.2 - 93.33).abs() < 0.1, "red width {}", red.2);
-        assert!((green.0 - red.0 - red.2 - 10.0).abs() < 0.1);
-        assert!((blue.0 - green.0 - green.2 - 10.0).abs() < 0.1);
-        assert!((yellow.0 - red.0).abs() < 0.01 && yellow.1 > red.1 + 20.0, "yellow wraps: {:?}", yellow);
-    }
-
-    #[test]
-    fn css_linear_gradient_and_shorthand_with_size_and_repeat() {
-        let (_, list) = lay(
-            r#"<div style="width:200px;height:50px;background:#ffffff linear-gradient(to right, #ff0000, #0000ff) no-repeat center / cover">G</div>"#,
-            400.0, false, &HashMap::new(),
-        );
-        let g = list.items.iter().find_map(|i| match i {
-            DrawItem::Gradient { x, y, w, h, gradient } => Some((*x, *y, *w, *h, gradient.clone())),
-            _ => None,
-        }).expect("gradient item");
-        assert!((g.2 - 200.0).abs() < 0.01 && (g.3 - 50.0).abs() < 0.01);
-        assert_eq!(g.4.kind, crate::html_preview::style::GradientKind::Linear);
-        assert!((g.4.angle - 90.0).abs() < 0.01, "angle {}", g.4.angle);
-        assert_eq!(g.4.stops.len(), 2);
-        assert_eq!(g.4.stops[0].color, Color::rgba(255, 0, 0, 255));
-        assert_eq!(g.4.stops[1].color, Color::rgba(0, 0, 255, 255));
-        assert_eq!(g.4.stops[0].pos, Some(0.0));
-        assert_eq!(g.4.stops[1].pos, Some(1.0));
-        // Multi-stop gradient retains all stops.
-        let (_, list) = lay(
-            r#"<div style="width:100px;height:20px;background-image:linear-gradient(45deg, red 0%, lime 25%, blue 100%)"></div>"#,
-            400.0, false, &HashMap::new(),
-        );
-        let stops = list.items.iter().find_map(|i| match i {
-            DrawItem::Gradient { gradient, .. } => Some(gradient.stops.clone()),
-            _ => None,
-        }).unwrap();
-        assert_eq!(stops.len(), 3);
-        assert!((stops[1].pos.unwrap() - 0.25).abs() < 0.001);
-    }
-
-    #[test]
-    fn css_background_size_repeat_and_position() {
-        let mut png = Vec::new();
-        let img = image::RgbaImage::from_pixel(10, 10, image::Rgba([10, 120, 30, 255]));
-        image::DynamicImage::ImageRgba8(img)
-            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-            .unwrap();
-        use base64::Engine as _;
-        let data_url = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(&png));
-        let mut images = HashMap::new();
-        images.insert(data_url.clone(), decode_image_bytes(&png).unwrap());
-
-        let (_, list) = lay(
-            &format!(r#"<div style="width:100px;height:60px;background-image:url('{}');background-repeat:no-repeat;background-size:20px 20px;background-position:right bottom"></div>"#, data_url),
-            400.0, false, &images,
-        );
-        let bg = list.items.iter().find_map(|i| match i {
-            DrawItem::BackgroundImage { x, y, w, h, .. } => Some((*x, *y, *w, *h)),
-            _ => None,
-        }).expect("positioned bg");
-        // body margin 8; box 100x60 at (8,8); 20x20 tile at right/bottom => (88,48).
-        assert!((bg.0 - 88.0).abs() < 0.01 && (bg.1 - 48.0).abs() < 0.01, "bg {:?}", bg);
-        assert!((bg.2 - 20.0).abs() < 0.01 && (bg.3 - 20.0).abs() < 0.01);
-
-        // Repeat tiles the 20x20 image: 5x3 = 15 tiles.
-        let (_, list) = lay(
-            &format!(r#"<div style="width:100px;height:60px;background-image:url('{}');background-repeat:repeat;background-size:20px 20px"></div>"#, data_url),
-            400.0, false, &images,
-        );
-        let tiles: Vec<(f32, f32, f32, f32)> = list.items.iter().filter_map(|i| match i {
-            DrawItem::BackgroundImage { x, y, w, h, .. } if *w > 0.0 => Some((*x, *y, *w, *h)),
-            _ => None,
-        }).collect();
-        assert_eq!(tiles.len(), 15);
-        assert!((tiles[0].0 - 8.0).abs() < 0.01 && (tiles[0].1 - 8.0).abs() < 0.01);
-        assert!((tiles[14].0 - 88.0).abs() < 0.01 && (tiles[14].1 - 48.0).abs() < 0.01);
-
-        // Cover scales 10x10 to 100x100 and clips vertically to the 60px box.
-        let (_, list) = lay(
-            &format!(r#"<div style="width:100px;height:60px;background-image:url('{}');background-size:cover;background-repeat:no-repeat"></div>"#, data_url),
-            400.0, false, &images,
-        );
-        let info = list.items.iter().find_map(|i| match i {
-            DrawItem::BackgroundImage { x, y, w, h, full_x, full_y, full_w, full_h, .. } => Some((*x, *y, *w, *h, *full_x, *full_y, *full_w, *full_h)),
-            _ => None,
-        }).expect("cover bg");
-        assert!((info.2 - 100.0).abs() < 0.01 && (info.3 - 60.0).abs() < 0.01, "visible {:?}", info);
-        assert!((info.6 - 100.0).abs() < 0.01 && (info.7 - 100.0).abs() < 0.01, "full tile {:?}", info);
-    }
-
-    #[test]
-    fn css_transform_translate_scale_and_clip_path() {
-        let (_, list) = lay(
-            r#"<div style="width:100px;height:40px;background:#ff0000;transform:translate(10px,5px)"></div>"#,
-            400.0, false, &HashMap::new(),
-        );
-        let red = rects(&list).into_iter().find(|r| r.4 == Some(Color::rgba(255, 0, 0, 255))).unwrap();
-        assert!((red.0 - 18.0).abs() < 0.01 && (red.1 - 13.0).abs() < 0.01, "translated {:?}", red);
-        assert!((red.2 - 100.0).abs() < 0.01 && (red.3 - 40.0).abs() < 0.01);
-
-        let (_, list) = lay(
-            r#"<div style="width:100px;height:40px;background:#ff0000;transform:scale(2);transform-origin:left top"></div>"#,
-            400.0, false, &HashMap::new(),
-        );
-        let red = rects(&list).into_iter().find(|r| r.4 == Some(Color::rgba(255, 0, 0, 255))).unwrap();
-        assert!((red.0 - 8.0).abs() < 0.01 && (red.1 - 8.0).abs() < 0.01, "scaled origin {:?}", red);
-        assert!((red.2 - 200.0).abs() < 0.01 && (red.3 - 80.0).abs() < 0.01, "scaled size {:?}", red);
-
-        let (_, list) = lay(
-            r#"<div style="width:100px;height:60px;background:#ff0000;clip-path:inset(10px 20px 5px 15px)"></div>"#,
-            400.0, false, &HashMap::new(),
-        );
-        let red = rects(&list).into_iter().find(|r| r.4 == Some(Color::rgba(255, 0, 0, 255))).unwrap();
-        assert!((red.0 - 23.0).abs() < 0.01 && (red.1 - 18.0).abs() < 0.01, "clip origin {:?}", red);
-        assert!((red.2 - 65.0).abs() < 0.01 && (red.3 - 45.0).abs() < 0.01, "clip size {:?}", red);
-
-        let (_, list) = lay(
-            r#"<div style="width:100px;height:60px;background:#ff0000;clip-path:circle(25% at 50% 50%)"></div>"#,
-            400.0, false, &HashMap::new(),
-        );
-        let circle = list.items.iter().find_map(|i| match i {
-            DrawItem::PolygonFill { points, fill } if *fill == Color::rgba(255, 0, 0, 255) => Some(points),
-            _ => None,
-        }).expect("circle-clipped fill item");
-        assert_eq!(circle.len(), 64);
-        let bbox = (
-            circle.iter().map(|p| p.0).fold(f32::INFINITY, f32::min),
-            circle.iter().map(|p| p.1).fold(f32::INFINITY, f32::min),
-            circle.iter().map(|p| p.0).fold(f32::NEG_INFINITY, f32::max),
-            circle.iter().map(|p| p.1).fold(f32::NEG_INFINITY, f32::max),
-        );
-        // Radius is 25% of min(100,60)=15, centered at (58,38).
-        assert!((bbox.0 - 43.0).abs() < 0.01 && (bbox.1 - 23.0).abs() < 0.01, "circle bbox {:?}", bbox);
-        assert!((bbox.2 - 73.0).abs() < 0.01 && (bbox.3 - 53.0).abs() < 0.01);
-
-        let (_, list) = lay(
-            r#"<div style="width:100px;height:60px;background:#00aa44;clip-path:ellipse(50% 25% at 50% 50%)"></div>"#,
-            400.0, false, &HashMap::new(),
-        );
-        let ellipse = list.items.iter().find_map(|i| match i {
-            DrawItem::PolygonFill { points, fill } if *fill == Color::rgba(0, 170, 68, 255) => Some(points),
-            _ => None,
-        }).expect("ellipse-clipped fill item");
-        assert_eq!(ellipse.len(), 64);
-        let bbox = (
-            ellipse.iter().map(|p| p.0).fold(f32::INFINITY, f32::min),
-            ellipse.iter().map(|p| p.1).fold(f32::INFINITY, f32::min),
-            ellipse.iter().map(|p| p.0).fold(f32::NEG_INFINITY, f32::max),
-            ellipse.iter().map(|p| p.1).fold(f32::NEG_INFINITY, f32::max),
-        );
-        assert!((bbox.0 - 8.0).abs() < 0.01 && (bbox.1 - 23.0).abs() < 0.01, "ellipse bbox {:?}", bbox);
-        assert!((bbox.2 - 108.0).abs() < 0.01 && (bbox.3 - 53.0).abs() < 0.01);
-
-        let (_, list) = lay(
-            r#"<div style="width:100px;height:60px;background:#ff0000;clip-path:polygon(50% 0,100% 100%,0 100%)"></div>"#,
-            400.0, false, &HashMap::new(),
-        );
-        let triangle = list.items.iter().find_map(|i| match i {
-            DrawItem::PolygonFill { points, fill } if *fill == Color::rgba(255, 0, 0, 255) => Some(points),
-            _ => None,
-        }).expect("polygon-clipped fill item");
-        assert_eq!(triangle.len(), 3);
-        assert_eq!(triangle[0], (58.0, 8.0));
-        assert_eq!(triangle[1], (108.0, 68.0));
-        assert_eq!(triangle[2], (8.0, 68.0));
-    }
-
-    #[test]
-    fn css_background_image_is_painted() {
-        let mut png = Vec::new();
-        let img = image::RgbaImage::from_pixel(8, 8, image::Rgba([10, 120, 30, 255]));
-        image::DynamicImage::ImageRgba8(img)
-            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-            .unwrap();
-        use base64::Engine as _;
-        let data_url = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(&png));
-        let mut images = HashMap::new();
-        images.insert(data_url.clone(), decode_image_bytes(&png).unwrap());
-        let html = format!(r#"<div style="width:120px;height:60px;background:#0000ff url({}) no-repeat center/cover;border:1px solid #ff0000">X</div>"#, data_url);
-        let (_, list) = lay(&html, 400.0, false, &images);
-        let bg = list.items.iter().find_map(|i| match i {
-            DrawItem::BackgroundImage { x, y, w, h, .. } => Some((*x, *y, *w, *h)),
-            _ => None,
-        }).expect("background image item");
-        assert!(bg.2 > 100.0 && bg.3 > 40.0);
+        let no_dark = HtmlDocument::parse("<p>Hi</p>", true);
+        assert!(!no_dark.supports_dark_mode);
     }
 
     #[test]

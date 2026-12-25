@@ -132,7 +132,7 @@ struct ImapSession {
     selected_folder: Option<String>,
     selected_mailbox: String,
     messages: Vec<MessageDb>,
-    flags: HashMap<Uuid, HashSet<String>>,
+    local_flags: HashMap<Uuid, Vec<String>>,
     bad_commands: i32,
     finished: bool,
     stalled: bool,
@@ -155,35 +155,32 @@ impl ImapSession {
         self.state.db.messages_in_mailbox_with_status(&mailbox, folder)
     }
 
-    fn flags_for(&self, m: &MessageDb) -> Vec<String> {
-        let mut set: HashSet<String> = HashSet::new();
-        if !m.is_unread { set.insert("\\Seen".into()); }
-        if let Some(extra) = self.flags.get(&m.id) { for f in extra { set.insert(f.clone()); } }
-        let mut v: Vec<String> = set.into_iter().collect();
-        v.sort();
-        v
+    fn base_flags(m: &MessageDb) -> Vec<String> {
+        if !m.is_unread { vec!["Seen".to_string()] } else { Vec::new() }
     }
 
     async fn sync_selected(&mut self) -> Result<()> {
         let Some(folder) = self.selected_folder.clone() else { return Ok(()) };
         let new_msgs = self.load_messages(&folder).await?;
-        let new_uids: HashSet<i64> = new_msgs.iter().map(|m| m.imap_uid).collect();
-        let old_len = self.messages.len();
-        let mut removed = 0usize;
-        for i in (0..self.messages.len()).rev() {
-            if !new_uids.contains(&self.messages[i].imap_uid) {
-                let seq = i + 1;
-                self.write(&format!("* {seq} EXPUNGE\r\n")).await?;
-                self.messages.remove(i);
-                removed += 1;
+        let new_ids: HashSet<Uuid> = new_msgs.iter().map(|m| m.id).collect();
+        let current_exists = self.messages.len();
+        // LumiSoft walks the old list in order and removes deleted messages one at a time,
+        // recomputing sequence numbers against the shrinking list.
+        let old = self.messages.clone();
+        for m in old {
+            if !new_ids.contains(&m.id) {
+                if let Some(pos) = self.messages.iter().position(|x| x.id == m.id) {
+                    let seq = pos + 1;
+                    self.write(&format!("* {seq} EXPUNGE\r\n")).await?;
+                    self.messages.remove(pos);
+                }
             }
         }
-        let _ = removed;
-        let added = new_msgs.len().saturating_sub(self.messages.len());
-        self.messages = new_msgs;
-        if added > 0 || (old_len == 0 && !self.messages.is_empty()) || old_len != self.messages.len() {
-            self.write(&format!("* {} EXISTS\r\n", self.messages.len())).await?;
+        if current_exists != new_msgs.len() {
+            self.write(&format!("* {} EXISTS\r\n", new_msgs.len())).await?;
         }
+        self.messages = new_msgs;
+        self.local_flags.clear();
         Ok(())
     }
 
@@ -325,27 +322,31 @@ impl ImapSession {
                 let name = normalize_folder(&unquote(&args));
                 if name.is_empty() { self.write(&format!("{tag} NO Invalid folder name\r\n")).await?; }
                 else {
-                    let mut to_create = Vec::new();
-                    for anc in ancestors(&name) { to_create.push(anc); }
-                    to_create.push(name.clone());
                     let mailbox = self.mailbox_name();
-                    let mut err = None;
-                    for f in to_create {
-                        let existing = self.state.db.folders(&mailbox)?.iter().any(|x| x.name.as_deref() == Some(f.as_str()));
-                        if existing { continue; }
-                        if let Err(e) = self.state.db.create_folder(&mailbox, &f) { err = Some(e); break; }
-                    }
-                    if let Some(e) = err { self.write(&format!("{tag} NO {e}\r\n")).await?; }
-                    else {
-                        self.state.notify("messageschanged", vec![json!(mailbox)]);
-                        self.state.notify("folderschanged", vec![json!(mailbox)]);
-                        self.write(&format!("{tag} OK CREATE completed.\r\n")).await?;
+                    if self.state.db.folders(&mailbox)?.iter().any(|x| x.name.as_deref() == Some(name.as_str())) {
+                        self.write(&format!("{tag} NO Folder '{name}' already exists\r\n")).await?;
+                    } else {
+                        let mut to_create = Vec::new();
+                        for anc in ancestors(&name) { to_create.push(anc); }
+                        to_create.push(name.clone());
+                        let mut err = None;
+                        for f in to_create {
+                            let existing = self.state.db.folders(&mailbox)?.iter().any(|x| x.name.as_deref() == Some(f.as_str()));
+                            if existing { continue; }
+                            if let Err(e) = self.state.db.create_folder(&mailbox, &f) { err = Some(e); break; }
+                        }
+                        if let Some(e) = err { self.write(&format!("{tag} NO {e}\r\n")).await?; }
+                        else {
+                            self.state.notify("messageschanged", vec![json!(mailbox)]);
+                            self.state.notify("folderschanged", vec![json!(mailbox)]);
+                            self.write(&format!("{tag} OK CREATE command completed.\r\n")).await?;
+                        }
                     }
                 }
             }
             "DELETE" => {
                 if !self.require_auth(tag).await? { return Ok(true); }
-                let name = normalize_folder(&args);
+                let name = normalize_folder(&unquote(&args));
                 let mailbox = self.mailbox_name();
                 let resp = if matches!(name.as_str(), "INBOX" | "Sent") { Err(format!("Folder '{name}' cannot be deleted")) }
                     else if self.state.db.get_folder(&mailbox, &name)?.is_none() { Err(format!("Folder '{name}' does not exist")) }
@@ -356,7 +357,7 @@ impl ImapSession {
                     Ok(()) => {
                         self.state.notify("messageschanged", vec![json!(mailbox)]);
                         self.state.notify("folderschanged", vec![json!(mailbox)]);
-                        self.write(&format!("{tag} OK DELETE completed.\r\n")).await?;
+                        self.write(&format!("{tag} OK DELETE command completed.\r\n")).await?;
                     }
                     Err(e) => { self.write(&format!("{tag} NO {e}\r\n")).await?; }
                 }
@@ -589,17 +590,28 @@ impl ImapSession {
         let msgs = self.load_messages(&folder).await?;
         let uidnext = self.state.db.next_imap_uid_preview()?;
         let unseen = msgs.iter().filter(|m| m.is_unread).count();
-        let mut out = Vec::new();
+        let mut want_messages = false;
+        let mut want_recent = false;
+        let mut want_uidnext = false;
+        let mut want_uidvalidity = false;
+        let mut want_unseen = false;
         for item in items_raw[1..items_raw.len() - 1].split_whitespace() {
             match item.to_ascii_uppercase().as_str() {
-                "MESSAGES" => out.push(format!("MESSAGES {}", msgs.len())),
-                "RECENT" => out.push("RECENT 0".into()),
-                "UIDNEXT" => out.push(format!("UIDNEXT {uidnext}")),
-                "UIDVALIDITY" => out.push(format!("UIDVALIDITY {}", if folder == "INBOX" { 1234 } else { 5678 })),
-                "UNSEEN" => out.push(format!("UNSEEN {unseen}")),
+                "MESSAGES" => want_messages = true,
+                "RECENT" => want_recent = true,
+                "UIDNEXT" => want_uidnext = true,
+                "UIDVALIDITY" => want_uidvalidity = true,
+                "UNSEEN" => want_unseen = true,
                 _ => { self.write(&format!("{tag} BAD Error in arguments.\r\n")).await?; return Ok(()); }
             }
         }
+        // LumiSoft's STATUS serializer always emits requested items in canonical order.
+        let mut out = Vec::new();
+        if want_messages { out.push(format!("MESSAGES {}", msgs.len())); }
+        if want_recent { out.push("RECENT 0".into()); }
+        if want_uidnext { out.push(format!("UIDNEXT {uidnext}")); }
+        if want_uidvalidity { out.push(format!("UIDVALIDITY {}", if folder == "INBOX" { 1234 } else { 5678 })); }
+        if want_unseen { out.push(format!("UNSEEN {unseen}")); }
         self.write(&format!("* STATUS \"{folder}\" ({})\r\n", out.join(" "))).await?;
         self.write(&format!("{tag} OK STATUS completed in 0.00 seconds.\r\n")).await?;
         Ok(())
@@ -624,7 +636,7 @@ impl ImapSession {
         self.selected_mailbox = mailbox;
         self.read_only = examine;
         self.messages = self.load_messages(&folder).await?;
-        self.flags.clear();
+        self.local_flags.clear();
         let n = self.messages.len();
         let uidnext = self.state.db.next_imap_uid_preview()?;
         self.write(&format!("* {n} EXISTS\r\n* 0 RECENT\r\n")).await?;
@@ -681,28 +693,30 @@ impl ImapSession {
                 let up = item.to_ascii_uppercase();
                 match up.as_str() {
                     "FLAGS" => {
-                        let mut flags = self.flags_for(m);
-                        if mark_seen.contains(&m.id) && !flags.iter().any(|f| f.eq_ignore_ascii_case("\\Seen")) { flags.push("\\Seen".into()); }
-                        chunks.push(FetchPiece::Text(format!("FLAGS ({})", flags.join(" "))));
+                        // LumiSoft's FETCH FLAGS comes from Session_GetMessagesInfo, which only
+                        // exposes DB read state (prefixed with a backslash by FlagsToImapString).
+                        let flags = Self::base_flags(m);
+                        let rendered = flags.iter().map(|f| format!("\\{f}")).collect::<Vec<_>>().join(" ");
+                        chunks.push(FetchPiece::Text(format!("FLAGS ({rendered})")));
                     }
                     "UID" => chunks.push(FetchPiece::Text(format!("UID {}", m.imap_uid))),
                     "INTERNALDATE" => chunks.push(FetchPiece::Text(format!("INTERNALDATE \"{}\"", m.received_date.format("%d-%b-%Y %H:%M:%S +0000")))),
                     "RFC822.SIZE" => chunks.push(FetchPiece::Text(format!("RFC822.SIZE {}", m.data.len()))),
-                    "ENVELOPE" => chunks.push(FetchPiece::Text(format!("ENVELOPE {}", build_envelope(&m)))),
+                    "ENVELOPE" => chunks.push(FetchPiece::Text(build_envelope(&m.data))),
                     "RFC822" => chunks.push(FetchPiece::FetchLiteral { label: "RFC822".into(), data: m.data.clone() }),
                     "RFC822.HEADER" => {
                         let hb = header_bytes(&m.data);
                         let h = if hb.ends_with(b"\r\n\r\n") { &hb[..hb.len() - 2] } else { hb };
                         chunks.push(FetchPiece::FetchLiteral { label: "RFC822.HEADER".into(), data: h.to_vec() });
                     }
-                    "RFC822.TEXT" => chunks.push(FetchPiece::FetchLiteral { label: "RFC822.TEXT".into(), data: body_bytes(&m.data).to_vec() }),
+                    "RFC822.TEXT" => chunks.push(FetchPiece::FetchLiteral { label: "RFC822.TEXT".into(), data: fetch_body_section(&m.data, "TEXT") }),
                     "BODY" | "BODYSTRUCTURE" => {
                         let bs = build_bodystructure(&m.data);
                         chunks.push(FetchPiece::Text(format!("{up} {bs}")));
                     }
                     other => {
                         // BODY[...] / BODY.PEEK[...]
-                        let (peek, inside) = match parse_body_item(other) {
+                        let (peek, inside) = match parse_body_item(item) {
                             Some(v) => v,
                             None => { self.write(&format!("{tag} BAD Error in arguments.\r\n")).await?; return Ok(()); }
                         };
@@ -710,46 +724,27 @@ impl ImapSession {
                             Ok(v) => v,
                             Err(_) => { self.write(&format!("{tag} BAD Error in arguments.\r\n")).await?; return Ok(()); }
                         };
-                        let section_upper = section.to_ascii_uppercase();
-                        let multipart = mailparse::parse_mail(&m.data).map(|p| p.ctype.mimetype.to_ascii_lowercase().starts_with("multipart/")).unwrap_or(false);
-                        let content: Vec<u8> = if section.is_empty() {
-                            m.data.clone()
-                        } else if section_upper == "HEADER" {
-                            header_bytes(&m.data).to_vec()
-                        } else if section_upper == "TEXT" {
-                            body_bytes(&m.data).to_vec()
-                        } else if section_upper.starts_with("HEADER.FIELDS") {
-                            let not = section_upper.starts_with("HEADER.FIELDS.NOT");
-                            let names: Vec<String> = section.split_once('(').and_then(|(_, r)| r.strip_suffix(')')).map(|s| s.split_whitespace().map(|x| x.to_ascii_lowercase()).collect()).unwrap_or_default();
-                            filter_headers(&m.data, &names, not)
-                        } else if section_upper == "MIME" {
-                            header_bytes(&m.data).to_vec()
-                        } else if !multipart && section_upper == "1" {
-                            body_bytes(&m.data).to_vec()
-                        } else if !multipart && section_upper == "1.MIME" {
-                            header_bytes(&m.data).to_vec()
-                        } else {
-                            match mime::get_part(&m.data, section, m.session_encoding.as_deref()) {
-                                Ok(p) => p.bytes,
-                                Err(_) => Vec::new(),
+                        let content = if section.is_empty() { m.data.clone() } else { fetch_body_section(&m.data, &section) };
+                        match partial {
+                            Some((offset, max_count)) => {
+                                if offset >= content.len() {
+                                    chunks.push(FetchPiece::Text(format!("BODY[{section}]<{offset}> \"\"")));
+                                } else {
+                                    let end = match max_count {
+                                        Some(count) => (offset + count).min(content.len()),
+                                        None => content.len(),
+                                    };
+                                    chunks.push(FetchPiece::FetchLiteral { label: format!("BODY[{section}]<{offset}>"), data: content[offset..end].to_vec() });
+                                }
                             }
-                        };
-                        let (data, label_suffix) = match partial {
-                            Some((offset, count)) => {
-                                let start = offset.min(content.len());
-                                let end = (start + count).min(content.len());
-                                (content[start..end].to_vec(), format!("<{offset}>"))
+                            None => {
+                                chunks.push(FetchPiece::FetchLiteral { label: format!("BODY[{section}]"), data: content });
                             }
-                            None => (content, String::new()),
-                        };
-                        let base_label = if other.starts_with("BODY.PEEK[") {
-                            format!("BODY[{}", &other["BODY.PEEK[".len()..])
-                        } else { other.to_string() };
-                        let label = format!("{base_label}{label_suffix}");
+                        }
                         if !peek && !self.read_only && !mark_seen.contains(&m.id) {
                             mark_seen.push(m.id);
                         }
-                        chunks.push(FetchPiece::FetchLiteral { label, data });
+                        let _ = other;
                     }
                 }
             }
@@ -779,7 +774,6 @@ impl ImapSession {
 
     async fn cmd_store(&mut self, tag: &str, args: &str, uid_mode: bool) -> Result<()> {
         if !self.require_auth_selected(tag).await? { return Ok(()); }
-        self.sync_selected().await?;
         let mut it = args.splitn(3, ' ');
         let seq_raw = it.next().unwrap_or("");
         let item_raw = it.next().unwrap_or("");
@@ -794,27 +788,44 @@ impl ImapSession {
             _ => { self.write(&format!("{tag} BAD Error in arguments.\r\n")).await?; return Ok(()); }
         };
         if !flags_raw.starts_with('(') || !flags_raw.ends_with(')') { self.write(&format!("{tag} BAD Error in arguments.\r\n")).await?; return Ok(()); }
-        let flags_list: Vec<String> = flags_raw[1..flags_raw.len() - 1].split_whitespace().map(|f| f.trim_start_matches(['\\', '+', '-']).to_string()).filter(|f| !f.is_empty()).collect();
+        // LumiSoft strips the first character of each flag token (normally '\').
+        let inner = &flags_raw[1..flags_raw.len() - 1];
+        let mut flags_list: Vec<String> = Vec::new();
+        for f in inner.split(' ') {
+            if f.is_empty() { continue; }
+            let stripped: String = f.chars().skip(1).collect();
+            if !flags_list.contains(&stripped) {
+                flags_list.push(stripped);
+            }
+        }
         let msgs = self.messages.clone();
         for (idx, m) in msgs.iter().enumerate() {
             let seq = idx as i64 + 1;
             let key = if uid_mode { m.imap_uid } else { seq };
             if !set.contains(key) { continue; }
-            let mut current: HashSet<String> = self.flags_for(m).into_iter().map(|f| f.trim_start_matches('\\').to_string()).collect();
-            match mode {
-                "replace" => { current = flags_list.iter().cloned().collect(); }
-                "add" => { for f in &flags_list { current.insert(f.clone()); } }
-                _ => { for f in &flags_list { current.remove(f); } }
-            }
+            let base = self.local_flags.get(&m.id).cloned().unwrap_or_else(|| Self::base_flags(m));
+            let current: Vec<String> = match mode {
+                "replace" => flags_list.clone(),
+                "add" => {
+                    let mut cur = base;
+                    for f in &flags_list {
+                        if !cur.iter().any(|x| x.eq_ignore_ascii_case(f)) { cur.push(f.clone()); }
+                    }
+                    cur
+                }
+                _ => base.into_iter().filter(|x| !flags_list.iter().any(|f| x.eq_ignore_ascii_case(f))).collect(),
+            };
             if mode == "add" || mode == "replace" {
-                if current.iter().any(|f| f.eq_ignore_ascii_case("Seen")) { let _ = self.state.db.mark_read(m.id); }
-                if current.iter().any(|f| f.eq_ignore_ascii_case("Deleted")) { let _ = self.state.db.delete_message(m.id); }
+                if flags_list.iter().any(|f| f.eq_ignore_ascii_case("Seen")) { let _ = self.state.db.mark_read(m.id); }
+                if flags_list.iter().any(|f| f.eq_ignore_ascii_case("Deleted")) { let _ = self.state.db.delete_message(m.id); }
             }
-            // Store non-Seen/Deleted flags for session visibility; keep Seen/Deleted represented in session map.
-            self.flags.insert(m.id, current.iter().filter(|f| !f.eq_ignore_ascii_case("Seen") && !f.eq_ignore_ascii_case("Deleted")).map(|f| format!("\\{f}")).collect());
+            self.local_flags.insert(m.id, current.clone());
             if !silent {
-                let mut display: Vec<String> = current.into_iter().collect();
-                display.sort();
+                let display: Vec<String> = if uid_mode {
+                    current.iter().map(|f| format!("\\{f}")).collect()
+                } else {
+                    current.clone()
+                };
                 let mut resp = format!("* {seq} FETCH (FLAGS ({})", display.join(" "));
                 if uid_mode { resp.push_str(&format!(" UID {}", m.imap_uid)); }
                 resp.push_str(")\r\n");
@@ -844,7 +855,13 @@ impl ImapSession {
             match parse_search_group(&tokens, &mut idx, &self.messages) {
                 Ok(c) => c,
                 Err(SearchError::BadArgs) => { self.write(&format!("{tag} BAD Error in arguments.\r\n")).await?; return Ok(()); }
-                Err(SearchError::Unsupported(msg)) => { self.write(&format!("{tag} NO {msg}\r\n")).await?; return Ok(()); }
+                Err(SearchError::Unsupported(msg)) => {
+                    // LumiSoft sends the (empty) untagged SEARCH response before the
+                    // tagged NO produced by the unsupported-criteria exception.
+                    self.write("* SEARCH\r\n").await?;
+                    self.write(&format!("{tag} NO {msg}\r\n")).await?;
+                    return Ok(());
+                }
             }
         };
         let mut ids: Vec<i64> = Vec::new();
@@ -936,7 +953,7 @@ async fn handle_connection(stream: TcpStream, _peer: std::net::SocketAddr, opts:
         selected_folder: None,
         selected_mailbox: "Default".into(),
         messages: Vec::new(),
-        flags: HashMap::new(),
+        local_flags: HashMap::new(),
         bad_commands: 0,
         finished: false,
         stalled: false,
@@ -972,22 +989,28 @@ fn split_fetch_items(s: &str) -> Vec<String> {
     out
 }
 
-fn parse_body_item(up: &str) -> Option<(bool, String)> {
-    if let Some(rest) = up.strip_prefix("BODY.PEEK[") {
-        let end = rest.rfind(']')?;
-        Some((true, rest[..end].to_string()))
-    } else if let Some(rest) = up.strip_prefix("BODY[") {
-        let end = rest.rfind(']')?;
-        Some((false, rest[..end].to_string()))
+fn parse_body_item(item: &str) -> Option<(bool, String)> {
+    let upper = item.to_ascii_uppercase();
+    if upper.starts_with("BODY.PEEK[") {
+        let end = item.rfind(']')?;
+        if end < 10 { return None; }
+        Some((true, item[10..end].to_string()))
+    } else if upper.starts_with("BODY[") {
+        let end = item.rfind(']')?;
+        if end < 5 { return None; }
+        Some((false, item[5..end].to_string()))
     } else { None }
 }
 
-fn split_partial(section: &str) -> Result<(&str, Option<(usize, usize)>)> {
+fn split_partial(section: &str) -> Result<(&str, Option<(usize, Option<usize>)>)> {
     if let Some(pos) = section.rfind('<') {
         if section.ends_with('>') {
             let inside = &section[pos + 1..section.len() - 1];
-            let (off, cnt) = inside.split_once('.').ok_or_else(|| anyhow!("bad partial"))?;
-            return Ok((&section[..pos], Some((off.parse()?, cnt.parse()?))));
+            let parts: Vec<&str> = inside.split('.').collect();
+            if parts.len() > 2 { bail!("bad partial"); }
+            let off: usize = parts[0].parse()?;
+            let count = if parts.len() == 2 { Some(parts[1].parse()?) } else { None };
+            return Ok((&section[..pos], Some((off, count))));
         }
     }
     Ok((section, None))
@@ -1175,16 +1198,70 @@ fn parse_append_command(args: &str) -> AppendCommand {
     }
 }
 
+fn parse_imap_date_token(token: &str) -> Result<NaiveDate> {
+    let token = token.trim().trim_matches('"');
+    let mut it = token.split('-');
+    let day_s = it.next().ok_or_else(|| anyhow!("invalid date"))?;
+    let mon_s = it.next().ok_or_else(|| anyhow!("invalid date"))?;
+    let year_s = it.next().ok_or_else(|| anyhow!("invalid date"))?;
+    if it.next().is_some() { bail!("invalid date"); }
+    let day: u32 = day_s.trim().parse()?;
+    let month = match mon_s.trim().to_ascii_lowercase().as_str() {
+        "jan" => 1, "feb" => 2, "mar" => 3, "apr" => 4, "may" => 5, "jun" => 6,
+        "jul" => 7, "aug" => 8, "sep" => 9, "oct" => 10, "nov" => 11, "dec" => 12,
+        _ => bail!("invalid month"),
+    };
+    let year: i32 = year_s.trim().parse()?;
+    NaiveDate::from_ymd_opt(year, month, day).ok_or_else(|| anyhow!("invalid date"))
+}
+
+fn format_imap_date(date: &DateTime<Utc>) -> String {
+    date.format("%d-%b-%Y").to_string()
+}
+
 fn parse_imap_date(s: &str) -> Result<DateTime<Utc>> {
     let t = s.trim().trim_matches('"');
-    // format like 24-Dec-2026 22:00:00 +0000
+    // format like 24-Dec-2026 22:00:00 +0000 (day may be one or two digits)
     let parts: Vec<&str> = t.split_whitespace().collect();
-    if parts.len() >= 3 {
-        let date = NaiveDate::parse_from_str(parts[0], "%d-%b-%Y")?;
+    if parts.len() == 1 {
+        let date = parse_imap_date_token(parts[0])?;
+        return Ok(Utc.from_utc_datetime(&date.and_hms_opt(0, 0, 0).ok_or_else(|| anyhow!("invalid date"))?));
+    }
+    if parts.len() >= 2 {
+        let date = parse_imap_date_token(parts[0])?;
         let time = chrono::NaiveTime::parse_from_str(parts[1], "%H:%M:%S")?;
         return Ok(Utc.from_utc_datetime(&chrono::NaiveDateTime::new(date, time)));
     }
     bail!("invalid date")
+}
+
+fn unsupported_criteria(criteria: &str) -> String {
+    format!("The criteria '{criteria} is not supported'")
+}
+
+fn quote_string(text: &str) -> String {
+    // LumiSoft TextUtils.QuoteString treats an already-quoted string as-is.
+    if text.len() >= 2 && text.starts_with('"') && text.ends_with('"') {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    for c in text.chars() {
+        if c == '\\' { out.push_str("\\\\"); }
+        else if c == '"' { out.push_str("\\\""); }
+        else { out.push(c); }
+    }
+    out.push('"');
+    out
+}
+
+fn encode_encoded_word(s: &str) -> String {
+    if s.is_ascii() { return s.to_string(); }
+    format!("=?utf-8?B?{}?=", base64::engine::general_purpose::STANDARD.encode(s.as_bytes()))
+}
+
+fn escape_imap_string(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
 #[derive(Debug, Clone)]
@@ -1217,75 +1294,602 @@ fn find_header_end(data: &[u8]) -> Option<usize> {
     data.windows(4).position(|w| w == b"\r\n\r\n").or_else(|| data.windows(2).position(|w| w == b"\n\n").map(|p| p))
 }
 
-fn filter_headers(data: &[u8], names: &[String], not: bool) -> Vec<u8> {
-    let head = header_bytes(data);
-    let text = String::from_utf8_lossy(head);
-    let mut out = Vec::new();
-    let mut keep = true;
-    for line in text.split("\r\n") {
-        if line.is_empty() { continue; }
-        if !line.starts_with(' ') && !line.starts_with('\t') {
-            let key = line.split(':').next().unwrap_or("").to_ascii_lowercase();
-            let matched = names.iter().any(|n| n == &key);
-            keep = if not { !matched } else { matched };
-        }
-        if keep { out.extend_from_slice(line.as_bytes()); out.extend_from_slice(b"\r\n"); }
+#[derive(Debug, Clone)]
+struct RawMimeHeader {
+    name: String,
+    value: String,
+    raw: Vec<u8>,
+}
+
+#[derive(Debug, Clone)]
+struct RawContentType {
+    main: String,
+    sub: String,
+    params: Vec<(String, String)>,
+}
+
+#[derive(Debug, Clone)]
+struct RawMime {
+    headers: Vec<RawMimeHeader>,
+    header_block: Vec<u8>,
+    body: Vec<u8>,
+    content_type: Option<RawContentType>,
+    effective_main: String,
+    is_multipart: bool,
+    boundary: Option<String>,
+    parts: Vec<RawMime>,
+    preamble: Vec<u8>,
+    epilogue: Vec<u8>,
+}
+
+fn default_text_content_type() -> RawContentType {
+    RawContentType {
+        main: "text".into(),
+        sub: "plain".into(),
+        params: vec![("charset".into(), "US-ASCII".into())],
     }
-    out.extend_from_slice(b"\r\n");
+}
+
+fn split_raw_lines(data: &[u8]) -> Vec<&[u8]> {
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    while start < data.len() {
+        let mut i = start;
+        while i < data.len() && data[i] != b'\n' { i += 1; }
+        let mut end = i;
+        if end > start && data[end - 1] == b'\r' { end -= 1; }
+        out.push(&data[start..end]);
+        if i >= data.len() { break; }
+        start = i + 1;
+    }
     out
 }
 
-fn build_envelope(m: &MessageDb) -> String {
-    let parsed = mailparse::parse_mail(&m.data).ok();
-    let date = parsed.as_ref().and_then(|p| p.headers.iter().find(|h| h.get_key().eq_ignore_ascii_case("Date")).map(|h| h.get_value())).unwrap_or_default();
-    let subject = parsed.as_ref().and_then(|p| p.headers.iter().find(|h| h.get_key().eq_ignore_ascii_case("Subject")).map(|h| h.get_value())).or_else(|| m.subject.clone()).unwrap_or_default();
-    let from = parsed.as_ref().map(|p| envelope_addrs(p, "From", false)).unwrap_or_else(|| "NIL".into());
-    let to = parsed.as_ref().map(|p| envelope_addrs(p, "To", true)).unwrap_or_else(|| "NIL".into());
-    let cc = parsed.as_ref().map(|p| envelope_addrs(p, "Cc", true)).unwrap_or_else(|| "NIL".into());
-    let bcc = "NIL".to_string();
-    let msgid = parsed.as_ref().and_then(|p| p.headers.iter().find(|h| h.get_key().eq_ignore_ascii_case("Message-ID")).map(|h| h.get_value())).unwrap_or_default();
-    let irt = parsed.as_ref().and_then(|p| p.headers.iter().find(|h| h.get_key().eq_ignore_ascii_case("In-Reply-To")).map(|h| h.get_value())).unwrap_or_default();
-    let q = |s: &str| if s.is_empty() { "NIL".to_string() } else { format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"")) };
-    format!("({} {} {} {} {} {} {})", q(&date), q(&subject), from, to, cc, bcc, format!("{} {}", q(&irt), q(&msgid)))
+fn find_header_separator(data: &[u8]) -> Option<(usize, usize)> {
+    for i in 0..data.len() {
+        if data[i..].starts_with(b"\r\n\r\n") { return Some((i, i + 4)); }
+        if data[i..].starts_with(b"\n\n") { return Some((i, i + 2)); }
+    }
+    None
 }
 
-fn envelope_addrs(p: &mailparse::ParsedMail<'_>, key: &str, is_list: bool) -> String {
-    let Some(h) = p.headers.iter().find(|h| h.get_key().eq_ignore_ascii_case(key)) else { return "NIL".into(); };
+fn decode_header_value(v: &str) -> String {
+    if v.contains("=?") {
+        if let Ok((h, _)) = mailparse::parse_header(format!("X: {v}\r\n").as_bytes()) {
+            return h.get_value();
+        }
+    }
+    v.to_string()
+}
+
+fn parse_raw_headers(data: &[u8], header_end: usize) -> (Vec<RawMimeHeader>, Vec<u8>) {
+    let mut headers: Vec<RawMimeHeader> = Vec::new();
+    let mut lines: Vec<Vec<u8>> = Vec::new();
+    let mut name = String::new();
+    let mut value = String::new();
+    let finish = |headers: &mut Vec<RawMimeHeader>, lines: &Vec<Vec<u8>>, name: &str, value: &str| {
+        if name.is_empty() && lines.is_empty() { return; }
+        let mut raw = Vec::new();
+        for (i, line) in lines.iter().enumerate() {
+            if i > 0 { raw.extend_from_slice(b"\r\n"); }
+            raw.extend_from_slice(line);
+        }
+        raw.extend_from_slice(b"\r\n");
+        headers.push(RawMimeHeader {
+            name: name.to_string(),
+            value: decode_header_value(value),
+            raw,
+        });
+    };
+    for line in split_raw_lines(&data[..header_end]) {
+        let is_cont = line.first().map(|b| *b == b' ' || *b == b'\t').unwrap_or(false);
+        if is_cont && !(name.is_empty() && lines.is_empty()) {
+            lines.push(line.to_vec());
+            value.push_str(&String::from_utf8_lossy(line));
+            continue;
+        }
+        finish(&mut headers, &lines, &name, &value);
+        lines.clear();
+        name.clear();
+        value.clear();
+        if let Some(pos) = line.iter().position(|b| *b == b':') {
+            name = String::from_utf8_lossy(&line[..pos]).trim().to_string();
+            let mut v = &line[pos + 1..];
+            while let Some(b) = v.first() {
+                if *b == b' ' || *b == b'\t' { v = &v[1..]; } else { break; }
+            }
+            value = String::from_utf8_lossy(v).to_string();
+        } else {
+            name = String::from_utf8_lossy(line).trim().to_string();
+        }
+        lines.push(line.to_vec());
+    }
+    finish(&mut headers, &lines, &name, &value);
+    let mut block = Vec::new();
+    for h in &headers { block.extend_from_slice(&h.raw); }
+    (headers, block)
+}
+
+fn split_mime_params(value: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut in_quote = false;
+    let mut escaped = false;
+    for c in value.chars() {
+        if escaped {
+            cur.push(c);
+            escaped = false;
+            continue;
+        }
+        if c == '\\' && in_quote {
+            cur.push(c);
+            escaped = true;
+            continue;
+        }
+        if c == '"' { in_quote = !in_quote; cur.push(c); continue; }
+        if c == ';' && !in_quote {
+            out.push(cur.clone());
+            cur.clear();
+            continue;
+        }
+        cur.push(c);
+    }
+    out.push(cur);
+    out
+}
+
+fn unquote_mime_value(v: &str) -> String {
+    let t = v.trim();
+    if t.len() >= 2 && t.starts_with('"') && t.ends_with('"') {
+        let mut out = String::new();
+        let mut chars = t[1..t.len() - 1].chars();
+        while let Some(c) = chars.next() {
+            if c == '\\' {
+                if let Some(n) = chars.next() { out.push(n); }
+            } else { out.push(c); }
+        }
+        out
+    } else {
+        t.to_string()
+    }
+}
+
+fn parse_content_type(value: &str) -> Option<RawContentType> {
+    let mut segs = split_mime_params(value);
+    if segs.is_empty() { return None; }
+    let first = segs.remove(0);
+    let (main, sub) = first.trim().split_once('/')?;
+    let mut params = Vec::new();
+    for seg in segs {
+        let seg = seg.trim();
+        if seg.is_empty() { continue; }
+        if let Some((name, val)) = seg.split_once('=') {
+            params.push((name.trim().to_string(), unquote_mime_value(val)));
+        }
+    }
+    Some(RawContentType {
+        main: main.trim().to_string(),
+        sub: sub.trim().to_string(),
+        params,
+    })
+}
+
+#[derive(Debug, Clone)]
+struct LineRange { start: usize, content_end: usize, end: usize }
+
+fn scan_line_ranges(data: &[u8]) -> Vec<LineRange> {
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    while start < data.len() {
+        let mut nl = None;
+        for i in start..data.len() {
+            if data[i] == b'\n' { nl = Some(i); break; }
+        }
+        match nl {
+            Some(i) => {
+                let end = i + 1;
+                let content_end = if i > start && data[i - 1] == b'\r' { i - 1 } else { i };
+                out.push(LineRange { start, content_end, end });
+                start = end;
+            }
+            None => {
+                let mut content_end = data.len();
+                if content_end > start && data[content_end - 1] == b'\r' { content_end -= 1; }
+                out.push(LineRange { start, content_end, end: data.len() });
+                break;
+            }
+        }
+    }
+    out
+}
+
+fn boundary_line_kind(content: &[u8], boundary: &str) -> Option<bool> {
+    let opening = format!("--{boundary}");
+    let closing = format!("--{boundary}--");
+    if content == closing.as_bytes() { Some(true) }
+    else if content == opening.as_bytes() { Some(false) }
+    else { None }
+}
+
+fn split_multipart_body(body: &[u8], boundary: &str) -> (Vec<Vec<u8>>, Vec<u8>, Vec<u8>) {
+    let lines = scan_line_ranges(body);
+    let mut parts = Vec::new();
+    let mut preamble = Vec::new();
+    let mut epilogue = Vec::new();
+    let mut i = 0usize;
+    let mut saw_boundary = false;
+    while i < lines.len() {
+        let content = &body[lines[i].start..lines[i].content_end];
+        if let Some(closing) = boundary_line_kind(content, boundary) {
+            if !saw_boundary {
+                let mut pend = lines[i].start;
+                if pend >= 2 && &body[pend - 2..pend] == b"\r\n" { pend -= 2; }
+                else if pend >= 1 && body[pend - 1] == b'\n' { pend -= 1; }
+                preamble = body[..pend].to_vec();
+                saw_boundary = true;
+            }
+            if closing {
+                epilogue = body[lines[i].end..].to_vec();
+                break;
+            }
+            let part_start = lines[i].end;
+            let mut j = i + 1;
+            while j < lines.len() {
+                let c2 = &body[lines[j].start..lines[j].content_end];
+                if boundary_line_kind(c2, boundary).is_some() { break; }
+                j += 1;
+            }
+            let next_start = if j < lines.len() { lines[j].start } else { body.len() };
+            let mut part_end = next_start;
+            if j < lines.len() {
+                if part_end >= part_start + 2 && &body[part_end - 2..part_end] == b"\r\n" { part_end -= 2; }
+                else if part_end >= part_start + 1 && body[part_end - 1] == b'\n' { part_end -= 1; }
+            }
+            if part_end < part_start { part_end = part_start; }
+            parts.push(body[part_start..part_end].to_vec());
+            if j >= lines.len() { break; }
+            i = j;
+            continue;
+        }
+        i += 1;
+    }
+    (parts, preamble, epilogue)
+}
+
+fn parse_raw_mime(data: &[u8], default_ct: Option<&RawContentType>) -> RawMime {
+    let (header_end, body_start) = find_header_separator(data).unwrap_or((data.len(), data.len()));
+    let (headers, header_block) = parse_raw_headers(data, header_end);
+    let body = data[body_start..].to_vec();
+    let header_ct = headers.iter()
+        .find(|h| h.name.eq_ignore_ascii_case("Content-Type"))
+        .and_then(|h| parse_content_type(&h.value));
+    let effective = header_ct.clone().or_else(|| default_ct.cloned());
+    let is_multipart = header_ct.as_ref().map(|ct| ct.main.eq_ignore_ascii_case("multipart")).unwrap_or(false);
+    let boundary = header_ct.as_ref()
+        .and_then(|ct| ct.params.iter().find(|(n, _)| n.eq_ignore_ascii_case("boundary")).map(|(_, v)| v.clone()));
+    let mut parts = Vec::new();
+    let mut preamble = Vec::new();
+    let mut epilogue = Vec::new();
+    if is_multipart {
+        if let Some(bound) = &boundary {
+            let default_child = if header_ct.as_ref().map(|ct| ct.sub.eq_ignore_ascii_case("digest")).unwrap_or(false) {
+                Some(RawContentType { main: "message".into(), sub: "rfc822".into(), params: Vec::new() })
+            } else {
+                Some(default_text_content_type())
+            };
+            let (part_bytes, pre, epi) = split_multipart_body(&body, bound);
+            preamble = pre;
+            epilogue = epi;
+            for pb in part_bytes {
+                parts.push(parse_raw_mime(&pb, default_child.as_ref()));
+            }
+        }
+    }
+    let effective_main = effective.as_ref().map(|c| c.main.clone()).unwrap_or_else(|| "text".into());
+    RawMime {
+        headers,
+        header_block,
+        body,
+        content_type: header_ct,
+        effective_main,
+        is_multipart,
+        boundary,
+        parts,
+        preamble,
+        epilogue,
+    }
+}
+
+fn raw_mime_header_value(e: &RawMime, name: &str) -> Option<String> {
+    e.headers.iter().find(|h| h.name.eq_ignore_ascii_case(name)).map(|h| h.value.trim().to_string())
+}
+
+fn raw_mime_body_stream(e: &RawMime) -> Vec<u8> {
+    if e.is_multipart {
+        let mut out = Vec::new();
+        out.extend_from_slice(&e.preamble);
+        if let Some(boundary) = &e.boundary {
+            for (i, part) in e.parts.iter().enumerate() {
+                out.extend_from_slice(format!("\r\n--{boundary}\r\n").as_bytes());
+                out.extend_from_slice(&raw_mime_entity_stream(part));
+                if i == e.parts.len() - 1 {
+                    out.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+                }
+            }
+        }
+        out.extend_from_slice(&e.epilogue);
+        out
+    } else {
+        e.body.clone()
+    }
+}
+
+fn raw_mime_entity_stream(e: &RawMime) -> Vec<u8> {
+    let mut out = e.header_block.clone();
+    out.extend_from_slice(b"\r\n");
+    out.extend_from_slice(&raw_mime_body_stream(e));
+    out
+}
+
+fn raw_mime_header_section(e: &RawMime) -> Vec<u8> {
+    let mut out = e.header_block.clone();
+    if !out.is_empty() { out.extend_from_slice(b"\r\n"); }
+    out
+}
+
+fn parse_part_number_from_section(section: &str) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for part in section.split('.') {
+        if !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()) {
+            out.push(part.to_string());
+        } else {
+            break;
+        }
+    }
+    out.join(".")
+}
+
+fn parse_part_specifier_from_section(section: &str) -> String {
+    let first = section.split(' ').next().unwrap_or("");
+    let mut out: Vec<String> = Vec::new();
+    for part in first.split('.') {
+        if !( !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()) ) {
+            if !part.is_empty() { out.push(part.to_string()); }
+        }
+    }
+    out.join(".")
+}
+
+fn get_mime_entity<'a>(root: &'a RawMime, part_number: &str) -> Option<&'a RawMime> {
+    if part_number.is_empty() { return Some(root); }
+    let root_is_multipart = root.content_type.as_ref().map(|ct| ct.main.eq_ignore_ascii_case("multipart")).unwrap_or(false)
+        || root.is_multipart;
+    if !root_is_multipart {
+        if part_number.parse::<usize>().ok() == Some(1) { return Some(root); }
+        return None;
+    }
+    let mut entity = root;
+    for part in part_number.split('.') {
+        let idx: usize = part.parse().ok()?;
+        if idx == 0 { return None; }
+        if !entity.is_multipart || idx > entity.parts.len() { return None; }
+        entity = &entity.parts[idx - 1];
+    }
+    Some(entity)
+}
+
+fn fetch_body_section(data: &[u8], section: &str) -> Vec<u8> {
+    let default_ct = default_text_content_type();
+    let root = parse_raw_mime(data, Some(&default_ct));
+    let part_number = parse_part_number_from_section(section);
+    let specifier = parse_part_specifier_from_section(section);
+    let Some(entity) = get_mime_entity(&root, &part_number) else { return Vec::new(); };
+    match specifier.to_ascii_uppercase().as_str() {
+        "" | "TEXT" => raw_mime_body_stream(entity),
+        "HEADER" | "MIME" => raw_mime_header_section(entity),
+        "HEADER.FIELDS" | "HEADER.FIELDS.NOT" => {
+            let not = specifier.eq_ignore_ascii_case("HEADER.FIELDS.NOT");
+            let names: Vec<String> = section.splitn(2, ' ')
+                .nth(1)
+                .and_then(|s| s.strip_prefix('('))
+                .and_then(|s| s.strip_suffix(')'))
+                .map(|s| s.split(' ').map(|x| x.to_string()).collect())
+                .unwrap_or_default();
+            let mut out = Vec::new();
+            if not {
+                for h in &entity.headers {
+                    let excluded = names.iter().any(|n| h.name.eq_ignore_ascii_case(n.trim()));
+                    if !excluded { out.extend_from_slice(&h.raw); }
+                }
+            } else {
+                for name in &names {
+                    let name = name.trim();
+                    if name.is_empty() { continue; }
+                    for h in &entity.headers {
+                        if h.name.eq_ignore_ascii_case(name) {
+                            out.extend_from_slice(&h.raw);
+                        }
+                    }
+                }
+            }
+            if !out.is_empty() { out.extend_from_slice(b"\r\n"); }
+            out
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn parse_envelope_date(value: &str) -> Option<String> {
+    let dt = DateTime::parse_from_rfc2822(value.trim()).ok()?;
+    Some(dt.format("%a, %d %b %Y %H:%M:%S %z").to_string())
+}
+
+fn envelope_address(s: &mailparse::SingleInfo) -> String {
+    let (local, domain) = match s.addr.rsplit_once('@') {
+        Some((l, d)) => (l, Some(d)),
+        None => (s.addr.as_str(), None),
+    };
+    let name = match &s.display_name {
+        Some(d) => quote_string(&encode_encoded_word(&d.replace('\r', "").replace('\n', ""))),
+        None => "NIL".to_string(),
+    };
+    let local = quote_string(&encode_encoded_word(local));
+    let domain = domain.map(|d| quote_string(&encode_encoded_word(d))).unwrap_or_else(|| "NIL".to_string());
+    format!("({name} NIL {local} {domain})")
+}
+
+fn envelope_address_list(parsed: &mailparse::ParsedMail<'_>, header: &str) -> String {
+    let Some(h) = parsed.headers.iter().find(|h| h.get_key().eq_ignore_ascii_case(header)) else { return "NIL".into(); };
     let Ok(list) = mailparse::addrparse_header(h) else { return "NIL".into(); };
     let mut items = Vec::new();
     for a in list.iter() {
         match a {
-            mailparse::MailAddr::Single(s) => {
-                let (mailbox, host) = s.addr.rsplit_once('@').unwrap_or((&s.addr, ""));
-                let name = s.display_name.clone().unwrap_or_default();
-                items.push(format!("({} NIL {} {})", if name.is_empty() { "NIL".into() } else { format!("\"{}\"", name.replace('"', "\\\"")) }, mailbox, host));
-            }
+            mailparse::MailAddr::Single(s) => items.push(envelope_address(s)),
             mailparse::MailAddr::Group(g) => {
-                for s in &g.addrs {
-                    let (mailbox, host) = s.addr.rsplit_once('@').unwrap_or((&s.addr, ""));
-                    items.push(format!("(NIL NIL {} {})", mailbox, host));
-                }
+                for s in &g.addrs { items.push(envelope_address(s)); }
             }
         }
     }
     if items.is_empty() { return "NIL".into(); }
-    if is_list { format!("({})", items.join("")) } else { items.join("") }
+    format!("({})", items.join(""))
+}
+
+fn build_envelope(data: &[u8]) -> String {
+    let parsed = mailparse::parse_mail(data).ok();
+    let header_value = |key: &str| -> Option<String> {
+        parsed.as_ref()?.headers.iter().find(|h| h.get_key().eq_ignore_ascii_case(key)).map(|h| h.get_value())
+    };
+    let mut out = String::from("ENVELOPE (");
+    // date
+    match header_value("Date").and_then(|d| parse_envelope_date(&d)) {
+        Some(date) => out.push_str(&quote_string(&date)),
+        None => out.push_str("NIL"),
+    }
+    // subject (always a literal, even for ASCII)
+    match header_value("Subject") {
+        Some(subject) => {
+            let val = encode_encoded_word(&subject);
+            out.push_str(&format!(" {{{}}}\r\n{}", val.chars().count(), val));
+        }
+        None => out.push_str(" NIL"),
+    }
+    // from
+    let from = parsed.as_ref().map(|p| envelope_address_list(p, "From")).unwrap_or_else(|| "NIL".into());
+    out.push(' ');
+    out.push_str(&from);
+    // sender
+    if let Some(h) = parsed.as_ref().and_then(|p| p.headers.iter().find(|h| h.get_key().eq_ignore_ascii_case("Sender"))) {
+        if let Ok(list) = mailparse::addrparse_header(h) {
+            if let Some(a) = list.iter().find_map(|a| match a {
+                mailparse::MailAddr::Single(s) => Some(s),
+                mailparse::MailAddr::Group(g) => g.addrs.first(),
+            }) {
+                out.push_str(&format!(" ({})", envelope_address(a)));
+            } else { out.push_str(" NIL"); }
+        } else { out.push_str(" NIL"); }
+    } else { out.push_str(" NIL"); }
+    // reply-to
+    let reply_to = parsed.as_ref().map(|p| envelope_address_list(p, "Reply-To")).unwrap_or_else(|| "NIL".into());
+    out.push(' ');
+    out.push_str(&reply_to);
+    // to, cc, bcc
+    for key in ["To", "Cc", "Bcc"] {
+        let list = parsed.as_ref().map(|p| envelope_address_list(p, key)).unwrap_or_else(|| "NIL".into());
+        out.push(' ');
+        out.push_str(&list);
+    }
+    // in-reply-to
+    match header_value("In-Reply-To") {
+        Some(v) => { out.push(' '); out.push_str(&quote_string(&encode_encoded_word(&v))); }
+        None => out.push_str(" NIL"),
+    }
+    // message-id
+    match header_value("Message-ID") {
+        Some(v) => { out.push(' '); out.push_str(&quote_string(&encode_encoded_word(&v))); }
+        None => out.push_str(" NIL"),
+    }
+    out.push(')');
+    out
+}
+
+fn count_text_lines(data: &[u8]) -> usize {
+    if data.is_empty() { return 0; }
+    let nl = data.iter().filter(|b| **b == b'\n').count();
+    if data.ends_with(b"\n") { nl } else { nl + 1 }
 }
 
 fn build_bodystructure(data: &[u8]) -> String {
-    let Ok(p) = mailparse::parse_mail(data) else { return "(\"TEXT\" \"PLAIN\" (\"CHARSET\" \"UTF-8\") NIL NIL \"7BIT\" 0 0)".into(); };
-    fn walk(p: &mailparse::ParsedMail<'_>) -> String {
-        let ct = p.ctype.mimetype.to_ascii_uppercase();
-        if ct.starts_with("MULTIPART/") && !p.subparts.is_empty() {
-            let subs: Vec<String> = p.subparts.iter().map(walk).collect();
-            return format!("({} \"{}\")", subs.join(""), ct.strip_prefix("MULTIPART/").unwrap_or(""));
+    let default_ct = default_text_content_type();
+    let root = parse_raw_mime(data, Some(&default_ct));
+    fn walk(e: &RawMime) -> String {
+        if e.is_multipart {
+            let mut out = String::from("(");
+            for part in &e.parts {
+                out.push_str(&walk(part));
+            }
+            out.push(' ');
+            match &e.content_type {
+                Some(ct) if !ct.sub.is_empty() => {
+                    out.push('"');
+                    out.push_str(&escape_imap_string(&ct.sub));
+                    out.push('"');
+                }
+                _ => out.push_str("NIL"),
+            }
+            out.push(')');
+            return out;
         }
-        let main = ct.split('/').next().unwrap_or("TEXT").to_string();
-        let sub = ct.split('/').nth(1).unwrap_or("PLAIN").to_string();
-        let len = p.get_body_raw().map(|b| b.len()).unwrap_or(0);
-        format!("(\"{main}\" \"{sub}\" (\"CHARSET\" \"UTF-8\") NIL NIL \"7BIT\" {len})")
+        let mut items: Vec<String> = Vec::new();
+        items.push(match &e.content_type {
+            Some(ct) if !ct.main.is_empty() => format!("\"{}\"", escape_imap_string(&ct.main)),
+            _ => "NIL".into(),
+        });
+        items.push(match &e.content_type {
+            Some(ct) if !ct.sub.is_empty() => format!("\"{}\"", escape_imap_string(&ct.sub)),
+            _ => "NIL".into(),
+        });
+        match &e.content_type {
+            Some(ct) if !ct.params.is_empty() => {
+                let mut ps = String::from("(");
+                for (i, (name, value)) in ct.params.iter().enumerate() {
+                    if i > 0 { ps.push(' '); }
+                    ps.push('"');
+                    ps.push_str(&escape_imap_string(name));
+                    ps.push_str("\" \"");
+                    ps.push_str(&escape_imap_string(&encode_encoded_word(value)));
+                    ps.push('"');
+                }
+                ps.push(')');
+                items.push(ps);
+            }
+            _ => items.push("NIL".into()),
+        }
+        items.push(match raw_mime_header_value(e, "Content-ID") {
+            Some(v) => format!("\"{}\"", escape_imap_string(&encode_encoded_word(&v))),
+            None => "NIL".into(),
+        });
+        items.push(match raw_mime_header_value(e, "Content-Description") {
+            Some(v) => format!("\"{}\"", escape_imap_string(&encode_encoded_word(&v))),
+            None => "NIL".into(),
+        });
+        items.push(match e.headers.iter().find(|h| h.name.eq_ignore_ascii_case("Content-Transfer-Encoding")).map(|h| h.value.trim().to_string()) {
+            Some(v) => format!("\"{}\"", escape_imap_string(&encode_encoded_word(&v))),
+            None => "\"7bit\"".into(),
+        });
+        let is_message_rfc822 = e.effective_main.eq_ignore_ascii_case("message")
+            && e.content_type.as_ref().map(|ct| ct.sub.eq_ignore_ascii_case("rfc822")).unwrap_or(false);
+        if is_message_rfc822 {
+            items.push("0".into());
+            items.push(build_envelope(&e.body));
+        } else {
+            items.push(e.body.len().to_string());
+        }
+        if e.effective_main.eq_ignore_ascii_case("text") {
+            items.push(count_text_lines(&e.body).to_string());
+        }
+        format!("({})", items.join(" "))
     }
-    walk(&p)
+    walk(&root)
 }
 
 // ---------- SEARCH parser ----------
@@ -1327,6 +1931,7 @@ enum SearchError { BadArgs, Unsupported(String) }
 #[derive(Debug, Clone)]
 enum SearchExpr {
     All,
+    None,
     And(Vec<SearchExpr>),
     Or(Box<SearchExpr>, Box<SearchExpr>),
     Not(Box<SearchExpr>),
@@ -1339,6 +1944,7 @@ impl SearchExpr {
     fn matches(&self, m: &MessageDb) -> bool {
         match self {
             SearchExpr::All => true,
+            SearchExpr::None => false,
             SearchExpr::And(list) => list.iter().all(|e| e.matches(m)),
             SearchExpr::Or(a, b) => a.matches(m) || b.matches(m),
             SearchExpr::Not(a) => !a.matches(m),
@@ -1413,7 +2019,8 @@ fn parse_search_key(tokens: &[SearchToken], idx: &mut usize, all_msgs: &[Message
         "SINCE" | "BEFORE" | "ON" | "SENTBEFORE" | "SENTON" | "SENTSINCE" => {
             let s = next_string(tokens, idx)?;
             let d = parse_imap_date(&s).map_err(|_| SearchError::BadArgs)?;
-            if key == "SINCE" { Ok(SearchExpr::Since(d)) } else { Err(SearchError::Unsupported(format!("The criteria '{key} is not supported"))) }
+            if key == "SINCE" { Ok(SearchExpr::Since(d)) }
+            else { Err(SearchError::Unsupported(unsupported_criteria(&format!("{key} {}", format_imap_date(&d))))) }
         }
         "YOUNGER" => { let s = next_string(tokens, idx)?; let n: i64 = s.parse().map_err(|_| SearchError::BadArgs)?; Ok(SearchExpr::Younger(n)) }
         "OLDER" => { let s = next_string(tokens, idx)?; let n: i64 = s.parse().map_err(|_| SearchError::BadArgs)?; Ok(SearchExpr::Older(n)) }
@@ -1423,9 +2030,22 @@ fn parse_search_key(tokens: &[SearchToken], idx: &mut usize, all_msgs: &[Message
             let set = SeqSet::parse(&s, max).map_err(|_| SearchError::BadArgs)?;
             Ok(SearchExpr::Uid(set))
         }
-        "DRAFT" | "FLAGGED" | "DELETED" => Ok(SearchExpr::And(Vec::new())),
-        "ANSWERED" | "UNANSWERED" | "UNDELETED" | "UNDRAFT" | "UNFLAGGED" | "UNKEYWORD" | "KEYWORD" | "BCC" | "BEFORE" | "BODY" | "CC" | "LARGER" | "SMALLER" | "NEW" | "OLD" | "RECENT" | "TEXT" | "SEQSET" => {
-            Err(SearchError::Unsupported(format!("The criteria '{key} is not supported")))
+        "DRAFT" | "FLAGGED" | "DELETED" => Ok(SearchExpr::None),
+        "BCC" | "CC" | "BODY" | "TEXT" => {
+            let s = next_string(tokens, idx)?;
+            Err(SearchError::Unsupported(unsupported_criteria(&format!("{key} {}", quote_string(&s)))))
+        }
+        "KEYWORD" | "UNKEYWORD" => {
+            let s = next_string(tokens, idx)?;
+            Err(SearchError::Unsupported(unsupported_criteria(&format!("{key} {s}"))))
+        }
+        "LARGER" | "SMALLER" => {
+            let s = next_string(tokens, idx)?;
+            let n: i64 = s.parse().map_err(|_| SearchError::BadArgs)?;
+            Err(SearchError::Unsupported(unsupported_criteria(&format!("{key} {n}"))))
+        }
+        "ANSWERED" | "UNANSWERED" | "UNDELETED" | "UNDRAFT" | "UNFLAGGED" | "NEW" | "OLD" | "RECENT" => {
+            Err(SearchError::Unsupported(unsupported_criteria(&key)))
         }
         _ => Err(SearchError::BadArgs),
     }

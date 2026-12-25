@@ -90,18 +90,28 @@ Compares the reference and Rust binaries byte-for-byte (normalizing only the run
 - environment configuration conversion failures and the delayed `RelayOptions` binding path (`[ERR] Hosting failed to start` followed by `[FTL] A unhandled exception occurred.`)
 - a live environment-bound server using `ServerOptions__*`, `RelayOptions__*`, `DesktopOptions__*`, nested arrays (`Users__0__*`, `Mailboxes__0__*`, `AutomaticEmails__0/1`), ignored single-underscore keys and CLI `--sessionstokeep` precedence; compares `/api/Server` (including `lockedSettings`), `/api/Mailboxes` order/shape and `/api/Version`
 
-## Native HTML preview (`test_native_preview.py` + `smtp4dev-desktop` unit tests)
+## HTML preview and sanitisation (`test_gpui_html_preview_e2e.py` + `smtp4dev-desktop` unit tests)
 
 ```powershell
 cargo test --offline -p smtp4dev-desktop --lib html_preview
 cargo build --offline -p smtp4dev-cli --bin smtp4dev
-cargo build --offline -p smtp4dev-desktop --example capture
-python tests/parity/test_native_preview.py
+powershell -File scripts/build-gpui-wasm.ps1 -Profile release
+python tests/parity/test_gpui_html_preview_e2e.py
 ```
 
-The unit tests (18) exercise the pure layout engine with a deterministic text measurer: HTML5 sanitization matching the reference `sanitize-html` options, CSS cascade/specificity/`!important`/inheritance/variables/`calc()`/units/keyframes/media queries, the box model (content-box borders, padding, margins, background/borders), inline word wrapping, table column distribution and cell backgrounds, flexbox grow/gap/stretch, CSS grid columns/gap/spanning, `repeat(auto-fill,minmax())` wrapping, gradient parsing (linear/multi-stop), `background-size` cover/contain/explicit, `background-repeat` tiling, `background-position`, transforms translate/scale, `clip-path` inset/circle clipping, absolute positioning, float wrapping, list markers/inline blocks/`display:none`, dark color-scheme detection and media queries, inverted image/color rendering, `cid:`/`data:` inline image decoding and sizing, CSS background images, and placeholder fallback.
+The HTML preview uses a real browser engine in both builds: the native desktop embeds a `wry` child webview over the GPUI preview pane, and the browser/WASM build overlays a real `<iframe>` (`srcdoc`) over the canvas. There is no GPUI canvas HTML renderer fallback; when no browser surface is available the pane reports that HTML preview is unavailable.
 
-`test_native_preview.py` (20 checks) starts the Rust backend, seeds a `multipart/related` message with a CSS card, table, flex row, grid, gradient, tiled/positioned background image, inset clip and polygon-clipped box, `cid:` inline PNG, `data:` URL inline PNG and CSS `url()` background image, runs the headless GPUI `capture` example, reads the PNG screenshots with a stdlib PNG decoder and verifies pixel bounding boxes for the CSS border, table cell background, flex children placement/widths, inline image sizes, CSS background image box, grid columns/gap, gradient endpoints, tiled background position and triangle pixel-area bounds. The native layout unit test separately checks the 64-point circle and ellipse clip geometry. It also verifies toolbar variant screenshots: device viewport 5px black frame, 50% zoom scaling, and forced-dark `invert()` of a light-only message. The native toolbar implements the 81 reference `device-sizes` viewport entries, rotate, zoom levels and the Auto/Auto (force)/Light (force)/Dark colour-scheme options with preference persistence.
+Sanitisation is performed by the `ammonia` crate with a builder configured to reproduce the reference `sanitize-html` rules from `messageviewhtml.vue`: the default allowed tags plus `img`, `style`, `meta`, `head`, `html`, `body`; global `style`/`class`/`id`; tag-specific `a`/`img`/`meta`/`html`/`body` attributes; `script`/`textarea`/`option`/`xmp` content stripping; default URL schemes with the `img` override limited to `cid`/`data`; protocol-relative/relative URLs; empty-attribute handling; meta-refresh URL filtering; inline style declaration normalisation; and `srcset` candidate filtering. Document wrappers are preserved across ammonia's fragment parser via internal synthetic tags that are mapped back to `html`/`head`/`body` before the final DOM is built.
+
+The unit tests verify reference sanitisation rules, raw/sanitised serialisation, dark color-scheme detection and inline image decoding. `test_gpui_html_preview_e2e.py` drives the real browser UI in headless Edge and verifies the iframe preview surface, sanitisation, CSS/DOM/flex/gradient rendering, CID/data images, iframe positioning, plain-text hiding and forced-dark filtering.
+
+## SMTP/IMAP/POP3 success-path parity (`test_protocol_parity.py`)
+
+```powershell
+python tests/parity/test_protocol_parity.py
+```
+
+Compares successful protocol flows against the reference with exact transcripts (normalizing only IMAP completion timings, UIDs, internal dates and POP3 UID values): multipart/related and 8BITMIME SMTP deliveries, raw stored bodies and summary fields; POP3 CAPA/USER/PASS/STAT/LIST/UIDL/RETR/TOP/NOOP/RSET/DELE/QUIT and immediate deletion; IMAP LOGIN/LIST/LSUB/STATUS/SELECT/FETCH (envelope, body structure, header/body sections, UID), SEARCH, STORE/EXPUNGE flag semantics, COPY, APPEND, CREATE/RENAME/DELETE/SUBSCRIBE, CLOSE/EXAMINE and final folder/read-state checks through the REST API; and SMTP mailbox routing for recipient/header/source filters.
 
 ## SMTP/IMAP/POP3 failure-path parity (`test_protocol_failures.py`)
 

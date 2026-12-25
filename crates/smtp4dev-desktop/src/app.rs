@@ -10,6 +10,7 @@ mod settings;
 mod views;
 
 use crate::api::{encode, html_to_text, Api};
+use crate::browser_preview;
 use crate::html_preview;
 use base64::Engine as _;
 use crate::models::*;
@@ -45,7 +46,6 @@ pub(crate) enum Msg {
     Detail { id: String, result: Result<Box<DetailBundle>, String> },
     PartBundle { id: String, part_id: String, result: Result<Box<PartBundle>, String> },
     Analysis { id: String, result: Result<AnalysisDetails, String> },
-    HtmlImages { id: String, images: HashMap<String, html_preview::layout::LoadedImage> },
     HubConnected(bool),
     HubEvent(String),
     Tick,
@@ -74,7 +74,7 @@ pub(crate) struct DetailBundle {
 
 #[derive(Clone)]
 pub(crate) enum PartPreview {
-    Image(html_preview::layout::LoadedImage),
+    Image(html_preview::LoadedImage),
     NotPreviewable,
 }
 
@@ -122,7 +122,7 @@ pub struct DesktopApp {
     pub html_body: String,
     pub html_text: String,
     pub html_doc: Option<html_preview::HtmlDocument>,
-    pub html_images: HashMap<String, html_preview::layout::LoadedImage>,
+    pub preview_browser_html: Option<(String, std::sync::Arc<str>)>,
     pub html_was_sanitized: bool,
     pub html_sanitize_enabled: bool,
     pub html_dark: bool,
@@ -315,7 +315,7 @@ impl DesktopApp {
             html_body: String::new(),
             html_text: String::new(),
             html_doc: None,
-            html_images: HashMap::new(),
+            preview_browser_html: None,
             html_was_sanitized: false,
             html_sanitize_enabled: true,
             html_dark: false,
@@ -692,12 +692,6 @@ impl DesktopApp {
                 }
                 cx.notify();
             }
-            Msg::HtmlImages { id, images } => {
-                if self.selected_message.as_deref() == Some(id.as_str()) {
-                    self.html_images = images;
-                    cx.notify();
-                }
-            }
             Msg::Analysis { id, result } => {
                 if self.selected_message.as_deref() != Some(id.as_str()) { return; }
                 match result {
@@ -866,7 +860,7 @@ impl DesktopApp {
     }
 
     pub(crate) fn rebuild_html_preview(&mut self, cx: &mut Context<Self>) {
-        self.html_images.clear();
+        self.preview_browser_html = None;
         if self.html_body.is_empty() {
             self.html_doc = None;
             self.html_was_sanitized = false;
@@ -875,22 +869,7 @@ impl DesktopApp {
         }
         let doc = html_preview::HtmlDocument::parse(&self.html_body, self.html_sanitize_enabled);
         self.html_was_sanitized = doc.was_sanitized && self.html_sanitize_enabled;
-        let sources = doc.image_sources();
         self.html_doc = Some(doc);
-        if !sources.is_empty() {
-            let api = self.api.clone();
-            let tx = self.tx.clone();
-            let id = self.selected_message.clone().unwrap_or_default();
-            spawn(tx, async move {
-                let mut images: HashMap<String, html_preview::layout::LoadedImage> = HashMap::new();
-                for src in sources {
-                    if let Some(img) = html_preview::load_preview_image(&api, &src).await {
-                        images.insert(src, img);
-                    }
-                }
-                Msg::HtmlImages { id, images }
-            });
-        }
         cx.notify();
     }
 
@@ -898,6 +877,48 @@ impl DesktopApp {
         self.html_sanitize_enabled = false;
         self.html_was_sanitized = false;
         self.rebuild_html_preview(cx);
+    }
+
+    pub(crate) fn any_dialog_open(&self) -> bool {
+        self.compose_dialog.is_open()
+            || self.relay_dialog.is_open()
+            || self.clear_dialog.is_open()
+            || self.expr_dialog.is_open()
+    }
+
+    /// Cached standalone HTML document for the real browser preview surface.
+    /// Rebuilt only when the message, sanitization mode or colour-scheme
+    /// override changes; zoom/viewport/rotation changes reuse the document.
+    pub(crate) fn browser_preview_html(&mut self) -> Option<std::sync::Arc<str>> {
+        let doc = self.html_doc.as_ref()?;
+        let is_dark = self.preview_is_dark();
+        let support_dark = doc.supports_dark_mode;
+        let force_dark = self.preview_dark_forced(support_dark);
+        #[cfg(target_arch = "wasm32")]
+        let base_href: Option<String> = None;
+        #[cfg(not(target_arch = "wasm32"))]
+        let base_href = Some(format!("{}/", self.api.base_url().trim_end_matches('/')));
+        let key = format!(
+            "{}|{}|{}|{}|{}",
+            self.selected_message.as_deref().unwrap_or(""),
+            self.html_sanitize_enabled,
+            is_dark,
+            force_dark,
+            base_href.as_deref().unwrap_or("")
+        );
+        if let Some((cached_key, cached)) = &self.preview_browser_html {
+            if cached_key == &key {
+                return Some(cached.clone());
+            }
+        }
+        // The browser/WASM surface applies forced dark mode as a CSS filter on
+        // the iframe element itself (matching the reference component); embed
+        // the inversion style in the document only for the native webview.
+        let embed_force_dark = cfg!(not(target_arch = "wasm32")) && force_dark;
+        let html = doc.to_preview_html(is_dark, embed_force_dark, base_href.as_deref());
+        let html: std::sync::Arc<str> = html.into();
+        self.preview_browser_html = Some((key, html.clone()));
+        Some(html)
     }
 
     fn refresh_mailbox_folders(&mut self, mailbox: String, cx: &mut Context<Self>) {
@@ -974,7 +995,7 @@ impl DesktopApp {
         self.html_body.clear();
         self.html_text.clear();
         self.html_doc = None;
-        self.html_images.clear();
+        self.preview_browser_html = None;
         self.html_was_sanitized = false;
         self.plain_body.clear();
         self.raw_source.clear();
@@ -1802,6 +1823,9 @@ impl DesktopApp {
             .border_color(colors.neutral_stroke_2)
             .children(nav_children);
 
+        if self.nav.as_ref() != "messages" {
+            browser_preview::hide();
+        }
         let content = match self.nav.as_ref() {
             "sessions" => self.render_sessions(cx).into_any_element(),
             "log" => self.render_logs(cx).into_any_element(),
