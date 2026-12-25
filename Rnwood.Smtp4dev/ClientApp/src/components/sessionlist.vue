@@ -289,8 +289,14 @@
         }
 
         async mounted() {
+            // The watcher only sees a connection which is set later.
+            const isConnectionSet = !!this.connection;
             await this.refresh(false);
             this.isInitialLoad = false;
+
+            if (isConnectionSet) {
+                this.onConnectionChanged();
+            }
         }
 
         async created() {

@@ -12,7 +12,7 @@
 
         <div v-if="messageSummary" class="hfillpanel fill nogap">
             <div class="toolbar">
-                <el-dropdown split-button @command="reply" @click="reply" :disabled="!message || !isRelayAvailable" icon="Reply">
+                <el-dropdown v-if="isAdmin" split-button @command="reply" @click="reply" :disabled="!message || !isRelayAvailable" icon="Reply">
                     Reply
                     <template #dropdown>
                         <el-dropdown-menu>
@@ -25,7 +25,7 @@
 
 
 
-                    <el-button v-on:click="relay" icon="d-arrow-right" :disabled="!messageSummary || !isRelayAvailable" :loading="isRelayInProgress" title="Relay...">Relay...</el-button>
+                    <el-button v-if="isAdmin" v-on:click="relay" icon="d-arrow-right" :disabled="!messageSummary || !isRelayAvailable" :loading="isRelayInProgress" title="Relay...">Relay...</el-button>
                     <el-button icon="download"
                                v-on:click="download">Download</el-button>
 
@@ -309,10 +309,21 @@
         @Watch("connection")
         async onConnectionChanged() {
             if (this.connection) {
-                this.isRelayAvailable = !!await (await this.connection?.getServer())?.relaySmtpServer;
+                this.connection.onServerChanged(() => this.refreshServer());
+                this.refreshServer();
                 this.connection.on("messageanalysischanged", (payload: any) => {
                     this.onMessageAnalysisChanged(payload);
                 });
+            }
+        }
+
+        async refreshServer() {
+            try {
+                const server = await this.connection!.getServer();
+                this.isAdmin = server.currentUserIsAdmin;
+                this.isRelayAvailable = !!server.relaySmtpServer;
+            } catch {
+                // Runs again when the connection is established.
             }
         }
 
@@ -332,6 +343,7 @@
 
         isRelayInProgress: boolean = false;
         isRelayAvailable: boolean = false;
+        isAdmin: boolean = false;
 
         replyDialogVisible = false;
         replyAll = false;

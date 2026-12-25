@@ -53,7 +53,7 @@
                     </splitpanes>
                 </el-tab-pane>
 
-                <el-tab-pane label="Sessions" name="sessions" class="vfillpanel">
+                <el-tab-pane v-if="isAdmin" label="Sessions" name="sessions" class="vfillpanel">
                     <template #label>
                         <span>
                             <el-icon><monitor /></el-icon> Sessions
@@ -74,7 +74,7 @@
                     </splitpanes>
                 </el-tab-pane>
 
-                <el-tab-pane label="Server Log" name="serverlog" class="vfillpanel">
+                <el-tab-pane v-if="isAdmin" label="Server Log" name="serverlog" class="vfillpanel">
                     <template #label>
                         <span>
                             <el-icon><document /></el-icon> Server Log
@@ -136,6 +136,30 @@
         connection: HubConnectionManager | null = null;
 
         settingsVisible: boolean = false;
+
+        // Null until the server has answered, so that admin-only parts don't flash up for other users.
+        isAdmin: boolean | null = null;
+
+        async refreshAccess() {
+            try {
+                this.isAdmin = (await this.connection!.getServer()).currentUserIsAdmin;
+            } catch {
+                // Keep the last known state. This runs again when the connection is established.
+                return;
+            }
+
+            this.leaveAdminPages();
+        }
+
+        leaveAdminPages(): boolean {
+            const path = this.$route.path;
+            if (this.isAdmin === false && (path.startsWith('/sessions') || path.startsWith('/serverlog'))) {
+                this.$router.replace({ path: '/messages' });
+                return true;
+            }
+
+            return false;
+        }
 
         showSettings(visible: boolean) {
             this.settingsVisible = visible;
@@ -216,6 +240,11 @@
 
         @Watch("$route")
         onRouteChanged() {
+            // Before the tab changes, because a tab change updates the route too.
+            if (this.leaveAdminPages()) {
+                return;
+            }
+
             // Update active tab based on route
             const path = this.$route.path;
             this.suppressRouteUpdate = true;
@@ -261,7 +290,9 @@
 
         async mounted() {
             this.connection = new HubConnectionManager("hubs/notifications")
+            this.connection.onServerChanged(() => this.refreshAccess());
             this.connection.start();
+            this.refreshAccess();
             
             // Initialize tab from route on mount BEFORE data loads
             this.onRouteChanged();

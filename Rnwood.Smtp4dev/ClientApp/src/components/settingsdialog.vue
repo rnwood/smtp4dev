@@ -7,7 +7,7 @@
 
             <el-form v-if="server" :model="this" ref="form" :rules="rules" :disabled="saving" scroll-to-error>
                 <el-tabs tab-position="top">
-                    <el-tab-pane label="General">
+                    <el-tab-pane label="General" v-if="server.currentUserIsAdmin">
                         <el-form-item label="Hostname (SMTP, IMAP, POP3)" prop="server.hostName">
                             <el-input v-model="server.hostName" :disabled="server.lockedSettings.hostName">
                                 <template #prefix>
@@ -120,7 +120,7 @@
                         </el-form-item>
 
                     </el-tab-pane>
-                    <el-tab-pane label="SMTP Server">
+                    <el-tab-pane label="SMTP Server" v-if="server.currentUserIsAdmin">
 
 
                         <el-form-item label="Port Number (0=auto assign)" prop="server.port">
@@ -258,14 +258,14 @@
                     </el-tab-pane>
 
 
-                    <el-tab-pane label="IMAP Server">
+                    <el-tab-pane label="IMAP Server" v-if="server.currentUserIsAdmin">
                         <el-form-item label="Port Number (0=auto assign)" prop="server.imapPort">
                             <el-icon v-if="server.lockedSettings.imapPort" :title="`Locked: ${server.lockedSettings.imapPort}`"><Lock /></el-icon>
                             <el-input-number :min=0 :max=65535 controls-position="right" v-model="server.imapPort" :disabled="server.lockedSettings.imapPort">
                             </el-input-number>
                         </el-form-item>
                     </el-tab-pane>
-                    <el-tab-pane label="POP3 Server">
+                    <el-tab-pane label="POP3 Server" v-if="server.currentUserIsAdmin">
                         <el-form-item label="Port Number (0=auto assign)" prop="server.pop3Port">
                             <el-icon v-if="server.lockedSettings.pop3Port" :title="`Locked: ${server.lockedSettings.pop3Port}`"><Lock /></el-icon>
                             <el-input-number :min=0 :max=65535 controls-position="right" v-model="server.pop3Port" :disabled="server.lockedSettings.pop3Port">
@@ -288,7 +288,7 @@
                         </el-form-item>
                     </el-tab-pane>
                     
-                    <el-tab-pane label="Message Relay">
+                    <el-tab-pane label="Message Relay" v-if="server.currentUserIsAdmin">
                         <el-form-item label="Message Relay Enabled" prop="isRelayEnabled">
                             <el-icon v-if="server.lockedSettings.relaySmtpServer" :title="`Locked: ${server.lockedSettings.relaySmtpServer}`"><Lock /></el-icon>
 
@@ -384,7 +384,7 @@
                         <el-button size="small" @click="server.relayAutomaticEmails.push('')" :disabled="server.lockedSettings.relayAutomaticEmails">New Auto-Relay Recipient</el-button>
 
                     </el-tab-pane>
-                    <el-tab-pane label="Users">
+                    <el-tab-pane label="Users" v-if="server.currentUserIsAdmin">
 
                         <el-form-item>
                             Web/API, SMTP, IMAP Users:       <el-icon v-if="server.lockedSettings.users" :title="`Locked: ${server.lockedSettings.users}`"><Lock /></el-icon>
@@ -436,7 +436,7 @@
 
 
                     </el-tab-pane>
-                    <el-tab-pane label="Mailboxes">
+                    <el-tab-pane label="Mailboxes" v-if="server.currentUserIsAdmin">
 
                         <el-form-item label="Deliver messages to sending user's default mailbox" prop="server.deliverMessagesToUsersDefaultMailbox">
                             <el-icon v-if="server.lockedSettings.deliverMessagesToUsersDefaultMailbox" :title="`Locked: ${server.lockedSettings.deliverMessagesToUsersDefaultMailbox}`"><Lock /></el-icon>
@@ -573,7 +573,7 @@
 
 
                     </el-tab-pane>
-                    <el-tab-pane label="Desktop" v-if="server.isDesktopApp">
+                    <el-tab-pane label="Desktop" v-if="server.currentUserIsAdmin && server.isDesktopApp">
 
 
 
@@ -745,7 +745,9 @@
                         });
                     }
 
-                    await new ServerController().updateServer(this.server!);
+                    if (this.server!.currentUserIsAdmin) {
+                        await new ServerController().updateServer(this.server!);
+                    }
                     this.handleClose();
                 }
             } catch (e: any) {
