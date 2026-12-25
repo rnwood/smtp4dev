@@ -447,8 +447,13 @@ def main():
             processes.append(ref_proc); logs.append(ref_log)
 
             root_page = urllib.request.urlopen(rust_url + "/", timeout=10).read().decode("utf-8")
-            alias_page = urllib.request.urlopen(rust_url + "/gpui", timeout=10).read().decode("utf-8")
-            check("Rust root and /gpui serve the GPUI WASM shell", "./assets/gpui-web/smtp4dev_gpui_web.js" in root_page and "./assets/gpui-web/smtp4dev_gpui_web.js" in alias_page)
+            check("Rust root serves the GPUI WASM shell", "./assets/gpui-web/smtp4dev_gpui_web.js" in root_page)
+            try:
+                urllib.request.urlopen(rust_url + "/gpui", timeout=10)
+                gpui_status = 200
+            except urllib.error.HTTPError as error:
+                gpui_status = error.code
+            check("Temporary /gpui route is removed (404 parity with reference)", gpui_status == 404, f"status={gpui_status}")
 
             debug_port = free_port()
             edge = start_edge(debug_port, temp / "edge-profile")

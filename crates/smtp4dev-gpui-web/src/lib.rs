@@ -46,12 +46,9 @@ pub fn start() {
 }
 
 /// Derive the virtual-directory API base from the browser page pathname.
-/// Works for `/`, `/index.html`, `/gpui`, `/gpui.html`, `/smtp4dev/`,
-/// `/smtp4dev/index.html`, `/smtp4dev/gpui` and `/smtp4dev/gpui.html`.
+/// Works for `/`, `/index.html`, `/smtp4dev/` and `/smtp4dev/index.html`.
 pub fn api_base_path(path: &str) -> &str {
     path.strip_suffix("/index.html")
-        .or_else(|| path.strip_suffix("/gpui.html"))
-        .or_else(|| path.strip_suffix("/gpui"))
         .unwrap_or(path)
         .trim_end_matches('/')
 }
@@ -69,12 +66,8 @@ mod tests {
     fn api_base_path_handles_root_and_virtual_directory_routes() {
         assert_eq!(api_base_path("/"), "");
         assert_eq!(api_base_path("/index.html"), "");
-        assert_eq!(api_base_path("/gpui"), "");
-        assert_eq!(api_base_path("/gpui.html"), "");
         assert_eq!(api_base_path("/smtp4dev/"), "/smtp4dev");
         assert_eq!(api_base_path("/smtp4dev"), "/smtp4dev");
         assert_eq!(api_base_path("/smtp4dev/index.html"), "/smtp4dev");
-        assert_eq!(api_base_path("/smtp4dev/gpui"), "/smtp4dev");
-        assert_eq!(api_base_path("/smtp4dev/gpui.html"), "/smtp4dev");
     }
 }

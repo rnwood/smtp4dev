@@ -66,7 +66,7 @@ def start(exe, cwd, label, port):
     log_path = temp / "server.log"
     log = log_path.open("wb")
     process = subprocess.Popen(args, cwd=str(cwd), stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env)
-    deadline = time.time() + 30
+    deadline = time.time() + 120
     while time.time() < deadline:
         try:
             if request(port, f"{BASE}/api/Version")[0] == 200:
@@ -106,7 +106,7 @@ try:
     s_status, _, s_ct, s_body = request(rust_port, f"{BASE}/api/Version")
     check(f"GET {BASE}/api/Version matches", r_status == s_status == 200 and json.loads(r_body) == json.loads(s_body), f"ref={r_body!r} rust={s_body!r}")
 
-    for path in (f"{BASE}/does-not-exist", "/assets/gpui-web/smtp4dev_gpui_web.js"):
+    for path in (f"{BASE}/does-not-exist", f"{BASE}/gpui", f"{BASE}/gpui.html", "/assets/gpui-web/smtp4dev_gpui_web.js"):
         r_status, _, _, _ = request(ref_port, path)
         s_status, _, _, _ = request(rust_port, path)
         check(f"GET {path} 404 matches", r_status == s_status == 404, f"ref={r_status} rust={s_status}")

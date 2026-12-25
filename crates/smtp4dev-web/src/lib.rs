@@ -73,8 +73,6 @@ pub async fn build_router(state: Arc<AppState>) -> Router {
     let public_router = Router::new().without_v07_checks()
         .route("/", get(gpui_page))
         .route("/index.html", get(gpui_page))
-        .route("/gpui", get(gpui_page))
-        .route("/gpui.html", get(gpui_page))
         .route("/favicon.ico", get(favicon))
         .nest_service("/assets/gpui-web", ServeDir::new(content_root.join("wwwroot").join("assets").join("gpui-web")))
         .route("/api", get(swagger_redirect))
@@ -165,8 +163,8 @@ async fn swagger_ui(State(state): State<Arc<AppState>>) -> Response {
     resp
 }
 
-/// GPUI Fluent frontend compiled to WebAssembly. Both `/` and `/gpui` use the
-/// same shared Rust UI and same-origin API transport.
+/// GPUI Fluent frontend compiled to WebAssembly, served at `/` (and
+/// `/index.html`) with the shared Rust UI and same-origin API transport.
 async fn gpui_page(State(state): State<Arc<AppState>>, OriginalUri(uri): OriginalUri) -> Response {
     let base = {
         let raw = state.settings.read().await.server.base_path.clone();
