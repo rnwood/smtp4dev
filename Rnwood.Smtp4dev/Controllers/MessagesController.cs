@@ -1,3 +1,4 @@
+using Rnwood.Smtp4dev.Access;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -62,6 +63,7 @@ namespace Rnwood.Smtp4dev.Controllers
         /// <param name="pageSize">Max number of messages to retrieve. The most recent X are returned.</param>
         /// <returns></returns>
         [HttpGet("new")]
+        [AllowMailboxUser(MailboxUserScope.Mailbox)]
         [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(MessageSummary[]), Description = "")]
         public MessageSummary[] GetNewSummaries(Guid? lastSeenMessageId, string mailboxName = MailboxOptions.DEFAULTNAME, int pageSize = 50)
         {
@@ -87,6 +89,7 @@ namespace Rnwood.Smtp4dev.Controllers
         /// <param name="pageSize">Max number of items to retrieve</param>
         /// <returns></returns>
         [HttpGet]
+        [AllowMailboxUser(MailboxUserScope.Mailbox)]
         [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(ApiModel.PagedResult<MessageSummary>), Description = "")]
         public ApiModel.PagedResult<MessageSummary> GetSummaries(string searchTerms, string mailboxName = MailboxOptions.DEFAULTNAME, string folderName = MailboxFolder.INBOX, string sortColumn = "receivedDate",
             bool sortIsDescending = true, int page = 1,
@@ -129,6 +132,7 @@ namespace Rnwood.Smtp4dev.Controllers
         /// <param name="id">The message ID to get.</param>
         /// <returns></returns>
         [HttpGet("{id}")]
+        [AllowMailboxUser(MailboxUserScope.Message)]
         [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(ApiModel.Message), Description = "")]
         [SwaggerResponse(System.Net.HttpStatusCode.NotFound, typeof(void), Description = "If the message does not exist")]
         public async Task<ApiModel.Message> GetMessage(Guid id)
@@ -308,6 +312,7 @@ namespace Rnwood.Smtp4dev.Controllers
         /// <param name="id">The ID of the message to mark read.</param>
         /// <returns></returns>
         [HttpPost("{id}/markRead")]
+        [AllowMailboxUser(MailboxUserScope.Message)]
         [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(void), Description = "")]
         public Task MarkMessageRead(Guid id)
         {
@@ -319,6 +324,7 @@ namespace Rnwood.Smtp4dev.Controllers
         /// </summary>
         /// <returns></returns>
         [HttpPost("markAllRead")]
+        [AllowMailboxUser(MailboxUserScope.Mailbox)]
         [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(void), Description = "")]
         public Task MarkAllRead(string mailboxName = MailboxOptions.DEFAULTNAME)
         {
@@ -331,6 +337,7 @@ namespace Rnwood.Smtp4dev.Controllers
         /// <param name="id">The ID of the message to download</param>
         /// <returns></returns>
         [HttpGet("{id}/download")]
+        [AllowMailboxUser(MailboxUserScope.Message)]
         [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(FileStreamResult), Description = "")]
         [SwaggerResponse(System.Net.HttpStatusCode.NotFound, typeof(void), Description = "If the message does not exist")]
         [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
@@ -382,6 +389,7 @@ namespace Rnwood.Smtp4dev.Controllers
         /// <param name="download">Whether to return the part as a downloadable attachment</param>
         /// <returns></returns>
         [HttpGet("{id}/part/{partid}/content")]
+        [AllowMailboxUser(MailboxUserScope.Message)]
         [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(string), Description = "")]
         [SwaggerResponse(System.Net.HttpStatusCode.NotFound, typeof(void), Description = "If the message or part does not exist")]
         [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
@@ -397,6 +405,7 @@ namespace Rnwood.Smtp4dev.Controllers
         /// <param name="partid">Part ID</param>
         /// <returns></returns>
         [HttpGet("{id}/part/{partid}/source")]
+        [AllowMailboxUser(MailboxUserScope.Message)]
         [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(string), Description = "")]
         [SwaggerResponse(System.Net.HttpStatusCode.NotFound, typeof(void), Description = "If the message or part does not exist")]
         [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
@@ -413,6 +422,7 @@ namespace Rnwood.Smtp4dev.Controllers
         /// <param name="partid">Part ID</param>
         /// <returns></returns>
         [HttpGet("{id}/part/{partid}/raw")]
+        [AllowMailboxUser(MailboxUserScope.Message)]
         [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(string), Description = "")]
         [SwaggerResponse(System.Net.HttpStatusCode.NotFound, typeof(void), Description = "If the message or part does not exist")]
         [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
@@ -426,6 +436,7 @@ namespace Rnwood.Smtp4dev.Controllers
         /// HTML validation and MIME findings. Queues analysis if it has not started yet.
         /// </summary>
         [HttpGet("{id}/analysis")]
+        [AllowMailboxUser(MailboxUserScope.Message)]
         [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(MessageAnalysisDetails), Description = "")]
         [SwaggerResponse(System.Net.HttpStatusCode.NotFound, typeof(void), Description = "If the message does not exist")]
         [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
@@ -454,6 +465,7 @@ namespace Rnwood.Smtp4dev.Controllers
         /// Queues (or re-queues) analysis for the message.
         /// </summary>
         [HttpPost("{id}/analysis")]
+        [AllowMailboxUser(MailboxUserScope.Message)]
         [SwaggerResponse(System.Net.HttpStatusCode.Accepted, typeof(MessageAnalysisDetails), Description = "Analysis queued")]
         [SwaggerResponse(System.Net.HttpStatusCode.NotFound, typeof(void), Description = "If the message does not exist")]
         [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
@@ -501,6 +513,7 @@ namespace Rnwood.Smtp4dev.Controllers
         /// Checks the message body grammar with the bundled Harper WebAssembly runtime.
         /// </summary>
         [HttpGet("{id}/grammar")]
+        [AllowMailboxUser(MailboxUserScope.Message)]
         [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(HarperScanResult), Description = "")]
         [SwaggerResponse(System.Net.HttpStatusCode.NotFound, typeof(void), Description = "If the message does not exist")]
         [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
@@ -533,6 +546,7 @@ namespace Rnwood.Smtp4dev.Controllers
         /// Checks the HTML body compatibility using the server-side HTML compatibility checker.
         /// </summary>
         [HttpGet("{id}/html-compatibility")]
+        [AllowMailboxUser(MailboxUserScope.Message)]
         [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(List<HtmlCompatibilityWarning>), Description = "")]
         [SwaggerResponse(System.Net.HttpStatusCode.NotFound, typeof(void), Description = "If the message does not exist")]
         [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
@@ -558,6 +572,7 @@ namespace Rnwood.Smtp4dev.Controllers
         /// Validates the HTML body using the server-side HTML validator.
         /// </summary>
         [HttpGet("{id}/html-validation")]
+        [AllowMailboxUser(MailboxUserScope.Message)]
         [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(object), Description = "")]
         [SwaggerResponse(System.Net.HttpStatusCode.NotFound, typeof(void), Description = "If the message does not exist")]
         [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
@@ -588,6 +603,7 @@ namespace Rnwood.Smtp4dev.Controllers
         /// <param name="id">Message ID</param>
         /// <returns></returns>
         [HttpGet("{id}/raw")]
+        [AllowMailboxUser(MailboxUserScope.Message)]
         [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
         [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(string), Description = "")]
         [SwaggerResponse(System.Net.HttpStatusCode.NotFound, typeof(void), Description = "If the message does not exist")]
@@ -604,6 +620,7 @@ namespace Rnwood.Smtp4dev.Controllers
         /// <param name="id">Message ID</param>
         /// <returns></returns>
         [HttpGet("{id}/source")]
+        [AllowMailboxUser(MailboxUserScope.Message)]
         [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(string), Description = "")]
         [SwaggerResponse(System.Net.HttpStatusCode.NotFound, typeof(void), Description = "If the message does not exist")]
         [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
@@ -620,6 +637,7 @@ namespace Rnwood.Smtp4dev.Controllers
         /// <param name="id">The ID of the message to get body of.</param>
         /// <returns></returns>
         [HttpGet("{id}/plaintext")]
+        [AllowMailboxUser(MailboxUserScope.Message)]
         [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(string), Description = "")]
         [SwaggerResponse(System.Net.HttpStatusCode.NotFound, typeof(void), Description = "If the message or part does not exist")]
         [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
@@ -648,6 +666,7 @@ namespace Rnwood.Smtp4dev.Controllers
         /// <returns></returns>
 
         [HttpGet("{id}/html")]
+        [AllowMailboxUser(MailboxUserScope.Message)]
 
         [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(string), Description = "")]
         [SwaggerResponse(System.Net.HttpStatusCode.NotFound, typeof(void), Description = "If the message or part does not exist")]
@@ -690,6 +709,7 @@ namespace Rnwood.Smtp4dev.Controllers
         /// <param name="id">Message ID</param>
         /// <returns></returns>
         [HttpDelete("{id}")]
+        [AllowMailboxUser(MailboxUserScope.Message)]
         [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(void), Description = "")]
         public async Task Delete(Guid id)
         {
@@ -798,6 +818,7 @@ namespace Rnwood.Smtp4dev.Controllers
         /// </summary>
         /// <returns></returns>
         [HttpDelete("*")]
+        [AllowMailboxUser(MailboxUserScope.Mailbox)]
         [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(void), Description = "")]
         public async Task DeleteAll(string mailboxName = MailboxOptions.DEFAULTNAME)
         {
@@ -811,6 +832,7 @@ namespace Rnwood.Smtp4dev.Controllers
         /// <param name="mailboxName">Mailbox name. If not specified, defaults to the mailboxName with name 'Default'</param>
         /// <returns></returns>
         [HttpGet("folders")]
+        [AllowMailboxUser(MailboxUserScope.Mailbox)]
         [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(string[]), Description = "")]
         public string[] GetFolders(string mailboxName = MailboxOptions.DEFAULTNAME)
         {

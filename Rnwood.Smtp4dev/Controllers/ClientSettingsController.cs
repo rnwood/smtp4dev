@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using Rnwood.Smtp4dev.Access;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using NSwag.Annotations;
 using Rnwood.Smtp4dev.ApiModel;
@@ -21,6 +22,7 @@ namespace Rnwood.Smtp4dev.Controllers
         /// Gets client settings for the smtp4dev UI.
         /// </summary>
         [HttpGet]
+        [AllowMailboxUser(MailboxUserScope.General)]
         [SwaggerResponse(System.Net.HttpStatusCode.OK, typeof(ClientSettings), Description = "")]
         public ApiModel.ClientSettings Get()
         {

@@ -1,93 +1,87 @@
-﻿using Microsoft.AspNetCore.Connections.Features;
-using Microsoft.AspNetCore.SignalR;
-using Rnwood.Smtp4dev.DbModel;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.SignalR;
+using Rnwood.Smtp4dev.Access;
 
 namespace Rnwood.Smtp4dev.Hubs
 {
-    public class NotificationsHub : Hub
+    /// <summary>
+    /// Sends notifications to the connected web interfaces. Each user gets only those about data they can access.
+    /// </summary>
+    public class NotificationsHub
     {
-        public override Task OnConnectedAsync()
+        private const string AllMailboxes = "*";
+
+        private readonly IHubContext<ClientNotificationsHub> hubContext;
+        private readonly ConnectedClients connectedClients;
+
+        public NotificationsHub()
         {
-            var heartbeat = Context.Features.Get<IConnectionHeartbeatFeature>();
-            
-           
-
-            heartbeat.OnHeartbeat(a =>
-            {
-
-            }, null);
-
-            return base.OnConnectedAsync();
         }
 
-        
-
-        public async Task OnMessagesChanged(string mailbox)
+        public NotificationsHub(IHubContext<ClientNotificationsHub> hubContext, ConnectedClients connectedClients)
         {
-            if (Clients != null)
-            {
-                await Clients.All.SendAsync("messageschanged", mailbox);
-            }
+            this.hubContext = hubContext;
+            this.connectedClients = connectedClients;
         }
 
-        public virtual async Task OnMessageAnalysisChanged(Guid messageId, string mailbox, object analysis)
+        public Task OnMessagesChanged(string mailbox)
         {
-            if (Clients != null)
-            {
-                await Clients.All.SendAsync("messageanalysischanged", new { messageId, mailbox, analysis });
-            }
+            return SendToMailbox(mailbox, "messageschanged", mailbox);
         }
 
-        public async Task OnFoldersChanged(string mailbox)
+        public virtual Task OnMessageAnalysisChanged(Guid messageId, string mailbox, object analysis)
         {
-            if (Clients != null)
-            {
-                await Clients.All.SendAsync("folderschanged", mailbox);
-            }
+            return SendToMailbox(mailbox, "messageanalysischanged", new { messageId, mailbox, analysis });
         }
 
-        public async Task onServerChanged()
+        public Task OnFoldersChanged(string mailbox)
         {
-            if (Clients != null)
-            {
-                await Clients.All.SendAsync("serverchanged");
-            }
+            return SendToMailbox(mailbox, "folderschanged", mailbox);
         }
 
-        public async Task OnSessionsChanged()
+        public Task onServerChanged()
         {
-            if (Clients != null)
-            {
-                await Clients.All.SendAsync("sessionschanged");
-            }
+            return Send(_ => true, "serverchanged");
         }
 
-        public async Task OnSessionUpdated(Guid sessionId)
+        public Task OnSessionsChanged()
         {
-            if (Clients != null)
-            {
-                await Clients.All.SendAsync("sessionupdated", sessionId);
-            }
+            return Send(access => access.IsAdmin, "sessionschanged");
         }
 
-        public async Task OnMailboxesChanged()
+        public Task OnSessionUpdated(Guid sessionId)
         {
-            if (Clients != null)
-            {
-                await Clients.All.SendAsync("mailboxeschanged");
-            }
+            return Send(access => access.IsAdmin, "sessionupdated", sessionId);
         }
 
-        public async Task OnServerLogReceived(Service.LogEntry logEntry)
+        public Task OnMailboxesChanged()
         {
-            if (Clients != null)
+            return Send(_ => true, "mailboxeschanged");
+        }
+
+        public Task OnServerLogReceived(Service.LogEntry logEntry)
+        {
+            return Send(access => access.IsAdmin, "serverlogreceived", logEntry);
+        }
+
+        private Task SendToMailbox(string mailbox, string method, object argument)
+        {
+            return Send(access => mailbox == AllMailboxes || access.CanAccessMailbox(mailbox), method, argument);
+        }
+
+        private Task Send(Func<UserAccess, bool> isAllowed, string method, params object[] arguments)
+        {
+            if (hubContext == null)
             {
-                await Clients.All.SendAsync("serverlogreceived", logEntry);
+                return Task.CompletedTask;
             }
+
+            IReadOnlyList<string> connections = connectedClients.Where(isAllowed);
+            return connections.Count == 0
+                ? Task.CompletedTask
+                : hubContext.Clients.Clients(connections).SendCoreAsync(method, arguments);
         }
     }
 }

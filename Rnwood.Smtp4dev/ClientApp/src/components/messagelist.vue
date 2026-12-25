@@ -8,12 +8,12 @@
         <div class="toolbar">
 
 
-            <el-button
+            <el-button v-if="isAdmin"
                        v-on:click="composeDialogVisible=true"
                        :disabled="!isRelayAvailable"
                        title="Compose">Compose</el-button>
 
-            <el-button
+            <el-button v-if="isAdmin"
                        v-on:click="showFileSelector"
                        icon="Upload"
                        :disabled="!selectedMailbox"
@@ -25,7 +25,8 @@
                            :disabled="!selectedmessage"
                            title="Delete">Delete</el-button>
 
-                <el-button v-on:click="relaySelected"
+                <el-button v-if="isAdmin"
+                           v-on:click="relaySelected"
                            icon="d-arrow-right"
                            :disabled="!selectedmessage || !isRelayAvailable"
                            :loading="isRelayInProgress"
@@ -46,7 +47,10 @@
             </el-button-group>
 
 
-            <el-select style="flex: 1 0 200px;" v-model="selectedMailbox" class="fill">
+            <span v-if="!isAdmin" class="mailbox-name" title="Mailbox">
+                <el-icon><MessageBox /></el-icon> {{selectedMailbox}}
+            </span>
+            <el-select v-else style="flex: 1 0 200px;" v-model="selectedMailbox" class="fill">
                 <el-option v-for="item in availableMailboxes"
                            :key="item.name"
                            :label="item.name"
@@ -238,6 +242,7 @@
 
         isRelayInProgress: boolean = false;
         isRelayAvailable: boolean = false;
+        isAdmin: boolean = false;
 
         composeDialogVisible = false;
         pendingSelectMessageAfterRefresh: MessageSummary | null = null;
@@ -643,6 +648,7 @@
 
                 const server = await this.connection!.getServer()
                 this.isRelayAvailable = !!server.relaySmtpServer;
+                this.isAdmin = server.currentUserIsAdmin;
 
                 const mailboxes = await new MailboxesController().getAll();
                 this.availableMailboxes = mailboxes.sort((a, b) => a.name.localeCompare(b.name));
@@ -935,6 +941,14 @@
 </script>
 
 <style scoped>
+    .mailbox-name {
+        display: inline-flex;
+        align-items: center;
+        align-self: center;
+        gap: 6px;
+        padding: 0 8px;
+    }
+
     .warning-cell {
         display: inline-flex;
         align-items: center;

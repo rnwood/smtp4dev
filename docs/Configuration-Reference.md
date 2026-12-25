@@ -82,7 +82,7 @@ All properties below live under the `ServerOptions` section (environment prefix 
 | `SecureConnectionRequired` / `--secureconnectionrequired` | `false` | Require TLS on SMTP sessions (configure `TlsMode` too). |
 | `WebAuthenticationRequired` / `--webauthenticationrequired` | `false` | Require HTTP Basic authentication for web UI, REST API, Swagger and SignalR using `Users`. |
 | `DeliverMessagesToUsersDefaultMailbox` / `--delivermessagestousersdefaultmailbox` | `true` (deprecated) | Legacy behaviour: authenticated password-based SMTP users are routed directly to their `DefaultMailbox`, bypassing all mailbox filters/rules. Set `false` to use mailbox `AuthenticatedUsers` routing. |
-| `Users` / `--user=username=password` (repeatable) | `[]` | Shared web/API, SMTP and IMAP users: `{ Username, Password, DefaultMailbox }`. `DefaultMailbox` defaults to `Default`. CLI format `username=password`. |
+| `Users` / `--user=username=password` (repeatable) | `[]` | Shared web/API, SMTP and IMAP users: `{ Username, Password, DefaultMailbox, IsAdmin }`. `DefaultMailbox` defaults to `Default`. CLI format `username=password`. |
 | `Mailboxes` / `--mailbox=Name=Recipients` or JSON (repeatable) | `[]` | Mailbox routing rules (including `HeaderFilters`, `SourceFilters`, `AuthenticatedUsers`). See [Mailbox Configuration](Mailbox-Configuration.md). A catch-all `Default` mailbox is always added last. |
 | `CredentialsValidationExpression` | `""` | JavaScript credential validation expression; see [Relay and Scripting](Relay-and-Scripting.md#scripting-expressions). |
 | `RecipientValidationExpression` | `""` | JavaScript recipient validation expression. |

@@ -7,7 +7,7 @@
 
             <el-form v-if="server" :model="this" ref="form" :rules="rules" :disabled="saving" scroll-to-error>
                 <el-tabs tab-position="top">
-                    <el-tab-pane label="General">
+                    <el-tab-pane label="General" v-if="server.currentUserIsAdmin">
                         <el-form-item label="Hostname (SMTP, IMAP, POP3)" prop="server.hostName">
                             <el-input v-model="server.hostName" :disabled="server.lockedSettings.hostName">
                                 <template #prefix>
@@ -120,7 +120,7 @@
                         </el-form-item>
 
                     </el-tab-pane>
-                    <el-tab-pane label="SMTP Server">
+                    <el-tab-pane label="SMTP Server" v-if="server.currentUserIsAdmin">
 
 
                         <el-form-item label="Port Number (0=auto assign)" prop="server.port">
@@ -258,14 +258,14 @@
                     </el-tab-pane>
 
 
-                    <el-tab-pane label="IMAP Server">
+                    <el-tab-pane label="IMAP Server" v-if="server.currentUserIsAdmin">
                         <el-form-item label="Port Number (0=auto assign)" prop="server.imapPort">
                             <el-icon v-if="server.lockedSettings.imapPort" :title="`Locked: ${server.lockedSettings.imapPort}`"><Lock /></el-icon>
                             <el-input-number :min=0 :max=65535 controls-position="right" v-model="server.imapPort" :disabled="server.lockedSettings.imapPort">
                             </el-input-number>
                         </el-form-item>
                     </el-tab-pane>
-                    <el-tab-pane label="POP3 Server">
+                    <el-tab-pane label="POP3 Server" v-if="server.currentUserIsAdmin">
                         <el-form-item label="Port Number (0=auto assign)" prop="server.pop3Port">
                             <el-icon v-if="server.lockedSettings.pop3Port" :title="`Locked: ${server.lockedSettings.pop3Port}`"><Lock /></el-icon>
                             <el-input-number :min=0 :max=65535 controls-position="right" v-model="server.pop3Port" :disabled="server.lockedSettings.pop3Port">
@@ -288,7 +288,7 @@
                         </el-form-item>
                     </el-tab-pane>
                     
-                    <el-tab-pane label="Message Relay">
+                    <el-tab-pane label="Message Relay" v-if="server.currentUserIsAdmin">
                         <el-form-item label="Message Relay Enabled" prop="isRelayEnabled">
                             <el-icon v-if="server.lockedSettings.relaySmtpServer" :title="`Locked: ${server.lockedSettings.relaySmtpServer}`"><Lock /></el-icon>
 
@@ -384,12 +384,17 @@
                         <el-button size="small" @click="server.relayAutomaticEmails.push('')" :disabled="server.lockedSettings.relayAutomaticEmails">New Auto-Relay Recipient</el-button>
 
                     </el-tab-pane>
-                    <el-tab-pane label="Users">
+                    <el-tab-pane label="Users" v-if="server.currentUserIsAdmin">
 
                         <el-form-item>
                             Web/API, SMTP, IMAP Users:       <el-icon v-if="server.lockedSettings.users" :title="`Locked: ${server.lockedSettings.users}`"><Lock /></el-icon>
 
                         </el-form-item>
+
+                        <p>
+                            When web authentication is required, admins can access all mailboxes, sessions, the server log and settings. Other users can only access their own mailbox.
+                            If no user is marked as admin, the users of the 'Default' mailbox are admins.
+                        </p>
 
                         <div v-for="(user, index) in server.users" :key="index">
                             <el-form-item :prop="'server.users[' + index + ']'" :rules="{validator: checkUsernameUnique}">
@@ -414,6 +419,9 @@
                                         </template>
                                     </el-select>
                                 </el-form-item>
+                                <el-form-item label="Admin" :prop="'server.users[' + index + '].isAdmin'">
+                                    <el-checkbox v-model="user.isAdmin" aria-label="Admin" :disabled="!!server.lockedSettings.users" />
+                                </el-form-item>
                                 <el-button title="Remove" @click="server.users.splice(index, 1)" :disabled="server.lockedSettings.users">
                                     <el-icon><Close /></el-icon>
                                 </el-button>
@@ -422,12 +430,13 @@
                         <el-button size="small" @click="server.users.push({
     username: '',
     password: '',
-    defaultMailbox: ''
+    defaultMailbox: '',
+    isAdmin: false
 })" :disabled="server.lockedSettings.users">New User</el-button>
 
 
                     </el-tab-pane>
-                    <el-tab-pane label="Mailboxes">
+                    <el-tab-pane label="Mailboxes" v-if="server.currentUserIsAdmin">
 
                         <el-form-item label="Deliver messages to sending user's default mailbox" prop="server.deliverMessagesToUsersDefaultMailbox">
                             <el-icon v-if="server.lockedSettings.deliverMessagesToUsersDefaultMailbox" :title="`Locked: ${server.lockedSettings.deliverMessagesToUsersDefaultMailbox}`"><Lock /></el-icon>
@@ -564,7 +573,7 @@
 
 
                     </el-tab-pane>
-                    <el-tab-pane label="Desktop" v-if="server.isDesktopApp">
+                    <el-tab-pane label="Desktop" v-if="server.currentUserIsAdmin && server.isDesktopApp">
 
 
 
@@ -652,7 +661,7 @@
         }
 
         checkUsernameUnique(rule: any, value: any, callback: any) {
-            if (value && this.server?.users.filter(u => u != value).find(u => u.username == value.username)) {
+            if (value && this.server?.users.filter(u => u != value).find(u => u.username?.toLowerCase() == value.username?.toLowerCase())) {
                 callback(new Error('Username must be unique'));
             } else {
                 callback();
@@ -663,6 +672,8 @@
         checkWebAuthHasUsers(rule: any, value: any, callback: any) {
             if (value && !this.server?.users?.length) {
                 callback("You must add at least one user under 'Users' to enable this setting.")
+            } else if (value && !this.server?.users.some(u => u.isAdmin || u.defaultMailbox === "Default")) {
+                callback("At least one user must be marked as admin, or use the 'Default' mailbox, to enable this setting.")
             } else {
                 callback();
             }
@@ -734,7 +745,9 @@
                         });
                     }
 
-                    await new ServerController().updateServer(this.server!);
+                    if (this.server!.currentUserIsAdmin) {
+                        await new ServerController().updateServer(this.server!);
+                    }
                     this.handleClose();
                 }
             } catch (e: any) {
