@@ -22,6 +22,7 @@ $isWindowsHost = ($env:OS -eq "Windows_NT") -or ($IsWindows -eq $true)
 $workspaceRoot = Split-Path -Parent $PSScriptRoot
 if (-not $WwwRootDir) { $WwwRootDir = Join-Path $workspaceRoot "wwwroot" }
 
+Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 New-Item -ItemType Directory -Path $OutputDir -Force | Out-Null
 
@@ -106,7 +107,32 @@ function Write-IisWebConfig([string]$Stage, [string]$ProcessPath, [string]$Argum
 function New-ReleaseZip([string]$Stage, [string]$FileName) {
     $zipPath = Join-Path $OutputDir $FileName
     if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
-    [System.IO.Compression.ZipFile]::CreateFromDirectory($Stage, $zipPath)
+    # Write portable entry names ('/') and Unix executable permissions
+    # regardless of which OS creates the archive. ZipFile.CreateFromDirectory
+    # on Windows otherwise emits backslash entry names and drops +x bits, which
+    # breaks cross-built Linux/macOS archives and payload extraction.
+    $zip = [System.IO.Compression.ZipFile]::Open($zipPath, [System.IO.Compression.ZipArchiveMode]::Create)
+    try {
+        $stageRoot = (Resolve-Path -LiteralPath $Stage).Path.TrimEnd('\', '/')
+        foreach ($dir in (Get-ChildItem -LiteralPath $stageRoot -Recurse -Directory | Sort-Object FullName)) {
+            $relativeDir = $dir.FullName.Substring($stageRoot.Length).TrimStart('\', '/') -replace '\\', '/'
+            $dirEntry = $zip.CreateEntry($relativeDir + "/")
+            $dirEntry.ExternalAttributes = [System.BitConverter]::ToInt32(
+                [System.BitConverter]::GetBytes([uint32]([uint32]0x41ED -shl 16)), 0)  # 0040755
+        }
+        foreach ($file in (Get-ChildItem -LiteralPath $stageRoot -Recurse -File | Sort-Object FullName)) {
+            $relative = $file.FullName.Substring($stageRoot.Length).TrimStart('\', '/') -replace '\\', '/'
+            $entry = [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                $zip, $file.FullName, $relative, [System.IO.Compression.CompressionLevel]::Optimal)
+            $unixName = $relative.Split('/')[-1]
+            $isExecutable = $unixName -eq 'smtp4dev' -or $unixName -eq 'Rnwood.Smtp4dev'
+            if ($relative -match '^native/.*/smtp4dev$') { $isExecutable = $true }
+            $unixMode = if ($isExecutable) { [uint32]0x81ED } else { [uint32]0x81A4 }  # 0100755 or 0100644
+            $entry.ExternalAttributes = [System.BitConverter]::ToInt32([System.BitConverter]::GetBytes([uint32]($unixMode -shl 16)), 0)
+        }
+    } finally {
+        $zip.Dispose()
+    }
     Write-Host "Created $zipPath ($([math]::Round((Get-Item $zipPath).Length / 1MB, 1)) MB)"
 }
 
