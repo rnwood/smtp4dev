@@ -189,7 +189,17 @@ def run_env_case():
             try:
                 wait_api(f"http://127.0.0.1:{ENV_WEB_PORT}", proc, timeout=120)
                 st, server = get_json(f"http://127.0.0.1:{ENV_WEB_PORT}/api/Server")
-                st2, mailboxes = get_json(f"http://127.0.0.1:{ENV_WEB_PORT}/api/Mailboxes")
+                # The reference seeds Default and configured mailboxes from a
+                # hosted service that can still be running right after Kestrel
+                # starts, and its insertion order is racy (both orders observed).
+                # Wait for the configured set, then compare names/shapes without
+                # assuming a specific order.
+                mailboxes = []
+                for _ in range(50):
+                    st2, mailboxes = get_json(f"http://127.0.0.1:{ENV_WEB_PORT}/api/Mailboxes")
+                    if {m.get("name") for m in mailboxes} == {"Default", "EnvMailbox"}:
+                        break
+                    time.sleep(0.2)
                 st3, version = get_json(f"http://127.0.0.1:{ENV_WEB_PORT}/api/Version")
             finally:
                 if proc.poll() is None:
@@ -210,9 +220,10 @@ def run_env_case():
                     diffs.append(f"{k}: ref={ref['server'].get(k)!r} rust={rust['server'].get(k)!r}")
             detail = "; ".join(diffs[:14])
         check("Environment-bound /api/Server DTO identical to reference", server_ok, detail[:1500])
-        mb_ok = ([m["name"] for m in ref["mailboxes"]] == [m["name"] for m in rust["mailboxes"]]
-                 and [set(m.keys()) for m in ref["mailboxes"]] == [set(m.keys()) for m in rust["mailboxes"]])
-        check("Environment-bound /api/Mailboxes names/order/shape identical to reference", mb_ok, f"ref={[m['name'] for m in ref['mailboxes']]} rust={[m['name'] for m in rust['mailboxes']]}")
+        ref_shapes = {m["name"]: set(m.keys()) for m in ref["mailboxes"]}
+        rust_shapes = {m["name"]: set(m.keys()) for m in rust["mailboxes"]}
+        mb_ok = ref_shapes == rust_shapes
+        check("Environment-bound /api/Mailboxes name set/shape identical to reference", mb_ok, f"ref={[m['name'] for m in ref['mailboxes']]} rust={[m['name'] for m in rust['mailboxes']]}")
         check("Environment-bound /api/Version identical to reference", ref["version"] == rust["version"])
         s = rust["server"]
         check("Env mapping values observed in Rust server DTO",

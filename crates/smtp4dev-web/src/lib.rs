@@ -75,6 +75,7 @@ pub async fn build_router(state: Arc<AppState>) -> Router {
         .route("/index.html", get(gpui_page))
         .route("/gpui", get(gpui_page))
         .route("/gpui.html", get(gpui_page))
+        .route("/favicon.ico", get(favicon))
         .nest_service("/assets/gpui-web", ServeDir::new(content_root.join("wwwroot").join("assets").join("gpui-web")))
         .route("/api", get(swagger_redirect))
         .route("/api/index.html", get(swagger_ui))
@@ -191,6 +192,7 @@ async fn gpui_index_response(state: &Arc<AppState>) -> Response {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>smtp4dev</title>
+<link rel="icon" type="image/png" href="{base}/favicon.ico">
 <base href="{base_href}">
 <style>html,body{{margin:0;width:100%;height:100%;overflow:hidden}}</style>
 </head>
@@ -203,5 +205,12 @@ init().catch(error => {{ console.error("Could not start smtp4dev GPUI WebAssembl
 </html>"#);
     let mut resp = Response::new(Body::from(html));
     resp.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
+    resp
+}
+
+async fn favicon() -> Response {
+    let mut resp = Response::new(Body::from(&include_bytes!("../../../assets/logo.png")[..]));
+    resp.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("image/png"));
+    resp.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=86400"));
     resp
 }
