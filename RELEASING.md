@@ -127,6 +127,25 @@ pulls `aws-lc-sys` into cross builds by selecting the `ring` provider for
 because Ubuntu's `musl-gcc` wrapper cannot handle rustc's default static-pie
 invocation (the binary segfaults with exit 139 at startup).
 
+Local Docker validation (Docker Engine 29.9.2, Linux amd64 daemon inside WSL):
+
+- Built `Dockerfile.linux` from the `Rnwood.Smtp4dev-linux-x64-<tag>.zip`
+  layout: `/api/Version` returned `3.21.0.0`, `/` referenced the GPUI bundle,
+  the JS (162,828 bytes) and WASM (22,083,363 bytes) assets returned HTTP 200,
+  and the Rspamd/Harper WASI files were present at `/app`.
+- Mounted a database created and populated by the official .NET 3.21.0 binary
+  (`LegacyDockerVolumeMessage`) at `/smtp4dev`: the Rust image returned the
+  legacy message unchanged, accepted and stored a new SMTP message
+  (`RustDockerVolumeMessage`), and both messages survived a container restart.
+- `/smtp4dev` is owned by `1654:1654` (matching upstream's `app` uid); the
+  Linux image sets `XDG_CONFIG_HOME=/`, `ASPNETCORE_HTTP_PORTS=80` and
+  `SERVEROPTIONS__URLS=http://*:80`, and the Windows images run as
+  `ContainerUser` with the upstream `c:\smtp4dev` volume declaration.
+- `docker buildx imagetools create` successfully created and pushed a
+  four-platform index and moving tags (`latest`, `v4`, `v4.0`, `prerelease`)
+  to a local registry, exercising the same command shape used by the release
+  workflow. `docker compose config` parsed `docker-compose.yml` successfully.
+
 ## IIS hosting compatibility
 
 Windows server archives include a `web.config` that runs `smtp4dev.exe` through
