@@ -643,8 +643,8 @@ impl DesktopApp {
                     .when(!d.bcc.is_empty(), |el| el.child(recipient_line("Bcc", &d.bcc, &d.delivered_to, colors.neutral_foreground_3)))
                     .child(detail_line("Received", short_date(&d.received_date), colors.neutral_foreground_3))
                     .when(!d.delivered_to.is_empty(), |el| el.child(detail_line("Delivered to", d.delivered_to.join(", "), colors.neutral_foreground_3)))
-                    .when_some(d.relay_error.clone(), |el, e| el.child(MessageBar::new("relay-error", e).with_intent(MessageBarIntent::Error).title("Message relay error")))
-                    .when_some(d.mime_parse_error.clone(), |el, e| el.child(MessageBar::new("parse-error", format!("Message parse error: {e}")).with_intent(MessageBarIntent::Error)))
+                    .when_some(d.relay_error.clone().filter(|e| !e.is_empty()), |el, e| el.child(MessageBar::new("relay-error", e).with_intent(MessageBarIntent::Error).title("Message relay error")))
+                    .when_some(d.mime_parse_error.clone().filter(|e| !e.is_empty()), |el, e| el.child(MessageBar::new("parse-error", format!("Message parse error: {e}")).with_intent(MessageBarIntent::Error)))
                     .children(d.warnings.iter().enumerate().map(|(i, w)| {
                         MessageBar::new(format!("message-warning-{i}"), format!("Warning: {}", w.details))
                             .with_intent(MessageBarIntent::Warning)

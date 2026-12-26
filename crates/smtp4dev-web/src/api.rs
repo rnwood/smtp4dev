@@ -256,7 +256,7 @@ pub async fn message_download(State(state): State<Arc<AppState>>, Path(id): Path
     let Some(dbm) = (match state.db.message_by_id(id) { Ok(v) => v, Err(e) => return status_text(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()) }) else { return not_found_msg(format!("Message with id {id} was not found.")); };
     let mut resp = Response::new(Body::from(dbm.data));
     resp.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("message/rfc822"));
-    if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename=\"{id}.eml\"")) { resp.headers_mut().insert(header::CONTENT_DISPOSITION, v); }
+    if let Ok(v) = HeaderValue::from_str(&content_disposition_attachment(&format!("{id}.eml"))) { resp.headers_mut().insert(header::CONTENT_DISPOSITION, v); }
     cache_no_store(resp)
 }
 
@@ -264,6 +264,31 @@ fn cache_no_store(mut resp: Response) -> Response {
     resp.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store,no-cache"));
     resp.headers_mut().insert(header::PRAGMA, HeaderValue::from_static("no-cache"));
     resp
+}
+
+fn is_http_token_char(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'!' | b'#' | b'$' | b'%' | b'&' | b'\'' | b'*' | b'+' | b'-' | b'.' | b'^' | b'_' | b'`' | b'|' | b'~')
+}
+
+fn content_disposition_attachment(filename: &str) -> String {
+    let mut encoded = String::new();
+    for b in filename.as_bytes() {
+        if b.is_ascii_alphanumeric() || matches!(*b, b'-' | b'.' | b'_' | b'~') {
+            encoded.push(*b as char);
+        } else {
+            encoded.push_str(&format!("%{b:02X}"));
+        }
+    }
+    let ascii_valid = filename.is_ascii() && !filename.bytes().any(|b| b < 0x20 || b == 0x7f);
+    if !ascii_valid {
+        return format!("attachment; filename*=UTF-8''{encoded}");
+    }
+    let value = if !filename.is_empty() && filename.bytes().all(is_http_token_char) {
+        filename.to_string()
+    } else {
+        format!("\"{}\"", filename.replace('\\', "\\\\").replace('"', "\\\""))
+    };
+    format!("attachment; filename={value}; filename*=UTF-8''{encoded}")
 }
 
 pub async fn message_part_content(State(state): State<Arc<AppState>>, Path((id, part_id)): Path<(String, String)>, Query(q): Query<HashMap<String, String>>) -> Response {
@@ -279,8 +304,15 @@ pub async fn message_part_content(State(state): State<Arc<AppState>>, Path((id, 
     if let Ok(v) = HeaderValue::from_str(&mime_type) { resp.headers_mut().insert(header::CONTENT_TYPE, v); }
     let attachment = download || !mime::is_inline_safe_mime(&mime_type);
     if attachment {
-        let filename = part.file_name.clone().filter(|s| !s.trim().is_empty()).or_else(|| part.content_id.clone().filter(|s| !s.trim().is_empty()).map(|cid| format!("{cid}{}", mime::mime_extension(&mime_type)))).unwrap_or_else(|| format!("part{}", mime::mime_extension(&mime_type)));
-        if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename=\"{filename}\"")) { resp.headers_mut().insert(header::CONTENT_DISPOSITION, v); }
+        let extension = mime::mime_extension(&mime_type);
+        let filename = if !part.is_leaf {
+            format!("part{extension}")
+        } else {
+            part.file_name.clone().filter(|s| !s.trim().is_empty())
+                .or_else(|| part.content_id.clone().filter(|s| !s.trim().is_empty()).map(|cid| format!("{cid}{extension}")))
+                .unwrap_or_else(|| format!("part{extension}"))
+        };
+        if let Ok(v) = HeaderValue::from_str(&content_disposition_attachment(&filename)) { resp.headers_mut().insert(header::CONTENT_DISPOSITION, v); }
     }
     cache_no_store(resp)
 }
@@ -414,12 +446,15 @@ pub async fn message_relay(State(state): State<Arc<AppState>>, Path(id): Path<St
         }
     }
     targets.retain(|t| !t.is_empty());
-    targets.sort_by_key(|s| s.to_ascii_lowercase());
-    targets.dedup_by_key(|s| s.to_ascii_lowercase());
+    let mut distinct_targets: Vec<String> = Vec::new();
+    for t in targets {
+        if !distinct_targets.contains(&t) { distinct_targets.push(t); }
+    }
+    targets = distinct_targets;
     if targets.is_empty() { return empty(StatusCode::OK); }
     let (relayed, errors) = relay::relay_captured_message(&relay_opts, &dbm.data, &relay_opts.sender_address, &targets).await;
     if !errors.is_empty() {
-        let detail = errors.iter().map(|(a, e)| format!("{a}: {e}. ")).collect::<String>();
+        let detail = errors.iter().map(|(a, e)| format!("{a}: {e}")).collect::<Vec<_>>().join(". ");
         let mut resp = json_value_resp(json!({"type": "https://tools.ietf.org/html/rfc7231#section-6.6.1", "title": "Failed to relay to recipients", "status": 500, "detail": format!("Failed to relay to recipients: {detail}")}));
         *resp.status_mut() = StatusCode::INTERNAL_SERVER_ERROR;
         resp.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/problem+json; charset=utf-8"));
@@ -478,19 +513,11 @@ pub async fn messages_folders(State(state): State<Arc<AppState>>, Query(q): Quer
     json_resp(&folders)
 }
 
-pub async fn messages_unread_counts(State(state): State<Arc<AppState>>, Query(q): Query<HashMap<String, String>>) -> Response {
-    let mailbox = qopt(&q, "mailboxName");
-    match state.db.unread_counts(mailbox.as_deref()) {
-        Ok(counts) => json_resp(&counts),
-        Err(e) => status_text(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
-    }
-}
-
 pub async fn messages_import(State(state): State<Arc<AppState>>, Query(q): Query<HashMap<String, String>>, headers: HeaderMap, body: Bytes) -> Response {
     let ct = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("");
     let media = ct.split(';').next().unwrap_or("").trim();
     if !media.eq_ignore_ascii_case("message/rfc822") {
-        return status_text(StatusCode::UNSUPPORTED_MEDIA_TYPE, "Unsupported Media Type");
+        return empty(StatusCode::UNSUPPORTED_MEDIA_TYPE);
     }
     if body.is_empty() { return status_text(StatusCode::BAD_REQUEST, "EML content is empty"); }
     let mailbox_name = qget(&q, "mailboxName", "Default").to_string();
@@ -551,7 +578,7 @@ async fn parse_send_request(request: Request, is_reply: bool) -> std::result::Re
     let content_type = parts.headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
     let media = content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
     if media != "text/html" && media != "multipart/form-data" {
-        return Err((StatusCode::UNSUPPORTED_MEDIA_TYPE, "Unsupported Media Type".into()));
+        return Err((StatusCode::UNSUPPORTED_MEDIA_TYPE, String::new()));
     }
     let uri_query = parts.uri.query().unwrap_or("");
     let mut fields: HashMap<String, String> = HashMap::new();
@@ -637,19 +664,24 @@ async fn relay_outgoing(state: &Arc<AppState>, input: SendInput, extra_headers: 
         envelope.extend(input.cc.clone());
         envelope.extend(input.bcc.clone());
     }
-    envelope.sort_by_key(|s| s.to_ascii_lowercase());
-    envelope.dedup_by_key(|s| s.to_ascii_lowercase());
-    if envelope.is_empty() { return Err((StatusCode::INTERNAL_SERVER_ERROR, "No recipients specified".into())); }
+    // .NET `envelopeRecipients.Distinct()` preserves first-seen order.
+    let mut distinct: Vec<String> = Vec::new();
     for rcpt in envelope {
-        if let Err(e) = relay::relay_send_raw(&relay_opts, &from, &rcpt, &eml).await {
-            return Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string()));
-        }
+        if !distinct.contains(&rcpt) { distinct.push(rcpt); }
+    }
+    if distinct.is_empty() { return Err((StatusCode::INTERNAL_SERVER_ERROR, "No recipients specified".into())); }
+    if let Err(e) = relay::relay_send_raw_multi(&relay_opts, &from, &distinct, &eml).await {
+        return Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string()));
     }
     Ok(())
 }
 
+fn send_request_error(status: StatusCode, msg: String) -> Response {
+    if status == StatusCode::UNSUPPORTED_MEDIA_TYPE { empty(status) } else { status_text(status, msg) }
+}
+
 pub async fn message_send(State(state): State<Arc<AppState>>, request: Request) -> Response {
-    let input = match parse_send_request(request, false).await { Ok(v) => v, Err((s, m)) => return status_text(s, m) };
+    let input = match parse_send_request(request, false).await { Ok(v) => v, Err((s, m)) => return send_request_error(s, m) };
     match relay_outgoing(&state, input, Vec::new(), false).await {
         Ok(()) => empty(StatusCode::OK),
         Err((s, m)) => status_text(s, m),
@@ -659,7 +691,7 @@ pub async fn message_send(State(state): State<Arc<AppState>>, request: Request) 
 pub async fn message_reply(State(state): State<Arc<AppState>>, Path(id): Path<String>, request: Request) -> Response {
     let id = match parse_uuid(&id) { Ok(v) => v, Err(r) => return r };
     let Some(original) = (match state.db.message_by_id(id) { Ok(v) => v, Err(e) => return status_text(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()) }) else { return not_found_msg(format!("Message with id {id} was not found.")); };
-    let input = match parse_send_request(request, true).await { Ok(v) => v, Err((s, m)) => return status_text(s, m) };
+    let input = match parse_send_request(request, true).await { Ok(v) => v, Err((s, m)) => return send_request_error(s, m) };
     let mut extra = Vec::new();
     if let Ok(parsed) = mailparse::parse_mail(&original.data) {
         let msg_id = parsed.headers.iter().find(|h| h.get_key().eq_ignore_ascii_case("Message-ID")).map(|h| h.get_value()).unwrap_or_default();

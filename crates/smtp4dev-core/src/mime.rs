@@ -54,9 +54,24 @@ pub fn decode_punycode(input: &str) -> String {
     .into_owned()
 }
 
-pub fn charset_decode(bytes: &[u8], charset: Option<&str>) -> String {
-    let label = charset.unwrap_or("utf-8");
-    if let Some(enc) = Encoding::for_label(label.trim().as_bytes()) {
+pub fn decode_with_encoding(bytes: &[u8], label: &str) -> String {
+    let trimmed = label.trim().trim_matches('"');
+    let norm = trimmed.to_ascii_lowercase();
+    // encoding_rs follows the WHATWG HTML encoding labels, where ISO-8859-1 and
+    // US-ASCII alias Windows-1252. .NET's Encoding.GetEncoding/Latin1 keeps
+    // Latin-1 byte values 1:1 and ASCII replaces high bytes, which is what the
+    // reference API exposes for binary/session-decoded parts.
+    match norm.as_str() {
+        "iso-8859-1" | "iso_8859-1" | "iso8859-1" | "iso88591" | "latin1" | "latin-1" | "l1"
+        | "ibm819" | "cp819" | "csisolatin1" | "windows-28591" => {
+            return bytes.iter().map(|&b| b as char).collect();
+        }
+        "us-ascii" | "ascii" | "ansi_x3.4-1968" | "iso-ir-6" | "us" => {
+            return bytes.iter().map(|&b| if b <= 0x7f { b as char } else { '?' }).collect();
+        }
+        _ => {}
+    }
+    if let Some(enc) = Encoding::for_label(trimmed.as_bytes()) {
         let (s, _, _) = enc.decode(bytes);
         s.into_owned()
     } else {
@@ -64,23 +79,21 @@ pub fn charset_decode(bytes: &[u8], charset: Option<&str>) -> String {
     }
 }
 
+pub fn charset_decode(bytes: &[u8], charset: Option<&str>) -> String {
+    decode_with_encoding(bytes, charset.unwrap_or("utf-8"))
+}
+
 pub fn body_text_from_raw(data: &[u8], session_encoding: Option<&str>) -> String {
     if let Some(enc_name) = session_encoding.filter(|s| !s.is_empty()) {
-        if let Some(enc) = Encoding::for_label(enc_name.as_bytes()) {
-            let (s, _, _) = enc.decode(data);
-            return s.into_owned();
-        }
+        return decode_with_encoding(data, enc_name);
     }
     // .NET Encoding.Latin1
-    encoding_rs::WINDOWS_1252.decode(data).0.into_owned()
+    decode_with_encoding(data, "iso-8859-1")
 }
 
 pub fn raw_message_text(data: &[u8], root_charset: Option<&str>, session_encoding: Option<&str>) -> String {
     if let Some(cs) = root_charset.filter(|s| !s.trim().is_empty()) {
-        if let Some(enc) = Encoding::for_label(cs.trim().as_bytes()) {
-            let (s, _, _) = enc.decode(data);
-            return s.into_owned();
-        }
+        return decode_with_encoding(data, cs);
     }
     body_text_from_raw(data, session_encoding)
 }
@@ -483,51 +496,68 @@ fn mailkit_address_list(parsed: &ParsedMail<'_>, header: &str) -> Option<String>
     if out.is_empty() { None } else { Some(out.join(", ")) }
 }
 
+fn raw_header_body_split(data: &[u8]) -> Option<(usize, usize)> {
+    if let Some(pos) = data.windows(4).position(|w| w == b"\r\n\r\n") {
+        Some((pos, pos + 4))
+    } else {
+        data.windows(2).position(|w| w == b"\n\n").map(|pos| (pos, pos + 2))
+    }
+}
+
+fn is_leaf_mime_type(mime_type: &str) -> bool {
+    let lower = mime_type.to_ascii_lowercase();
+    !lower.starts_with("multipart/") && lower != "message/rfc822"
+}
+
 /// MailKit serializes the root `MimeMessage.Body` entity with only its Content-*
 /// headers: the message-level headers (From/To/Subject/MIME-Version/...) are
-/// omitted. This returns the equivalent serialized size for the raw bytes.
-fn root_entity_size(data: &[u8]) -> usize {
-    let sep = match data.windows(4).position(|w| w == b"\r\n\r\n") {
-        Some(pos) => (pos, 4usize),
-        None => match data.windows(2).position(|w| w == b"\n\n") {
-            Some(pos) => (pos, 2usize),
-            None => return data.len(),
-        },
+/// omitted. Returns those serialized entity bytes (CRLF headers + raw body).
+/// Top-level multipart serialization also terminates the closing boundary with
+/// CRLF even if the stored SMTP data had no final line terminator.
+fn root_entity_raw(data: &[u8], is_leaf: bool) -> Vec<u8> {
+    let Some((header_end, body_start)) = raw_header_body_split(data) else {
+        return data.to_vec();
     };
-    let header_end = sep.0 + sep.1;
-    let mut removed = 0usize;
-    let mut extra_folding = 0usize;
-    let mut removing = false;
+    let headers = &data[..header_end];
+    let body = &data[body_start..];
+    let mut out = Vec::new();
     let mut pos = 0usize;
-    while pos < sep.0 {
-        // Find end of this header line (CRLF or LF).
+    let mut keeping = false;
+    while pos < headers.len() {
         let mut end = pos;
-        while end < sep.0 && data[end] != b'\r' && data[end] != b'\n' { end += 1; }
+        while end < headers.len() && headers[end] != b'\r' && headers[end] != b'\n' { end += 1; }
         let mut next = end;
-        if next < header_end {
-            if data[next] == b'\r' { next += 1; }
-            if next < header_end && data[next] == b'\n' { next += 1; }
-        }
-        let line = &data[pos..end];
+        if next < headers.len() && headers[next] == b'\r' { next += 1; }
+        if next < headers.len() && headers[next] == b'\n' { next += 1; }
+        let line = &headers[pos..end];
         if line.first().is_some_and(|c| *c == b' ' || *c == b'\t') {
-            if removing { removed += next - pos; }
+            if keeping {
+                out.extend_from_slice(line);
+                out.extend_from_slice(b"\r\n");
+            }
         } else {
             let name = match line.iter().position(|c| *c == b':') {
                 Some(i) => std::str::from_utf8(&line[..i]).unwrap_or("").trim().to_ascii_lowercase(),
                 None => String::new(),
             };
-            removing = !name.starts_with("content-");
-            if removing {
-                removed += next - pos;
-            } else if line.len() > 78 {
-                // MailKit FormatOptions.Default folds header lines at 78 characters with CRLF+TAB,
-                // replacing a fold space: +2 bytes per fold.
-                extra_folding += 2 * ((line.len() - 1) / 77);
+            keeping = name.starts_with("content-");
+            if keeping {
+                out.extend_from_slice(line);
+                out.extend_from_slice(b"\r\n");
             }
         }
         pos = next;
     }
-    data.len().saturating_sub(removed) + extra_folding
+    out.extend_from_slice(b"\r\n");
+    out.extend_from_slice(body);
+    if !is_leaf && !out.ends_with(b"\n") {
+        out.extend_from_slice(b"\r\n");
+    }
+    out
+}
+
+fn root_entity_size(data: &[u8], is_leaf: bool) -> usize {
+    root_entity_raw(data, is_leaf).len()
 }
 
 fn is_mime_content_header(name: &str) -> bool {
@@ -584,7 +614,7 @@ pub fn build_message_dto(db: &MessageDb) -> Message {
                 // MailKit's MimeMessage.Body is the root entity: its headers are only the
                 // Content-* headers and its size is the serialized body, not the message.
                 root.headers.retain(|h| h.name.to_ascii_lowercase().starts_with("content-"));
-                root.size = root_entity_size(&parsed.raw_bytes) as i64;
+                root.size = root_entity_size(&parsed.raw_bytes, is_leaf_mime_type(&content_type(&parsed))) as i64;
                 parts.push(root);
                 let (plain, html) = extract_text_and_html(&parsed);
                 has_html = html.is_some();
@@ -774,6 +804,7 @@ pub struct PartData {
     pub file_name: Option<String>,
     pub content_id: Option<String>,
     pub charset: Option<String>,
+    pub is_leaf: bool,
 }
 
 pub fn find_part<'a>(parsed: &'a ParsedMail<'a>, target_id: &str) -> Option<&'a ParsedMail<'a>> {
@@ -790,22 +821,62 @@ pub fn find_part<'a>(parsed: &'a ParsedMail<'a>, target_id: &str) -> Option<&'a 
     walk(parsed, &mut index, target_id)
 }
 
+fn body_after_headers(raw: &[u8]) -> &[u8] {
+    match raw_header_body_split(raw) {
+        Some((_, body_start)) => &raw[body_start..],
+        None => raw,
+    }
+}
+
+/// .NET's default `MemoryStream` starts at 256 bytes and doubles on growth;
+/// the reference `GetPartSource` returns `GetBuffer()` (including unused
+/// NUL capacity) rather than only the written length.
+fn memory_stream_get_buffer(bytes: &[u8]) -> Vec<u8> {
+    let mut capacity = 256usize;
+    while capacity < bytes.len() {
+        capacity = capacity.saturating_mul(2);
+        if capacity == 0 { break; }
+    }
+    let mut out = Vec::with_capacity(capacity);
+    out.extend_from_slice(bytes);
+    out.resize(capacity, 0);
+    out
+}
+
 pub fn get_part(data: &[u8], part_id: &str, session_encoding: Option<&str>) -> Result<PartData> {
     let parsed = mailparse::parse_mail(data).map_err(|e| anyhow!("Unable to parse MIME message: {e}"))?;
     let part = find_part(&parsed, part_id).ok_or_else(|| anyhow!("Part with id '{part_id}' is not found"))?;
-    let charset = part.ctype.params.get("charset").cloned();
+    let charset = part.ctype.params.get("charset").cloned().filter(|s| !s.trim().is_empty());
     let mime_type = part.ctype.mimetype.to_ascii_lowercase();
-    let decoded = part.get_body_raw().unwrap_or_default();
-    let decoded_text = charset_decode(&decoded, charset.as_deref().or(session_encoding));
-    let raw_text = charset_decode(part.raw_bytes, charset.as_deref().or(session_encoding));
+    let is_leaf = is_leaf_mime_type(&mime_type);
+    let entity_raw = if part_id == "0" { root_entity_raw(data, is_leaf) } else { part.raw_bytes.to_vec() };
+    let content_bytes = if is_leaf {
+        part.get_body_raw().unwrap_or_default()
+    } else {
+        body_after_headers(&entity_raw).to_vec()
+    };
+    let encoding_name = charset
+        .as_deref()
+        .or_else(|| session_encoding.filter(|s| !s.trim().is_empty()))
+        .unwrap_or("iso-8859-1");
+    // Leaf source is decoded content; non-leaf source is MimeEntity.ToString()
+    // (entity headers + raw body). Raw always starts from the serialized entity.
+    let decoded_text = if is_leaf {
+        decode_with_encoding(&content_bytes, encoding_name)
+    } else {
+        decode_with_encoding(&entity_raw, encoding_name)
+    };
+    let raw_buffer = memory_stream_get_buffer(&entity_raw);
+    let raw_text = decode_with_encoding(&raw_buffer, encoding_name);
     Ok(PartData {
         mime_type,
-        bytes: decoded,
+        bytes: content_bytes,
         decoded_text,
         raw_text,
         file_name: file_name(part),
         content_id: content_id(part),
         charset,
+        is_leaf,
     })
 }
 

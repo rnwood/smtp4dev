@@ -569,37 +569,41 @@ impl Database {
             _ => "m.\"ReceivedDate\"",
         };
         let dir = if q.sort_descending { "DESC" } else { "ASC" };
-        let like = format!("%{}%", q.search_terms.clone().unwrap_or_default());
         let has_search = q.search_terms.as_ref().map(|s| !s.trim().is_empty()).unwrap_or(false);
+        let search_term = q.search_terms.clone().unwrap_or_default();
+        // Reference GetSummaries searches Subject/From/To/MimeMetadata/BodyText
+        // using case-insensitive literal Contains (not DeliveredTo or raw Data).
         let search_sql = if has_search {
-            " AND (m.\"Subject\" LIKE ?4 COLLATE NOCASE OR m.\"From\" LIKE ?4 COLLATE NOCASE OR m.\"To\" LIKE ?4 COLLATE NOCASE OR m.\"DeliveredTo\" LIKE ?4 COLLATE NOCASE OR m.\"MimeMetadata\" LIKE ?4 COLLATE NOCASE OR m.\"BodyText\" LIKE ?4 COLLATE NOCASE OR CAST(m.\"Data\" AS TEXT) LIKE ?4 COLLATE NOCASE)"
+            " AND (instr(lower(coalesce(m.\"Subject\",'')), lower(?3)) > 0 OR instr(lower(coalesce(m.\"From\",'')), lower(?3)) > 0 OR instr(lower(coalesce(m.\"To\",'')), lower(?3)) > 0 OR instr(lower(coalesce(m.\"MimeMetadata\",'')), lower(?3)) > 0 OR instr(lower(coalesce(m.\"BodyText\",'')), lower(?3)) > 0)"
         } else {
             ""
         };
         let filter_sql = format!("WHERE mb.\"Name\" = ?1 AND mf.\"Name\" = ?2{search_sql}");
         let from_sql = "FROM \"Messages\" m JOIN \"Mailboxes\" mb ON mb.\"Id\" = m.\"MailboxId\" JOIN \"MailboxFolders\" mf ON mf.\"Id\" = m.\"MailboxFolderId\"";
         let count: i32 = if has_search {
-            conn.query_row(&format!("SELECT COUNT(*) {from_sql} {filter_sql}"), params![q.mailbox_name, q.folder_name, like], |r| r.get(0)).unwrap_or(0)
+            conn.query_row(&format!("SELECT COUNT(*) {from_sql} {filter_sql}"), params![q.mailbox_name, q.folder_name, search_term], |r| r.get(0)).unwrap_or(0)
         } else {
             conn.query_row(&format!("SELECT COUNT(*) {from_sql} {filter_sql}"), params![q.mailbox_name, q.folder_name], |r| r.get(0)).unwrap_or(0)
         };
         let page = q.page.max(1);
         let size = q.page_size.max(1);
         let offset = (page - 1) * size;
-        let sql = format!(
-            "{} {filter_sql} ORDER BY {sort_col} {dir}, m.\"ImapUid\" {dir} LIMIT ?3 OFFSET ?5",
-            MESSAGE_SELECT
-        );
-        // Params differ when search absent: use a unified query with ?4 placeholder always? Build separately.
         let messages: Vec<MessageDb> = if has_search {
-            let mut stmt = conn.prepare(&sql.clone())?;
-            let rows = stmt.query_map(params![q.mailbox_name, q.folder_name, size, like, offset], map_message_row)?;
+            let sql = format!(
+                "{} {filter_sql} ORDER BY {sort_col} {dir}, m.\"ImapUid\" {dir} LIMIT ?4 OFFSET ?5",
+                MESSAGE_SELECT
+            );
+            let mut stmt = conn.prepare(&sql)?;
+            let rows = stmt.query_map(params![q.mailbox_name, q.folder_name, search_term, size, offset], map_message_row)?;
             let mut out = Vec::new();
             for r in rows { out.push(r??); }
             out
         } else {
-            let sql2 = format!("{} {filter_sql} ORDER BY {sort_col} {dir}, m.\"ImapUid\" {dir} LIMIT ?3 OFFSET ?4", MESSAGE_SELECT);
-            let mut stmt = conn.prepare(&sql2)?;
+            let sql = format!(
+                "{} {filter_sql} ORDER BY {sort_col} {dir}, m.\"ImapUid\" {dir} LIMIT ?3 OFFSET ?4",
+                MESSAGE_SELECT
+            );
+            let mut stmt = conn.prepare(&sql)?;
             let rows = stmt.query_map(params![q.mailbox_name, q.folder_name, size, offset], map_message_row)?;
             let mut out = Vec::new();
             for r in rows { out.push(r??); }

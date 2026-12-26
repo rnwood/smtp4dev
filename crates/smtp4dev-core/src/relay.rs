@@ -104,8 +104,7 @@ async fn do_ehlo(stream: &mut RelayStream) -> Result<String> {
     Ok(caps)
 }
 
-/// Sends one raw RFC822 message through the configured relay SMTP server.
-pub async fn relay_send_raw(options: &RelayOptions, sender: &str, recipient: &str, data: &[u8]) -> Result<RelayedRecipient> {
+async fn relay_send_raw_to(options: &RelayOptions, sender: &str, recipients: &[String], data: &[u8]) -> Result<()> {
     if !options.is_enabled() { bail!("Relay SMTP server must be configued to send messages."); }
     let host = &options.smtp_server;
     let addr = format!("{host}:{}", options.smtp_port);
@@ -129,8 +128,20 @@ pub async fn relay_send_raw(options: &RelayOptions, sender: &str, recipient: &st
         }
     }
     authenticate(&mut stream, options, &caps).await?;
-    send_envelope(&mut stream, sender, recipient, data).await?;
+    send_envelope(&mut stream, sender, recipients, data).await?;
+    Ok(())
+}
+
+/// Sends one raw RFC822 message to one recipient through the configured relay SMTP server.
+pub async fn relay_send_raw(options: &RelayOptions, sender: &str, recipient: &str, data: &[u8]) -> Result<RelayedRecipient> {
+    relay_send_raw_to(options, sender, &[recipient.to_string()], data).await?;
     Ok(RelayedRecipient { email: recipient.to_string(), relay_date: Utc::now() })
+}
+
+/// Sends one raw RFC822 message to all envelope recipients in a single SMTP
+/// transaction, matching MailKit's `SmtpClient.Send(message, sender, recipients)`.
+pub async fn relay_send_raw_multi(options: &RelayOptions, sender: &str, recipients: &[String], data: &[u8]) -> Result<()> {
+    relay_send_raw_to(options, sender, recipients, data).await
 }
 
 async fn authenticate(stream: &mut RelayStream, options: &RelayOptions, caps: &str) -> Result<()> {
@@ -150,9 +161,11 @@ async fn authenticate(stream: &mut RelayStream, options: &RelayOptions, caps: &s
     Ok(())
 }
 
-async fn send_envelope(stream: &mut RelayStream, sender: &str, recipient: &str, data: &[u8]) -> Result<()> {
+async fn send_envelope(stream: &mut RelayStream, sender: &str, recipients: &[String], data: &[u8]) -> Result<()> {
     command(stream, &format!("MAIL FROM:<{sender}>"), &[250]).await?;
-    command(stream, &format!("RCPT TO:<{recipient}>"), &[250, 251]).await?;
+    for recipient in recipients {
+        command(stream, &format!("RCPT TO:<{recipient}>"), &[250, 251]).await?;
+    }
     command(stream, "DATA", &[354]).await?;
     let normalized = normalize_crlf(data);
     let mut stuffed = Vec::with_capacity(normalized.len() + 16);
@@ -207,39 +220,35 @@ pub struct OutgoingMessage {
     pub headers: Vec<(String, String)>,
 }
 
+fn mimekit_text_body(text: &str) -> String {
+    // MimeKit TextPart normalizes line endings to CRLF but does not force a
+    // trailing line break; SMTP DATA framing supplies the final CRLF when needed.
+    text.replace("\r\n", "\n").replace('\r', "\n").replace('\n', "\r\n")
+}
+
 pub fn build_outgoing_eml(msg: &OutgoingMessage, hostname: &str) -> Vec<u8> {
-    let domain = msg.from.rsplit_once('@').map(|(_, d)| d.to_string()).unwrap_or_else(|| hostname.to_string());
-    let message_id = format!("<{}@{}>", Uuid::new_v4(), domain);
+    let message_id = format!("<{}@{}>", Uuid::new_v4(), hostname);
     let mut out = String::new();
     out.push_str(&format!("From: {}\r\n", msg.from));
+    out.push_str(&format!("Date: {}\r\n", Utc::now().to_rfc2822()));
+    out.push_str(&format!("Subject: {}\r\n", msg.subject));
+    out.push_str(&format!("Message-Id: {}\r\n", message_id));
     if !msg.to.is_empty() { out.push_str(&format!("To: {}\r\n", msg.to.join(", "))); }
     if !msg.cc.is_empty() { out.push_str(&format!("Cc: {}\r\n", msg.cc.join(", "))); }
-    out.push_str(&format!("Subject: {}\r\n", msg.subject));
-    out.push_str(&format!("Date: {}\r\n", Utc::now().to_rfc2822()));
-    out.push_str(&format!("Message-ID: {}\r\n", message_id));
-    out.push_str("MIME-Version: 1.0\r\n");
     for (k, v) in &msg.headers {
         out.push_str(&format!("{k}: {v}\r\n"));
     }
+    out.push_str("MIME-Version: 1.0\r\n");
+    let html_body = mimekit_text_body(&msg.body_html);
     let mut body = String::new();
     let mixed_boundary = format!("----=_Part_{}", Uuid::new_v4().simple());
-    let alt_boundary = format!("----=_Alt_{}", Uuid::new_v4().simple());
     if msg.attachments.is_empty() {
-        if msg.body_html.contains("text/plain") {
-            out.push_str(&format!("Content-Type: multipart/alternative; boundary=\"{alt_boundary}\"\r\n\r\n"));
-            body.push_str(&format!("--{alt_boundary}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"));
-            body.push_str(&base64_wrapped(msg.subject.as_bytes()));
-            body.push_str(&format!("\r\n--{alt_boundary}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"));
-            body.push_str(&base64_wrapped(msg.body_html.as_bytes()));
-            body.push_str(&format!("\r\n--{alt_boundary}--\r\n"));
-        } else {
-            out.push_str("Content-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n");
-            body.push_str(&base64_wrapped(msg.body_html.as_bytes()));
-        }
+        out.push_str("Content-Type: text/html; charset=utf-8\r\n\r\n");
+        body.push_str(&html_body);
     } else {
         out.push_str(&format!("Content-Type: multipart/mixed; boundary=\"{mixed_boundary}\"\r\n\r\n"));
-        body.push_str(&format!("--{mixed_boundary}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"));
-        body.push_str(&base64_wrapped(msg.body_html.as_bytes()));
+        body.push_str(&format!("--{mixed_boundary}\r\nContent-Type: text/html; charset=utf-8\r\n\r\n"));
+        body.push_str(&html_body);
         for att in &msg.attachments {
             body.push_str(&format!("\r\n--{mixed_boundary}\r\nContent-Type: {}; name=\"{}\"\r\nContent-Disposition: attachment; filename=\"{}\"\r\nContent-Transfer-Encoding: base64\r\n\r\n", if att.content_type.is_empty() { "application/octet-stream" } else { &att.content_type }, att.file_name, att.file_name));
             body.push_str(&base64_wrapped(&att.data));

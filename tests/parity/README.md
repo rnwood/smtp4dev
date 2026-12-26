@@ -35,6 +35,14 @@ python tests/parity/test_api_parity.py
 - 400 ProblemDetails validation errors, 404 statuses/content types/bodies
 - sessions list values and counts
 
+## API operations parity (`test_api_operations_parity.py`)
+
+```powershell
+python tests/parity/test_api_operations_parity.py
+```
+
+Starts an isolated pair (including local SMTP capture relay servers) and compares `/api/Messages/new` paging/ETag/last-seen behavior, list search/sort/paging metadata, message-detail part trees and every part `/content` (inline and download), `/source` and `/raw` response including headers, Content-Disposition formatting, charset/session decoding and .NET `MemoryStream.GetBuffer()` capacity padding; mark-read/mark-all-read state; EML `PUT` import and empty/invalid media errors; analysis queue POST; send/reply/relay SMTP wire headers and envelope recipients; session detail (including `errorType: "None"`), log, delete and delete-all; ServerLog filtering/clear; message delete/delete-all; and locked `/api/Server` property rejection. A successful reference `/api/Server` update is intentionally not exercised with `--baseappdatapath` because the 3.21.0 reference helper writes that update to the real `%APPDATA%\smtp4dev\appsettings.json` instead of the isolated data path.
+
 ## OAuth2 / XOAUTH2 parity (`test_oauth2_parity.py`)
 
 ```powershell
@@ -197,7 +205,7 @@ python -m pip install websocket-client
 python tests/parity/test_gpui_attachment_e2e.py
 ```
 
-Runs GPUI in headless Edge, drives Compose, selects multiple temporary files through the actual browser file chooser, dispatches cancellation on a second picker, and sends them through an isolated local SMTP relay. It compares filenames, MIME types, exact bytes and HTML body against the 3.21.0 `/api/Messages/send` multipart contract. It edits and saves the host name through the GPUI settings screen, then delivers a local SMTP message and verifies the unread-count endpoint, that selecting its row loads the detail DTO, HTML and plain-text bodies, source and analysis, that opening it clears the folder unread count, and that selecting a MIME part loads per-part source/encoded source. It then exercises User Settings (page size, auto-view, dark mode, reference `smtp4dev-client-settings` localStorage and Fluent dark appearance), structured Users and Mailboxes tabs (validation rejection, saved rows, header filters and appdata persistence), checks that the browser console has no App-borrow or font-resolution panics, and restarts the Rust server to verify SignalR reconnect. No message is sent outside localhost.
+Runs GPUI in headless Edge, drives Compose, selects multiple temporary files through the actual browser file chooser, dispatches cancellation on a second picker, and sends them through an isolated local SMTP relay. It compares filenames, MIME types, exact bytes and HTML body against the 3.21.0 `/api/Messages/send` multipart contract. It edits and saves the host name through the GPUI settings screen, then delivers a local SMTP message and verifies its unread state in the message list, that selecting its row loads the detail DTO, HTML and plain-text bodies, source and analysis, that opening it clears the folder unread state, and that selecting a MIME part loads per-part source/encoded source. It then exercises User Settings (page size, auto-view, dark mode, reference `smtp4dev-client-settings` localStorage and Fluent dark appearance), structured Users and Mailboxes tabs (validation rejection, saved rows, header filters and appdata persistence), checks that the browser console has no App-borrow or font-resolution panics, and restarts the Rust server to verify SignalR reconnect. No message is sent outside localhost.
 
 ## Database upgrade compatibility (`test_db_upgrade.py`)
 

@@ -72,6 +72,7 @@ impl Pop3Server {
                 loop {
                     match listener.accept().await {
                         Ok((stream, _peer)) => {
+                            let _ = stream.set_nodelay(true);
                             let state = state.clone();
                             let opts = opts.clone();
                             let tls = tls.clone();

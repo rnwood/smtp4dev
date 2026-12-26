@@ -580,15 +580,15 @@ def main():
                     break
                 time.sleep(0.25)
             check("Local SMTP message appears in the browser's message list", detail_summary is not None)
-            unread_before = {}
-            try:
-                with urllib.request.urlopen(rust_url + "/api/Messages/unreadCounts", timeout=10) as response:
-                    unread_before = json.loads(response.read().decode("utf-8"))
-            except Exception:
-                unread_before = {}
+            def inbox_unread_count():
+                with urllib.request.urlopen(rust_url + "/api/Messages?" + list_query, timeout=10) as response:
+                    payload = json.loads(response.read().decode("utf-8"))
+                return sum(1 for item in payload.get("results", []) if item.get("isUnread"))
+
+            unread_before = inbox_unread_count()
             check(
-                "Unread counts endpoint reports the unread folder message",
-                unread_before.get("Default", {}).get("INBOX") == 1,
+                "Message list reports the unread folder message",
+                unread_before == 1,
                 repr(unread_before),
             )
 
@@ -646,20 +646,19 @@ def main():
                     detail_dto.get("subject") == detail_subject,
                     repr(detail_dto.get("subject")),
                 )
-                unread_after = {}
+                unread_after = None
                 unread_deadline = time.time() + 10
                 while time.time() < unread_deadline:
                     try:
-                        with urllib.request.urlopen(rust_url + "/api/Messages/unreadCounts", timeout=10) as response:
-                            unread_after = json.loads(response.read().decode("utf-8"))
-                        if unread_after.get("Default", {}).get("INBOX", 0) == 0:
+                        unread_after = inbox_unread_count()
+                        if unread_after == 0:
                             break
                     except Exception:
                         pass
                     time.sleep(0.2)
                 check(
                     "Opening a message clears its folder unread count",
-                    unread_after.get("Default", {}).get("INBOX", 0) == 0,
+                    unread_after == 0,
                     repr(unread_after),
                 )
                 plain_response = page.call(
@@ -679,27 +678,27 @@ def main():
                 (Path(tempfile.gettempdir()) / "gpui-message-detail-html.png").write_bytes(
                     base64.b64decode(page.call("Page.captureScreenshot", {"format": "png"})["data"])
                 )
-                html_dark = screenshot_dark_pixels(page, 820, 470, 250, 40)
+                html_dark = screenshot_dark_pixels(page, 820, 420, 250, 40)
                 check(
                     "GPUI HTML preview renders the message body",
                     html_dark > 20,
                     f"dark_pixels={html_dark}",
                 )
-                page.click(905, 345)  # Plain text preview tab
+                page.click(913, 300)  # Plain text preview tab
                 time.sleep(2)
                 page.evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))", await_promise=True)
                 (Path(tempfile.gettempdir()) / "gpui-message-detail.png").write_bytes(
                     base64.b64decode(page.call("Page.captureScreenshot", {"format": "png"})["data"])
                 )
-                plain_dark = screenshot_dark_pixels(page, 820, 385, 250, 40)
+                plain_dark = screenshot_dark_pixels(page, 780, 335, 300, 40)
                 check(
                     "GPUI plain-text preview renders the message body",
                     plain_dark > 20,
                     f"dark_pixels={plain_dark}",
                 )
-                page.click(964, 304)  # Parts detail tab
+                page.click(958, 260)  # Parts detail tab
                 time.sleep(0.5)
-                page.click(1000, 442)  # First text/plain part row
+                page.click(1000, 398)  # First text/plain part row
                 time.sleep(0.8)
                 part_resources = page.evaluate(
                     "performance.getEntriesByType('resource').map(e=>e.name).filter(u=>u.includes('/part/1/'))"

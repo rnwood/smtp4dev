@@ -106,6 +106,7 @@ async fn accept_loop(listener: TcpListener, inner: Arc<SmtpInner>, state: Arc<Ap
     loop {
         match listener.accept().await {
             Ok((stream, peer)) => {
+                let _ = stream.set_nodelay(true);
                 let inner = inner.clone();
                 let state = state.clone();
                 tokio::spawn(async move {
@@ -374,6 +375,7 @@ async fn connection_task(stream: TcpStream, peer: SocketAddr, inner: Arc<SmtpInn
         client_name: None,
         log: Some(String::new()),
         number_of_messages: 0,
+        session_error_type: Some(0),
         ..Default::default()
     };
     let session_id = db_session.id;
@@ -492,9 +494,7 @@ async fn connection_task(stream: TcpStream, peer: SocketAddr, inner: Arc<SmtpInn
             conn.bad_commands = 0;
         }
     }
-    if !conn.closed {
-        let _ = conn.wire.stream_mut().shutdown().await;
-    }
+    let _ = conn.wire.stream_mut().shutdown().await;
     let (err, err_type) = match failure {
         Some((m, t)) => (Some(m), Some(t)),
         None => (conn.session.db.session_error.clone(), conn.session.db.session_error_type),
@@ -508,7 +508,9 @@ async fn finalize_session(state: &AppState, session: &mut SessionState, error: O
     session.db.log = Some(session.log.clone());
     session.db.end_date = Some(Utc::now());
     session.db.session_error = error;
-    session.db.session_error_type = error_type;
+    // The reference SMTP library stores the non-nullable SessionErrorType enum
+    // (0 == None) for every session, so the API serializes "None" normally.
+    session.db.session_error_type = Some(error_type.unwrap_or(0));
     session.db.has_bare_line_feed = false;
     let _ = state.db.update_session(&session.db);
     let client = session.db.client_address.clone().unwrap_or_default();

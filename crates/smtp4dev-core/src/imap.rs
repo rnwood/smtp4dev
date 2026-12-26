@@ -71,6 +71,7 @@ impl ImapServer {
                 loop {
                     match listener.accept().await {
                         Ok((stream, peer)) => {
+                            let _ = stream.set_nodelay(true);
                             let state = state.clone();
                             let opts = opts.clone();
                             tokio::spawn(async move { let _ = handle_connection(stream, peer, opts, state).await; });
@@ -764,11 +765,11 @@ impl ImapSession {
             line.push_str(")\r\n");
             self.write(&line).await?;
         }
+        // Reload message list state to reflect Seen changes for subsequent FETCH in same command? Next sync does.
+        self.write(&format!("{tag} OK FETCH command completed in 0.00 seconds.\r\n")).await?;
         for id in mark_seen {
             if let Ok(Some(mb)) = self.state.db.mark_read(id) { let _ = mb; }
         }
-        // Reload message list state to reflect Seen changes for subsequent FETCH in same command? Next sync does.
-        self.write(&format!("{tag} OK FETCH command completed in 0.00 seconds.\r\n")).await?;
         Ok(())
     }
 

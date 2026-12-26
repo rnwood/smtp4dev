@@ -569,6 +569,7 @@ impl DesktopApp {
             }
             Msg::MailboxFolders { mailbox, folders } => {
                 self.mailbox_folders.insert(mailbox.clone(), folders.clone());
+                self.refresh_unread_counts(cx);
                 if mailbox == self.selected_mailbox {
                     if folders.is_empty() {
                         self.folders = vec!["INBOX".into()];
@@ -953,8 +954,41 @@ impl DesktopApp {
     pub(crate) fn refresh_unread_counts(&mut self, cx: &mut Context<Self>) {
         let api = self.api.clone();
         let tx = self.tx.clone();
+        let mut targets: Vec<(String, String)> = Vec::new();
+        for mailbox in &self.mailboxes {
+            let Some(name) = mailbox.name.clone() else { continue };
+            let folders = self
+                .mailbox_folders
+                .get(&name)
+                .cloned()
+                .filter(|folders| !folders.is_empty())
+                .unwrap_or_else(|| vec!["INBOX".into()]);
+            for folder in folders {
+                targets.push((name.clone(), folder));
+            }
+        }
+        if targets.is_empty() {
+            targets.push(("Default".into(), "INBOX".into()));
+        }
         spawn(tx, async move {
-            Msg::UnreadCounts(api.get_json::<BTreeMap<String, BTreeMap<String, i32>>>("/api/Messages/unreadCounts").await.map_err(|e| e.to_string()))
+            // The upstream API has no unread-count endpoint; derive folder counts
+            // from the same message-summary list the reference web UI uses.
+            let mut counts: BTreeMap<String, BTreeMap<String, i32>> = BTreeMap::new();
+            for (mailbox, folder) in targets {
+                let url = format!(
+                    "/api/Messages?mailboxName={}&folderName={}&page=1&pageSize=100000&sortColumn=receivedDate&sortIsDescending=false",
+                    encode(&mailbox),
+                    encode(&folder),
+                );
+                match api.get_json::<Paged<MessageSummary>>(&url).await {
+                    Ok(page) => {
+                        let unread = page.results.iter().filter(|m| m.is_unread).count() as i32;
+                        counts.entry(mailbox).or_default().insert(folder, unread);
+                    }
+                    Err(e) => return Msg::UnreadCounts(Err(e.to_string())),
+                }
+            }
+            Msg::UnreadCounts(Ok(counts))
         });
         cx.notify();
     }
