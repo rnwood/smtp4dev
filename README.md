@@ -3,7 +3,7 @@
 
 [Website](https://smtp4dev.github.io/) · [Documentation](https://smtp4dev.github.io/docs/) · [Email testing guides](https://smtp4dev.github.io/guides/)
 
-A dummy SMTP server for Windows, Linux, macOS, Docker and any platform where .NET 10 is available. Lets you test your application without spamming your real customers.
+A dummy SMTP server for Windows, Linux, macOS and Docker. Lets you test your application without spamming your real customers.
 
 ## v4: Rust rewrite
 
@@ -57,7 +57,7 @@ There are several fake SMTP servers available for development and testing. Here'
 | **Message Composition** | ✅ | ❌ | ❌ | ❌ | ❌ |
 | **Scripting & Error Simulation** | ✅ | ✅ Limited¹⁴ | ❌ | ❌ | ❌ |
 | **Dark Mode** | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **Cross-Platform** | ✅ Rust native / .NET 10 | ✅ Go | ✅ Ruby | ✅ Node.js | ✅ Java |
+| **Cross-Platform** | ✅ Rust native | ✅ Go | ✅ Ruby | ✅ Node.js | ✅ Java |
 | **Docker Support** | ✅ | ✅ | ✅ | ✅ | ❌ |
 
 ### Sources
