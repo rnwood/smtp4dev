@@ -58,8 +58,11 @@ public class ArgumentsParser
                 case ' ':
                     if (ltCount == 0)
                     {
-                        arguments.Add(currentArgument.ToString());
-                        currentArgument = new StringBuilder();
+                        if (currentArgument.Length != 0)
+                        {
+                            arguments.Add(currentArgument.ToString());
+                            currentArgument = new StringBuilder();
+                        }
                     }
                     else
                     {

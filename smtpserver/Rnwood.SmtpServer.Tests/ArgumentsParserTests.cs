@@ -47,4 +47,11 @@ public class ArgumentsParserTests
         Assert.Equal("ARG1", args.Arguments.ElementAt(1));
         Assert.Equal("ARG2", args.Arguments.ElementAt(2));
     }
+
+    [Fact]
+    public void Parsing_RepeatedSpaces_NoEmptyArguments()
+    {
+        ArgumentsParser args = new ArgumentsParser("<rob@rnwood.co.uk>  ARG1  ");
+        Assert.Equal(new[] { "<rob@rnwood.co.uk>", "ARG1" }, args.Arguments);
+    }
 }
