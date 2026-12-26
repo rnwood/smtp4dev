@@ -138,12 +138,13 @@ impl DesktopApp {
             .small()
             .with_row_height(px(34.))
             .columns([
-                DataGridColumn::new("received", "Received").sortable(true).with_width(px(124.)),
-                DataGridColumn::new("from", "From").sortable(true).with_width(px(148.)),
-                DataGridColumn::new("to", "To").sortable(true).with_width(px(122.)),
+                DataGridColumn::new("received", "Received").sortable(true).with_width(px(112.)),
+                DataGridColumn::new("from", "From").sortable(true).with_width(px(108.)),
+                DataGridColumn::new("to", "To").sortable(true).with_width(px(92.)),
                 DataGridColumn::new("subject", "Subject").sortable(true),
-                DataGridColumn::new("attach", "Attach").sortable(true).with_width(px(46.)),
-                DataGridColumn::new("warnings", "Warnings").with_width(px(74.)),
+                DataGridColumn::new("icons", "")
+                    .accessibility_label("Attachments and warnings")
+                    .with_width(px(56.)),
             ])
             .row_count(row_count)
             .cell(cx.processor(move |this, cell: DataGridCell, _, _| {
@@ -162,18 +163,69 @@ impl DesktopApp {
                             cell.layout(subject).into_any_element()
                         }
                     }
-                    4 => cell.layout(if m.attachment_count > 0 { m.attachment_count.to_string() } else { String::new() }).into_any_element(),
                     _ => {
-                        if m.warning_count > 0 || m.has_warnings {
-                            let color = if m.is_spam == Some(true) { BadgeColor::Danger } else { BadgeColor::Warning };
-                            let label = if m.warning_count > 0 { m.warning_count.to_string() } else { "!".into() };
-                            h_flex().gap_1().items_center()
-                                .child(Icon::new(IconName::Warning12Filled).text_color(warning_icon_color))
-                                .child(Badge::new(format!("warn-{}", cell.row())).with_color(color).label(label).small())
-                                .into_any_element()
+                        let attach_count = m.attachment_count;
+                        let warning_count = if m.warning_count > 0 {
+                            m.warning_count
                         } else {
-                            cell.layout("").into_any_element()
+                            m.analysis.get("warningCount").and_then(Value::as_i64).map(|v| v as i32)
+                                .unwrap_or(if m.has_warnings { 1 } else { 0 })
+                        };
+                        let pending = m.analysis_status == "pending"
+                            || m.analysis.get("status").and_then(Value::as_str) == Some("pending");
+                        let mut icons = h_flex().gap_1().items_center();
+                        if attach_count > 0 {
+                            let attach_tip = gpui_fluent_ui::base::HoverCard::new(format!("attach-tip-{}", cell.row()))
+                                .anchor(gpui_fluent_ui::Anchor::TopLeft)
+                                .open_delay(std::time::Duration::from_millis(250))
+                                .trigger(Icon::new(IconName::Attach).text_color(colors.neutral_foreground_2))
+                                .content(move |_, _, _| {
+                                    v_flex().id("attach-tooltip-content").p_2()
+                                        .bg(colors.neutral_background_1)
+                                        .border_1().border_color(colors.neutral_stroke_2)
+                                        .rounded_md().shadow_md()
+                                        .child(div().text_xs().child(format!(
+                                            "{attach_count} attachment{}",
+                                            if attach_count == 1 { "" } else { "s" }
+                                        )))
+                                });
+                            icons = icons.child(attach_tip);
                         }
+                        let warning_trigger: AnyElement = if pending {
+                            Spinner::new(format!("warn-pending-{}", cell.row())).small().into_any_element()
+                        } else {
+                            let color = if warning_count > 0 {
+                                if m.is_spam == Some(true) { BadgeColor::Danger } else { BadgeColor::Warning }
+                            } else {
+                                BadgeColor::Subtle
+                            };
+                            let mut cell_el = h_flex().gap_1().items_center();
+                            if warning_count > 0 {
+                                cell_el = cell_el.child(Icon::new(IconName::Warning12Filled).text_color(warning_icon_color));
+                            }
+                            cell_el = cell_el.child(
+                                Badge::new(format!("warn-{}", cell.row()))
+                                    .with_color(color)
+                                    .label(warning_count.to_string())
+                                    .small(),
+                            );
+                            cell_el.into_any_element()
+                        };
+                        let tip_message = m.clone();
+                        let warning_tip = gpui_fluent_ui::base::HoverCard::new(format!("warn-tip-{}", cell.row()))
+                            .anchor(gpui_fluent_ui::Anchor::TopLeft)
+                            .open_delay(std::time::Duration::from_millis(250))
+                            .trigger(warning_trigger)
+                            .content(move |_, _, _| {
+                                v_flex().id("warning-tooltip-content")
+                                    .w(px(360.)).p_3().gap_1()
+                                    .bg(colors.neutral_background_1)
+                                    .border_1().border_color(colors.neutral_stroke_2)
+                                    .rounded_md().shadow_md()
+                                    .child(warning_tooltip_body(&tip_message, colors))
+                            });
+                        icons = icons.child(warning_tip);
+                        icons.into_any_element()
                     }
                 }
             }))
@@ -1040,6 +1092,65 @@ impl DesktopApp {
 fn compose_field(label: &'static str, state: &Entity<InputState>) -> AnyElement {
     // Field labels are drawn directly; the input is named by its placeholder.
     v_flex().gap_1().child(div().text_xs().font_weight(FontWeight::SEMIBOLD).child(label)).child(Input::new(state).w_full()).into_any_element()
+}
+
+fn warning_tooltip_body(m: &crate::models::MessageSummary, colors: gpui_fluent_ui::tokens::ColorTokens) -> AnyElement {
+    let mut body = v_flex().gap_1()
+        .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child("Message analysis"));
+    let status = if !m.analysis_status.is_empty() {
+        m.analysis_status.clone()
+    } else {
+        m.analysis.get("status").and_then(Value::as_str).unwrap_or("").to_string()
+    };
+    if status == "pending" {
+        return body.child(div().text_xs().text_color(colors.neutral_foreground_3).child("Analysis in progress…")).into_any_element();
+    }
+    if status == "notAnalyzed" || status.is_empty() {
+        return body.child(div().text_xs().text_color(colors.neutral_foreground_3).child("Not analysed yet")).into_any_element();
+    }
+    let categories = m.analysis.get("categories").and_then(Value::as_object);
+    let mut any = false;
+    if let Some(categories) = categories {
+        for (key, label) in [
+            ("mime", "MIME"),
+            ("spam", "Spam"),
+            ("grammar", "Grammar"),
+            ("htmlCompatibility", "HTML Compatibility"),
+            ("htmlValidation", "HTML Validation"),
+        ] {
+            let Some(cat) = categories.get(key) else { continue; };
+            let count = cat.get("count").and_then(Value::as_i64).unwrap_or(0);
+            let cat_status = cat.get("status").and_then(Value::as_str).unwrap_or("");
+            let summary = cat.get("summary").and_then(Value::as_str).unwrap_or("");
+            let details = cat.get("details").and_then(Value::as_array).cloned().unwrap_or_default();
+            if cat_status.is_empty() && count == 0 && summary.is_empty() && details.is_empty() { continue; }
+            any = true;
+            let status_text = if cat_status == "complete" {
+                format!("{count} warning{}", if count == 1 { "" } else { "s" })
+            } else {
+                cat_status.to_string()
+            };
+            let mut block = v_flex().gap_0().mt_1()
+                .child(h_flex().justify_between().gap_3()
+                    .child(div().text_xs().font_weight(FontWeight::SEMIBOLD).child(label))
+                    .child(div().text_xs().text_color(colors.neutral_foreground_3).child(status_text)));
+            if !summary.is_empty() {
+                block = block.child(div().text_xs().text_color(colors.neutral_foreground_3).child(summary.to_string()));
+            }
+            for detail in details {
+                if let Some(text) = detail.as_str() {
+                    block = block.child(div().text_xs().text_color(colors.neutral_foreground_3).child(format!("• {text}")));
+                }
+            }
+            body = body.child(block);
+        }
+    }
+    if !any {
+        body = body.child(div().text_xs().text_color(colors.neutral_foreground_3).child(
+            if m.has_warnings { "Message has warnings" } else { "No warnings found" },
+        ));
+    }
+    body.into_any_element()
 }
 
 fn upstream_tab_icon(name: &str, color: gpui_fluent_ui::Hsla) -> Icon {
