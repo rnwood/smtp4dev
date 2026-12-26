@@ -230,8 +230,8 @@ def main():
 
         # Switching to the plain-text tab must hide the browser iframe.
         # The attachment bar (logo.png has a filename without Content-Disposition)
-        # sits above the preview tabs, so the tab row is at y=427.
-        page.click(910, 427)
+        # sits above the preview tabs, so the tab row is at y=425.
+        page.click(782, 425)
         time.sleep(0.8)
         hidden_display = page.evaluate("document.querySelector('#smtp4dev-browser-preview')?.style.display")
         check("Browser preview iframe hides on the plain-text tab", hidden_display == "none", repr(hidden_display))

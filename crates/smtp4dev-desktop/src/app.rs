@@ -19,7 +19,7 @@ use gpui_fluent_ui::base::{h_flex, v_flex};
 use gpui_fluent_ui::component::{
     Badge, BadgeColor, Button, DataGridCell, DataGridColumn, DataGridRowActivation,
     DataGridSort, DataGridSortDirection, DataGridState, Dialog, DialogHandle, DropdownState, Icon, Input,
-    InputState, ListboxOption, Menu, MenuItem, MessageBar, MessageBarIntent, Nav, NavCategory, NavDivider,
+    InputState, ListboxOption, MessageBar, MessageBarIntent, Nav, NavCategory, NavDivider,
     NavEntry, NavItem, NavSectionHeader, NavSubItem, ProgressBar, ProgressBarColor, SearchBox, Select,
     Sizable as _, Spinner, Switch,
     Tab, TabList, Textarea, TextareaState, TitleBar, Toast, ToastIntent, Toaster, ToasterState,
@@ -93,6 +93,9 @@ pub struct DesktopApp {
     pub session_grid: Entity<DataGridState>,
     pub nav: SharedString,
     pub nav_collapsed: bool,
+    pub split_vertical: bool,
+    pub message_list_pane_size: f32,
+    pub session_list_pane_size: f32,
     pub hub_connected: bool,
     pub version: VersionInfo,
     pub server: Value,
@@ -284,6 +287,9 @@ impl DesktopApp {
             session_grid: cx.new(DataGridState::new),
             nav: "messages".into(),
             nav_collapsed: false,
+            split_vertical: load_split_vertical(),
+            message_list_pane_size: load_panel_percent(MESSAGE_LIST_PANESIZE_KEY),
+            session_list_pane_size: load_panel_percent(SESSION_LIST_PANESIZE_KEY),
             hub_connected: false,
             version: VersionInfo::default(),
             server: Value::Null,
@@ -1781,32 +1787,6 @@ impl DesktopApp {
         let dark_mode = self.client_dark_mode.as_ref() == "dark";
         let theme_icon = if dark_mode { IconName::WeatherSunny } else { IconName::WeatherMoon };
         let nav_toggle_label = if self.nav_collapsed { "Expand navigation" } else { "Collapse navigation" };
-        let api_url = format!("{}/api", self.api.base_url().trim_end_matches('/'));
-        let help_url = "https://github.com/smtp4dev/smtp4dev/blob/master/docs/README.md".to_string();
-        let issues_url = "https://github.com/smtp4dev/smtp4dev/issues".to_string();
-        let more_menu = Menu::new("header-more-menu")
-            .trigger(
-                Button::new("header-more")
-                    .small()
-                    .subtle()
-                    .icon(IconName::MoreHorizontal)
-                    .accessibility_label("More"),
-            )
-            .item(
-                MenuItem::new("menu-api", "API")
-                    .icon(Icon::from_path("upstream-icons/connection.svg").with_color(colors.neutral_foreground_1))
-                    .on_click(move |_, _, cx| cx.open_url(&api_url)),
-            )
-            .item(
-                MenuItem::new("menu-help", "Help")
-                    .icon(Icon::from_path("upstream-icons/question-filled.svg").with_color(colors.neutral_foreground_1))
-                    .on_click(move |_, _, cx| cx.open_url(&help_url)),
-            )
-            .item(
-                MenuItem::new("menu-issues", "Issues")
-                    .icon(Icon::from_path("upstream-icons/service.svg").with_color(colors.neutral_foreground_1))
-                    .on_click(move |_, _, cx| cx.open_url(&issues_url)),
-            );
         let title_children = h_flex().gap_2().items_center()
             .child(
                 Button::new("nav-toggle")
@@ -1836,8 +1816,7 @@ impl DesktopApp {
                 cx.notify();
             })))
             .when_some(hub_status, |el, badge| el.child(badge))
-            .child(server_status)
-            .child(more_menu);
+            .child(server_status);
 
         let nav_icon_color = colors.neutral_foreground_1;
         let section_label = |label: &'static str| {
@@ -1862,7 +1841,7 @@ impl DesktopApp {
                         .cursor_pointer()
                         .child(div().w(px(12.)).flex_none().text_xs().text_color(colors.neutral_foreground_3).child(if open { "▾" } else { "▸" }))
                         .child(upstream_icon(include_bytes!("../../../assets/icons/message-box.svg"), nav_icon_color))
-                        .child(div().flex_1().min_w(px(0.)).text_sm().child(name.clone()))
+                        .child(div().flex_1().min_w(px(0.)).text_sm().text_ellipsis().line_clamp(3).child(name.clone()))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             if let Some(pos) = this.nav_open_categories.iter().position(|k| k.as_ref() == toggle_key) {
                                 this.nav_open_categories.remove(pos);
@@ -1884,7 +1863,7 @@ impl DesktopApp {
                                 .cursor_pointer()
                                 .when(selected, |el| el.bg(colors.neutral_background_1))
                                 .child(upstream_icon(include_bytes!("../../../assets/icons/files.svg"), nav_icon_color))
-                                .child(div().flex_1().min_w(px(0.)).text_sm()
+                                .child(div().flex_1().min_w(px(0.)).text_sm().text_ellipsis().line_clamp(3)
                                     .when(unread > 0, |el| el.font_weight(FontWeight::SEMIBOLD))
                                     .child(folder.clone()))
                                 .when(unread > 0, |el| el.child(
@@ -1933,6 +1912,27 @@ impl DesktopApp {
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.select_nav_value("settings", cx)))
                 .into_any_element(),
         );
+        nav_children.push(div().h(px(1.)).bg(colors.neutral_stroke_2).mx(px(6.)).my(px(6.)).into_any_element());
+        nav_children.push(section_label("Links"));
+        let api_url = format!("{}/api", self.api.base_url().trim_end_matches('/'));
+        let help_url = "https://github.com/smtp4dev/smtp4dev/blob/master/docs/README.md".to_string();
+        let issues_url = "https://github.com/smtp4dev/smtp4dev/issues".to_string();
+        for (id, label, icon_bytes, url) in [
+            ("nav-link-api", "API", include_bytes!("../../../assets/icons/connection.svg").as_slice(), api_url),
+            ("nav-link-help", "Help", include_bytes!("../../../assets/icons/question-filled.svg").as_slice(), help_url),
+            ("nav-link-issues", "Issues", include_bytes!("../../../assets/icons/service.svg").as_slice(), issues_url),
+        ] {
+            let url = url.to_string();
+            nav_children.push(
+                h_flex().id(id)
+                    .w_full().items_center().gap_2().px(px(8.)).py(px(7.)).rounded_md()
+                    .cursor_pointer()
+                    .child(upstream_icon(icon_bytes, nav_icon_color))
+                    .child(div().flex_1().min_w(px(0.)).text_sm().child(label))
+                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_url(&url)))
+                    .into_any_element(),
+            );
+        }
 
         let nav = v_flex()
             .id("main-nav")
@@ -1950,7 +1950,7 @@ impl DesktopApp {
             browser_preview::hide();
         }
         let content = match self.nav.as_ref() {
-            "sessions" => self.render_sessions(cx).into_any_element(),
+            "sessions" => self.render_sessions(window, cx).into_any_element(),
             "log" => self.render_logs(cx).into_any_element(),
             "settings" => settings::render_settings(self, cx).into_any_element(),
             _ => self.render_messages(window, cx).into_any_element(),
@@ -2361,6 +2361,77 @@ mod signalr_frame_tests {
     }
 }
 
+
+// ---------------------------------------------------------------------------
+// List/detail split preferences (reference localStorage keys)
+// ---------------------------------------------------------------------------
+
+pub(crate) const MESSAGE_LIST_PANESIZE_KEY: &str = "messagelist-panelsize";
+pub(crate) const SESSION_LIST_PANESIZE_KEY: &str = "sessionlist-panelsize";
+const LIST_DETAIL_ORIENTATION_KEY: &str = "listdetail-orientation";
+
+#[cfg(not(target_arch = "wasm32"))]
+fn local_pref_path(key: &str) -> Option<std::path::PathBuf> {
+    std::env::var_os("LOCALAPPDATA")
+        .map(|d| std::path::PathBuf::from(d).join("smtp4dev").join(format!("desktop-{key}")))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn load_local_pref(key: &str) -> Option<String> {
+    local_pref_path(key)
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn save_local_pref(key: &str, value: &str) {
+    if let Some(path) = local_pref_path(key) {
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(path, value);
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn load_local_pref(key: &str) -> Option<String> {
+    web_sys::window()
+        .and_then(|w| w.local_storage().ok().flatten())
+        .and_then(|storage| storage.get_item(key).ok().flatten())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn save_local_pref(key: &str, value: &str) {
+    if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+        let _ = storage.set_item(key, value);
+    }
+}
+
+pub(crate) fn load_panel_percent(key: &str) -> f32 {
+    load_local_pref(key)
+        .and_then(|raw| raw.parse::<f32>().ok())
+        .filter(|v| v.is_finite())
+        .map(|v| v.clamp(10., 90.))
+        .unwrap_or(40.)
+}
+
+pub(crate) fn save_panel_percent(key: &str, percent: f32) {
+    let clamped = percent.clamp(10., 90.);
+    save_local_pref(key, &format!("{clamped:.2}"));
+}
+
+pub(crate) fn load_split_vertical() -> bool {
+    load_local_pref(LIST_DETAIL_ORIENTATION_KEY)
+        .map(|v| v == "vertical")
+        .unwrap_or(false)
+}
+
+pub(crate) fn save_split_vertical(vertical: bool) {
+    save_local_pref(LIST_DETAIL_ORIENTATION_KEY, if vertical { "vertical" } else { "horizontal" });
+}
 
 // ---------------------------------------------------------------------------
 // Preview color-scheme preference persistence (reference localStorage key)

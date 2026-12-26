@@ -678,27 +678,27 @@ def main():
                 (Path(tempfile.gettempdir()) / "gpui-message-detail-html.png").write_bytes(
                     base64.b64decode(page.call("Page.captureScreenshot", {"format": "png"})["data"])
                 )
-                html_dark = screenshot_dark_pixels(page, 820, 420, 250, 40)
+                html_dark = screenshot_dark_pixels(page, 640, 380, 300, 60)
                 check(
                     "GPUI HTML preview renders the message body",
                     html_dark > 20,
                     f"dark_pixels={html_dark}",
                 )
-                page.click(913, 300)  # Plain text preview tab
+                page.click(782, 300)  # Plain text preview tab
                 time.sleep(2)
                 page.evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))", await_promise=True)
                 (Path(tempfile.gettempdir()) / "gpui-message-detail.png").write_bytes(
                     base64.b64decode(page.call("Page.captureScreenshot", {"format": "png"})["data"])
                 )
-                plain_dark = screenshot_dark_pixels(page, 780, 335, 300, 40)
+                plain_dark = screenshot_dark_pixels(page, 640, 320, 300, 60)
                 check(
                     "GPUI plain-text preview renders the message body",
                     plain_dark > 20,
                     f"dark_pixels={plain_dark}",
                 )
-                page.click(958, 260)  # Parts detail tab
+                page.click(823, 260)  # Parts detail tab
                 time.sleep(0.5)
-                page.click(1000, 398)  # First text/plain part row
+                page.click(750, 380)  # First text/plain part row
                 time.sleep(0.8)
                 part_resources = page.evaluate(
                     "performance.getEntriesByType('resource').map(e=>e.name).filter(u=>u.includes('/part/1/'))"

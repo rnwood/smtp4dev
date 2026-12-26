@@ -89,11 +89,11 @@ impl DesktopApp {
         let messages_grid = DataGrid::new("messages-grid", &self.grid)
             .accessibility_label("Messages")
             .small()
-            .with_row_height(px(34.))
+            .with_row_height(px(68.))
             .columns([
-                DataGridColumn::new("received", "Received").sortable(true).with_width(px(112.)),
-                DataGridColumn::new("from", "From").sortable(true).with_width(px(108.)),
-                DataGridColumn::new("to", "To").sortable(true).with_width(px(92.)),
+                DataGridColumn::new("received", "Received").sortable(true).with_width(px(128.)),
+                DataGridColumn::new("from", "From").sortable(true).with_width(px(128.)),
+                DataGridColumn::new("to", "To").sortable(true).with_width(px(112.)),
                 DataGridColumn::new("subject", "Subject").sortable(true),
                 DataGridColumn::new("icons", "")
                     .accessibility_label("Attachments and warnings")
@@ -105,15 +105,15 @@ impl DesktopApp {
                     return cell.layout("").into_any_element();
                 };
                 match cell.column() {
-                    0 => cell.layout(short_date(&m.received_date)).into_any_element(),
-                    1 => cell.layout(m.from.clone().unwrap_or_default()).into_any_element(),
-                    2 => cell.layout(m.to.join(", ")).into_any_element(),
+                    0 => clamped_cell(cell, short_date(&m.received_date)),
+                    1 => clamped_cell(cell, m.from.clone().unwrap_or_default()),
+                    2 => clamped_cell(cell, m.to.join(", ")),
                     3 => {
                         let subject = m.subject.clone().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "(no subject)".into());
                         if m.is_unread {
-                            cell.layout(format!("● {subject}")).into_any_element()
+                            clamped_cell(cell, format!("● {subject}"))
                         } else {
-                            cell.layout(subject).into_any_element()
+                            clamped_cell(cell, subject)
                         }
                     }
                     _ => {
@@ -214,14 +214,20 @@ impl DesktopApp {
         let relay_available = self.relay_available();
         let has_selected = self.selected_message.is_some();
         let has_mailbox = !self.selected_mailbox.is_empty();
+        let split_vertical = self.split_vertical;
+        let compact = split_pane_width(split_vertical, self.nav_collapsed, window, self.message_list_pane_size) < 620.0;
+        let layout_label = if split_vertical { "Left/right" } else { "Top/bottom" };
+        let layout_a11y = if split_vertical { "Switch to left/right layout" } else { "Switch to top/bottom layout" };
+        let layout_icon: &'static [u8] = if split_vertical {
+            include_bytes!("../../../assets/icons/layout-columns.svg").as_slice()
+        } else {
+            include_bytes!("../../../assets/icons/layout-rows.svg").as_slice()
+        };
         let left = v_flex()
-            .w(relative(0.54))
-            .min_w(px(440.))
-            .h_full()
+            .size_full()
+            .min_w(px(0.))
             .min_h(px(0.))
             .bg(colors.neutral_background_1)
-            .border_r_1()
-            .border_color(colors.neutral_stroke_2)
             .child(
                 v_flex().p_3().gap_2()
                     .child(
@@ -264,7 +270,16 @@ impl DesktopApp {
                                 .icon_element(upstream_icon(include_bytes!("../../../assets/icons/close.svg"), colors.neutral_foreground_1))
                                 .label("Clear").disabled(!has_mailbox).on_click(
                                 cx.listener(|this, _: &ClickEvent, window, cx| this.open_clear_dialog(window, cx)),
-                            )),
+                            ))
+                            .child(Button::new("messages-layout-toggle").small().subtle()
+                                .icon_element(upstream_icon(layout_icon, colors.neutral_foreground_1))
+                                .label(layout_label)
+                                .accessibility_label(layout_a11y)
+                                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                    this.split_vertical = !this.split_vertical;
+                                    save_split_vertical(this.split_vertical);
+                                    cx.notify();
+                                }))),
                     )
                     .child(
                         h_flex().gap_2().items_center()
@@ -290,6 +305,78 @@ impl DesktopApp {
                             .child(div().text_base().font_weight(FontWeight::SEMIBOLD).child("No messages"))
                             .child(div().text_sm().text_color(colors.neutral_foreground_3).child(if self.search_text.is_empty() { "Messages captured by the SMTP server will appear here." } else { "No messages match your search." }))
                             .into_any_element()
+                    } else if compact {
+                        let rows: Vec<AnyElement> = self.messages.results.iter().cloned().map(|m| {
+                            let subject = m.subject.clone().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "(no subject)".into());
+                            let from = m.from.clone().unwrap_or_default();
+                            let to = m.to.join(", ");
+                            let unread = m.is_unread;
+                            let selected = self.selected_message.as_deref() == Some(m.id.as_str());
+                            let attach_count = m.attachment_count;
+                            let warning_count = if m.warning_count > 0 {
+                                m.warning_count
+                            } else {
+                                m.analysis.get("warningCount").and_then(Value::as_i64).map(|v| v as i32)
+                                    .unwrap_or(if m.has_warnings { 1 } else { 0 })
+                            };
+                            let pending = m.analysis_status == "pending"
+                                || m.analysis.get("status").and_then(Value::as_str) == Some("pending");
+                            let mut icons = h_flex().gap_1().items_center();
+                            if attach_count > 0 {
+                                icons = icons.child(Icon::new(IconName::Attach).text_color(colors.neutral_foreground_2));
+                            }
+                            if pending {
+                                icons = icons.child(Spinner::new(format!("warn-pending-compact-{}", m.id)).small());
+                            } else if warning_count > 0 {
+                                let color = if m.is_spam == Some(true) { BadgeColor::Danger } else { BadgeColor::Warning };
+                                let trigger = h_flex().gap_1().items_center()
+                                    .child(Icon::new(IconName::Warning12Filled).text_color(warning_icon_color))
+                                    .child(Badge::new(format!("warn-compact-{}", m.id)).with_color(color).label(warning_count.to_string()).small());
+                                let tip_message = m.clone();
+                                icons = icons.child(
+                                    gpui_fluent_ui::base::HoverCard::new(format!("warn-tip-compact-{}", m.id))
+                                        .anchor(gpui_fluent_ui::Anchor::TopLeft)
+                                        .open_delay(std::time::Duration::from_millis(250))
+                                        .trigger(trigger)
+                                        .content(move |_, _, _| {
+                                            v_flex().id("warning-tooltip-content")
+                                                .w(px(360.)).p_3().gap_1()
+                                                .bg(colors.neutral_background_1)
+                                                .border_1().border_color(colors.neutral_stroke_2)
+                                                .rounded_md().shadow_md()
+                                                .child(warning_tooltip_body(&tip_message, colors))
+                                        }),
+                                );
+                            }
+                            let msg_id = m.id.clone();
+                            v_flex()
+                                .id(SharedString::from(format!("message-compact-{}", m.id)))
+                                .w_full().px_3().py_2().gap_1()
+                                .border_b_1().border_color(colors.neutral_stroke_2)
+                                .when(selected, |el| el.bg(colors.neutral_background_2))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                    this.open_message(msg_id.clone());
+                                    cx.notify();
+                                }))
+                                .child(
+                                    h_flex().w_full().items_center().gap_2()
+                                        .child(div().flex_1().min_w(px(0.)).text_ellipsis()
+                                            .when(unread, |el| el.font_weight(FontWeight::SEMIBOLD))
+                                            .child(from))
+                                        .child(div().flex_none().text_xs().text_color(colors.neutral_foreground_3).child(short_date(&m.received_date))),
+                                )
+                                .child(
+                                    h_flex().w_full().items_center().gap_2()
+                                        .child(div().flex_1().min_w(px(0.)).text_ellipsis()
+                                            .when(unread, |el| el.font_weight(FontWeight::SEMIBOLD))
+                                            .child(subject))
+                                        .child(icons),
+                                )
+                                .child(div().w_full().min_w(px(0.)).text_xs().text_color(colors.neutral_foreground_3).text_ellipsis().child(to))
+                                .into_any_element()
+                        }).collect();
+                        v_flex().id("messages-compact-list").size_full().min_h(px(0.)).overflow_y_scroll().children(rows).into_any_element()
                     } else {
                         messages_grid.into_any_element()
                     }),
@@ -310,8 +397,44 @@ impl DesktopApp {
             );
 
         let detail = self.render_detail(window, cx);
-
-        h_flex().size_full().min_h(px(0.)).items_stretch().child(left).child(v_flex().flex_1().min_w(px(0.)).h_full().min_h(px(0.)).bg(colors.neutral_background_1).child(detail)).into_any_element()
+        let detail_pane = v_flex().size_full().min_w(px(0.)).min_h(px(0.)).bg(colors.neutral_background_1).child(detail);
+        let pane_fraction = (self.message_list_pane_size / 100.0).clamp(0.10, 0.90);
+        let handle = split_drag_handle(split_vertical, colors.neutral_stroke_2);
+        let split = if split_vertical {
+            v_flex().size_full().min_h(px(0.))
+                .child(div().w_full().h(relative(pane_fraction)).min_h(px(0.)).child(left))
+                .child(handle)
+                .child(v_flex().flex_1().w_full().min_h(px(0.)).child(detail_pane))
+        } else {
+            h_flex().size_full().min_h(px(0.)).items_stretch()
+                .child(div().w(relative(pane_fraction)).min_w(px(0.)).h_full().child(left))
+                .child(handle)
+                .child(v_flex().flex_1().min_w(px(0.)).h_full().min_h(px(0.)).child(detail_pane))
+        };
+        split.id("messages-splitter")
+            .on_drag_move::<PanelResizeDrag>(cx.listener(move |this, event: &gpui_fluent_ui::DragMoveEvent<PanelResizeDrag>, _, cx| {
+                let vertical = this.split_vertical;
+                let (origin, size, position) = if vertical {
+                    (
+                        f32::from(event.bounds.origin.y),
+                        f32::from(event.bounds.size.height),
+                        f32::from(event.event.position.y),
+                    )
+                } else {
+                    (
+                        f32::from(event.bounds.origin.x),
+                        f32::from(event.bounds.size.width),
+                        f32::from(event.event.position.x),
+                    )
+                };
+                let percent = ((position - origin) / size.max(1.0) * 100.0).clamp(10., 90.);
+                if (this.message_list_pane_size - percent).abs() > 0.05 {
+                    this.message_list_pane_size = percent;
+                    save_panel_percent(MESSAGE_LIST_PANESIZE_KEY, percent);
+                    cx.notify();
+                }
+            }))
+            .into_any_element()
     }
 
     fn render_detail(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -481,16 +604,22 @@ impl DesktopApp {
                     browser_preview::hide();
                     empty_preview("This message does not have an HTML body.", colors.neutral_foreground_3)
                 } else if let Some(doc) = self.html_doc.clone() {
-                    // Compute the pane width using the same split contract as the
-                    // message split view (nav 220 when expanded, left pane max(440, 54%)).
+                    // Compute the detail pane size from the same split contract as
+                    // the message split view (saved percentage, current orientation).
                     let total_w = f32::from(window.viewport_size().width);
                     let total_h = f32::from(window.viewport_size().height);
                     let nav_w = if self.nav_collapsed { 0.0 } else { 220.0 };
-                    let shell_w = (total_w - nav_w).max(0.0);
-                    let left_w = (shell_w * 0.54).max(440.0);
-                    let detail_w = (shell_w - left_w).max(320.0);
-                    let preview_w = (detail_w - 32.0).max(240.0);
-                    let preview_min_h = (total_h - 270.0).max(220.0);
+                    let shell_w = (total_w - nav_w).max(1.0);
+                    let shell_h = (total_h - 48.0 - 9.0).max(1.0);
+                    let (preview_w, preview_min_h) = if self.split_vertical {
+                        let top_h = shell_h * self.message_list_pane_size / 100.0;
+                        let detail_h = (shell_h - top_h).max(120.0);
+                        ((shell_w - 32.0).max(240.0), (detail_h - 270.0).max(180.0))
+                    } else {
+                        let left_w = shell_w * self.message_list_pane_size / 100.0;
+                        let detail_w = (shell_w - left_w).max(240.0);
+                        ((detail_w - 32.0).max(240.0), (shell_h - 270.0).max(220.0))
+                    };
                     let supports_dark = doc.supports_dark_mode;
                     let dark_forced = self.preview_dark_forced(supports_dark);
 
@@ -704,33 +833,33 @@ impl DesktopApp {
     // ---------------------------------------------------------------------
     // Sessions
     // ---------------------------------------------------------------------
-    pub(crate) fn render_sessions(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn render_sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let colors = cx.fluent().colors;
         let row_count = self.sessions.results.len();
         let grid = DataGrid::new("sessions-grid", &self.session_grid)
             .accessibility_label("Sessions")
             .small()
-            .with_row_height(px(34.))
+            .with_row_height(px(68.))
             .columns([
-                DataGridColumn::new("started", "Started").with_width(px(136.)),
+                DataGridColumn::new("started", "Started").with_width(px(128.)),
                 DataGridColumn::new("client", "Client").with_width(px(150.)),
-                DataGridColumn::new("messages", "Messages").with_width(px(78.)),
-                DataGridColumn::new("size", "Size").with_width(px(64.)),
-                DataGridColumn::new("ended", "Ended").with_width(px(136.)),
-                DataGridColumn::new("status", "Status").with_width(px(80.)),
+                DataGridColumn::new("messages", "Messages").with_width(px(88.)),
+                DataGridColumn::new("size", "Size").with_width(px(72.)),
+                DataGridColumn::new("ended", "Ended").with_width(px(128.)),
+                DataGridColumn::new("status", "Status").with_width(px(88.)),
             ])
             .row_count(row_count)
             .cell(cx.processor(|this, cell: DataGridCell, _, _| {
                 let Some(s) = this.sessions.results.get(cell.row()).cloned() else { return cell.layout("").into_any_element(); };
                 match cell.column() {
-                    0 => cell.layout(short_date(&s.start_date)).into_any_element(),
+                    0 => clamped_cell(cell, short_date(&s.start_date)),
                     1 => {
                         let client = s.client_name.clone().filter(|c| !c.is_empty()).or(s.client_address.clone()).unwrap_or_else(|| "Unknown".into());
-                        cell.layout(client).into_any_element()
+                        clamped_cell(cell, client)
                     }
-                    2 => cell.layout(s.number_of_messages.to_string()).into_any_element(),
-                    3 => cell.layout(human_size(s.size)).into_any_element(),
-                    4 => cell.layout(s.end_date.as_deref().map(short_date).unwrap_or_else(|| "Active".into())).into_any_element(),
+                    2 => clamped_cell(cell, s.number_of_messages.to_string()),
+                    3 => clamped_cell(cell, human_size(s.size)),
+                    4 => clamped_cell(cell, s.end_date.as_deref().map(short_date).unwrap_or_else(|| "Active".into())),
                     _ => {
                         if s.terminated_with_error {
                             h_flex().child(Badge::new(format!("session-err-{}", cell.row())).label("Error").with_color(BadgeColor::Danger).small()).into_any_element()
@@ -749,14 +878,76 @@ impl DesktopApp {
                 }
             }));
 
-        let left = v_flex().w(relative(0.60)).min_w(px(500.)).h_full().min_h(px(0.)).bg(colors.neutral_background_1).border_r_1().border_color(colors.neutral_stroke_2)
+        let split_vertical = self.split_vertical;
+        let compact = split_pane_width(split_vertical, self.nav_collapsed, window, self.session_list_pane_size) < 700.0;
+        let layout_label = if split_vertical { "Left/right" } else { "Top/bottom" };
+        let layout_a11y = if split_vertical { "Switch to left/right layout" } else { "Switch to top/bottom layout" };
+        let layout_icon: &'static [u8] = if split_vertical {
+            include_bytes!("../../../assets/icons/layout-columns.svg").as_slice()
+        } else {
+            include_bytes!("../../../assets/icons/layout-rows.svg").as_slice()
+        };
+        let left = v_flex().size_full().min_w(px(0.)).min_h(px(0.)).bg(colors.neutral_background_1)
             .child(h_flex().p_3().gap_2().items_center().justify_between()
                 .child(div().text_base().font_weight(FontWeight::SEMIBOLD).child(format!("SMTP sessions ({})", self.sessions.row_count)))
-                .child(Button::new("sessions-refresh").small().subtle().icon(IconName::ArrowClockwise24).label("Refresh").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.refresh_sessions(cx)))))
+                .child(h_flex().gap_1().items_center()
+                    .child(Button::new("sessions-layout-toggle").small().subtle()
+                        .icon_element(upstream_icon(layout_icon, colors.neutral_foreground_1))
+                        .label(layout_label)
+                        .accessibility_label(layout_a11y)
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.split_vertical = !this.split_vertical;
+                            save_split_vertical(this.split_vertical);
+                            cx.notify();
+                        })))
+                    .child(Button::new("sessions-refresh").small().subtle().icon(IconName::ArrowClockwise24).label("Refresh").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.refresh_sessions(cx))))))
             .child(div().flex_1().min_h(px(0.)).px_2()
                 .when_some(self.sessions_error.clone(), |el, e| el.child(MessageBar::new("sessions-error", e).with_intent(MessageBarIntent::Error)))
                 .child(if row_count == 0 {
                     v_flex().size_full().items_center().justify_center().child(div().text_sm().text_color(colors.neutral_foreground_3).child("No SMTP sessions yet")).into_any_element()
+                } else if compact {
+                    let rows: Vec<AnyElement> = self.sessions.results.iter().cloned().map(|s| {
+                        let selected = self.selected_session.as_deref() == Some(s.id.as_str());
+                        let client = s.client_name.clone().filter(|c| !c.is_empty())
+                            .or(s.client_address.clone())
+                            .unwrap_or_else(|| "Unknown".into());
+                        let status: Option<AnyElement> = if s.terminated_with_error {
+                            Some(Badge::new(format!("session-compact-err-{}", s.id)).label("Error").with_color(BadgeColor::Danger).small().into_any_element())
+                        } else if s.has_warnings {
+                            Some(Badge::new(format!("session-compact-warn-{}", s.id)).label("Warnings").with_color(BadgeColor::Warning).small().into_any_element())
+                        } else {
+                            None
+                        };
+                        let started = short_date(&s.start_date);
+                        let ended = s.end_date.as_deref().map(short_date).unwrap_or_else(|| "Active".into());
+                        let summary = format!(
+                            "{} message{} • {}",
+                            s.number_of_messages,
+                            if s.number_of_messages == 1 { "" } else { "s" },
+                            human_size(s.size)
+                        );
+                        let session_id = s.id.clone();
+                        v_flex()
+                            .id(SharedString::from(format!("session-compact-{}", s.id)))
+                            .w_full().px_3().py_2().gap_1()
+                            .border_b_1().border_color(colors.neutral_stroke_2)
+                            .when(selected, |el| el.bg(colors.neutral_background_2))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                this.open_session(session_id.clone());
+                                cx.notify();
+                            }))
+                            .child(
+                                h_flex().w_full().items_center().gap_2()
+                                    .child(div().flex_1().min_w(px(0.)).text_ellipsis().font_weight(FontWeight::SEMIBOLD).child(client))
+                                    .children(status),
+                            )
+                            .child(div().w_full().min_w(px(0.)).text_xs().text_color(colors.neutral_foreground_3).text_ellipsis()
+                                .child(format!("Started {started} • Ended {ended}")))
+                            .child(div().w_full().min_w(px(0.)).text_xs().text_color(colors.neutral_foreground_3).text_ellipsis().child(summary))
+                            .into_any_element()
+                    }).collect();
+                    v_flex().id("sessions-compact-list").size_full().min_h(px(0.)).overflow_y_scroll().children(rows).into_any_element()
                 } else { grid.into_any_element() }));
 
         let right: AnyElement = if self.session_loading {
@@ -783,7 +974,44 @@ impl DesktopApp {
                 .into_any_element()
         };
 
-        h_flex().size_full().min_h(px(0.)).child(left).child(v_flex().flex_1().min_w(px(0.)).h_full().min_h(px(0.)).bg(colors.neutral_background_1).child(right)).into_any_element()
+        let right_pane = v_flex().size_full().min_w(px(0.)).min_h(px(0.)).bg(colors.neutral_background_1).child(right);
+        let pane_fraction = (self.session_list_pane_size / 100.0).clamp(0.10, 0.90);
+        let handle = split_drag_handle(split_vertical, colors.neutral_stroke_2);
+        let split = if split_vertical {
+            v_flex().size_full().min_h(px(0.))
+                .child(div().w_full().h(relative(pane_fraction)).min_h(px(0.)).child(left))
+                .child(handle)
+                .child(v_flex().flex_1().w_full().min_h(px(0.)).child(right_pane))
+        } else {
+            h_flex().size_full().min_h(px(0.)).items_stretch()
+                .child(div().w(relative(pane_fraction)).min_w(px(0.)).h_full().child(left))
+                .child(handle)
+                .child(v_flex().flex_1().min_w(px(0.)).h_full().min_h(px(0.)).child(right_pane))
+        };
+        split.id("sessions-splitter")
+            .on_drag_move::<PanelResizeDrag>(cx.listener(move |this, event: &gpui_fluent_ui::DragMoveEvent<PanelResizeDrag>, _, cx| {
+                let vertical = this.split_vertical;
+                let (origin, size, position) = if vertical {
+                    (
+                        f32::from(event.bounds.origin.y),
+                        f32::from(event.bounds.size.height),
+                        f32::from(event.event.position.y),
+                    )
+                } else {
+                    (
+                        f32::from(event.bounds.origin.x),
+                        f32::from(event.bounds.size.width),
+                        f32::from(event.event.position.x),
+                    )
+                };
+                let percent = ((position - origin) / size.max(1.0) * 100.0).clamp(10., 90.);
+                if (this.session_list_pane_size - percent).abs() > 0.05 {
+                    this.session_list_pane_size = percent;
+                    save_panel_percent(SESSION_LIST_PANESIZE_KEY, percent);
+                    cx.notify();
+                }
+            }))
+            .into_any_element()
     }
 
     // ---------------------------------------------------------------------
@@ -1217,6 +1445,49 @@ fn render_part_image(image: &html_preview::LoadedImage) -> AnyElement {
 
 fn empty_preview(msg: &'static str, muted: impl Into<gpui_fluent_ui::Hsla>) -> AnyElement {
     v_flex().p_8().items_center().justify_center().child(div().text_sm().text_color(muted).child(msg)).into_any_element()
+}
+
+fn clamped_cell(cell: DataGridCell, text: String) -> AnyElement {
+    if text.is_empty() {
+        return div().into_any_element();
+    }
+    let label = cell.text(text);
+    div()
+        .w_full()
+        .min_w(px(0.))
+        .text_ellipsis()
+        .line_clamp(3)
+        .child(label)
+        .into_any_element()
+}
+
+struct PanelResizeDrag;
+struct PanelResizeGhost;
+
+impl gpui_fluent_ui::Render for PanelResizeGhost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+fn split_drag_handle(vertical: bool, line: gpui_fluent_ui::Hsla) -> AnyElement {
+    let handle = if vertical {
+        v_flex().w_full().h(px(9.)).flex_none().items_center().justify_center().cursor_row_resize()
+            .child(div().w_full().h(px(1.)).bg(line))
+    } else {
+        h_flex().w(px(9.)).h_full().flex_none().items_center().justify_center().cursor_col_resize()
+            .child(div().w(px(1.)).h_full().bg(line))
+    };
+    handle.id("split-drag-handle")
+        .on_drag(PanelResizeDrag, |_, _, _, cx| cx.new(|_| PanelResizeGhost))
+        .into_any_element()
+}
+
+fn split_pane_width(vertical: bool, nav_collapsed: bool, window: &Window, percent: f32) -> f32 {
+    let viewport = window.viewport_size();
+    let nav_w = if nav_collapsed { 0.0 } else { 220.0 };
+    let shell_w = (f32::from(viewport.width) - nav_w).max(1.0);
+    if vertical { shell_w } else { shell_w * percent / 100.0 }
 }
 
 fn browser_preview_stage(
