@@ -455,6 +455,12 @@ def main():
                 gpui_status = error.code
             check("Temporary /gpui route is removed (404 parity with reference)", gpui_status == 404, f"status={gpui_status}")
 
+            # Create one SMTP session so the fresh-install getting started
+            # dialog is not shown for this established server.
+            rust_settings = get_server_settings(rust_url)
+            with smtplib.SMTP("127.0.0.1", int(rust_settings["port"]), timeout=10) as smtp:
+                smtp.quit()
+
             debug_port = free_port()
             edge = start_edge(debug_port, temp / "edge-profile")
             page = open_edge_target(debug_port, rust_url + "/")

@@ -41,7 +41,7 @@ js-sys = "0.3"
 tokio = { version = "1", default-features = false, features = ["sync"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
-web-sys = { version = "0.3", features = ["Window", "Document", "Request", "RequestInit", "Response", "Headers", "Storage", "Event", "EventTarget", "MessageEvent", "WebSocket", "Element", "HtmlElement", "HtmlIFrameElement", "HtmlInputElement", "File", "FileList", "Blob"] }
+web-sys = { version = "0.3", features = ["Window", "Document", "Request", "RequestInit", "Response", "Headers", "Storage", "Event", "EventTarget", "MessageEvent", "WebSocket", "Element", "HtmlElement", "HtmlIFrameElement", "HtmlInputElement", "File", "FileList", "Blob", "Notification", "NotificationOptions", "NotificationPermission"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [

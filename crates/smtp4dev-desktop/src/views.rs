@@ -1267,6 +1267,127 @@ impl DesktopApp {
             );
         dialog.into_any_element()
     }
+
+    pub(crate) fn render_getting_started_dialog(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let colors = cx.fluent().colors;
+        let dismiss_tx = self.tx.clone();
+        let smtp_port = self.server.get("port").and_then(Value::as_i64).unwrap_or(25);
+        let imap_port = self.server.get("imapPort").and_then(Value::as_i64).filter(|v| *v > 0);
+        let pop3_port = self.server.get("pop3Port").and_then(Value::as_i64).filter(|v| *v > 0);
+        let host = self.server.get("hostName").and_then(Value::as_str).filter(|s| !s.trim().is_empty()).unwrap_or("localhost").to_string();
+        let web_address = self.api.base_url()
+            .trim_start_matches("http://")
+            .trim_start_matches("https://")
+            .trim_end_matches('/')
+            .to_string();
+
+        let hero = h_flex().gap_4().items_center().p_4().rounded_lg()
+            .bg(colors.brand_background_2)
+            .border_1().border_color(colors.compound_brand_stroke)
+            .child(
+                div().w(px(168.)).h(px(68.)).flex_none().rounded_md()
+                    .bg(gpui_fluent_ui::rgba(0xffffffff))
+                    .items_center().justify_center()
+                    .child(img(super::app_logo()).w(px(152.)).h(px(58.))),
+            )
+            .child(
+                v_flex().gap_1().min_w(px(0.))
+                    .child(div().text_2xl().font_weight(FontWeight::BOLD).child("Your local inbox for email testing"))
+                    .child(div().text_sm().text_color(colors.neutral_foreground_2)
+                        .child("Capture email locally without sending it to real recipients. Point your app or mail client at the details below and messages will appear here instantly.")),
+            );
+
+        let info_card = |title: &'static str, value: String, hint: &'static str| {
+            v_flex().flex_1().min_w(px(170.)).gap_1().p_3().rounded_md()
+                .bg(colors.neutral_background_2)
+                .border_1().border_color(colors.neutral_stroke_2)
+                .child(div().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(colors.neutral_foreground_3).child(title))
+                .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).font_family(mono_font_family()).child(value))
+                .child(div().text_xs().text_color(colors.neutral_foreground_3).child(hint))
+                .into_any_element()
+        };
+        let mut connection_cards: Vec<AnyElement> = vec![
+            info_card("SMTP server", format!("{host}:{smtp_port}"), "Send mail here from your app"),
+            info_card("Web interface", web_address, "Open in your browser"),
+        ];
+        if let Some(port) = imap_port {
+            connection_cards.push(info_card("IMAP", format!("{host}:{port}"), "Optional mailbox access"));
+        }
+        if let Some(port) = pop3_port {
+            connection_cards.push(info_card("POP3", format!("{host}:{port}"), "Optional mailbox access"));
+        }
+
+        let docs_card = |id: &'static str, title: &'static str, description: &'static str, url: &'static str| {
+            let url = url.to_string();
+            div().id(id).flex_1().min_w(px(230.)).p_3().gap_1().rounded_md()
+                .bg(colors.neutral_background_1)
+                .border_1().border_color(colors.neutral_stroke_2)
+                .cursor_pointer()
+                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_url(&url)))
+                .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(title))
+                .child(div().text_xs().text_color(colors.neutral_foreground_2).child(description))
+                .child(div().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(colors.brand_foreground_link).child("Open guide →"))
+                .into_any_element()
+        };
+        let docs_cards = vec![
+            docs_card("getting-started-docs-windows", "Windows", "Winget, desktop app, standalone and Windows service", "https://smtp4dev.github.io/docs/installation/#how-to-install-smtp4dev-with-winget"),
+            docs_card("getting-started-docs-macos", "macOS", "Install with the .NET tool or a standalone release", "https://smtp4dev.github.io/docs/installation/#how-to-run-smtp4dev-as-a-dotnet-global-tool"),
+            docs_card("getting-started-docs-linux", "Linux", "Standalone binaries for x64 and ARM64", "https://smtp4dev.github.io/docs/installation/#downloading-from-github-releases"),
+            docs_card("getting-started-docs-docker", "Docker", "Run smtp4dev in a container with persistent storage", "https://smtp4dev.github.io/docs/installation/#how-to-run-smtp4dev-in-docker"),
+            docs_card("getting-started-docs-clients", "Apps & clients", "SMTP, IMAP and POP3 settings for your applications", "https://smtp4dev.github.io/docs/configuring-clients/"),
+            docs_card("getting-started-docs-configuration", "Configuration", "Options, environment variables and configuration files", "https://smtp4dev.github.io/docs/configuration/"),
+        ];
+
+        let body = v_flex().gap_3().min_w(px(0.))
+            .child(hero)
+            .child(
+                v_flex().gap_2()
+                    .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child("Connect your application"))
+                    .child(h_flex().gap_2().flex_wrap().items_stretch().children(connection_cards)),
+            )
+            .child(
+                v_flex().gap_2()
+                    .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child("Choose your platform"))
+                    .child(h_flex().gap_2().flex_wrap().items_stretch().children(docs_cards)),
+            )
+            .child(
+                h_flex().gap_2().items_center().p_3().rounded_md()
+                    .bg(colors.neutral_background_2)
+                    .border_1().border_color(colors.neutral_stroke_2)
+                    .child(Icon::new(IconName::Info).text_color(colors.brand_foreground_1))
+                    .child(div().flex_1().min_w(px(0.)).text_xs().text_color(colors.neutral_foreground_2)
+                        .child("Tip: send a message from your app to see it appear instantly. This getting started guide closes automatically when your first SMTP session starts.")),
+            );
+
+        let dialog = Dialog::new("getting-started-dialog", &self.getting_started_dialog)
+            .title("Getting started with smtp4dev")
+            .description("Everything you need to capture your first email.")
+            .with_max_width(px(880.))
+            .on_open_change(move |open, _, _| {
+                if !*open {
+                    let _ = dismiss_tx.send(Msg::GettingStartedDismissed);
+                }
+            })
+            .start_action(
+                Button::new("getting-started-docs").label("Documentation")
+                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
+                        cx.open_url("https://smtp4dev.github.io/docs/");
+                    })),
+            )
+            .action(
+                Button::new("getting-started-close").primary().label("Get started")
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        let handle = this.getting_started_dialog.clone();
+                        handle.close(window, cx);
+                        if !this.getting_started_seen {
+                            this.mark_getting_started_seen();
+                        }
+                        cx.notify();
+                    })),
+            )
+            .child(body);
+        dialog.into_any_element()
+    }
 }
 
 fn compose_field(label: &'static str, state: &Entity<InputState>) -> AnyElement {

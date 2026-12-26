@@ -56,6 +56,11 @@ pub(crate) enum Msg {
     ServerRunning(Result<Value, String>),
     ActionDone { ok: bool, title: String, body: String },
     ComposeAttachments(Vec<ComposeAttachment>),
+    FirstRunCheck { fresh: bool },
+    NewMessages { initial: bool, mailbox: String, result: Result<Vec<MessageSummary>, String> },
+    NotificationActivated,
+    NotificationClosed(u64),
+    GettingStartedDismissed,
 }
 
 #[derive(Clone, Debug)]
@@ -227,6 +232,21 @@ pub struct DesktopApp {
     pub pending_toast: Option<(bool, String, String)>,
     pub pending_open_message: Option<String>,
     pub pending_scroll_log_bottom: bool,
+    // Getting started (first-run) dialog
+    pub getting_started_dialog: DialogHandle,
+    pub getting_started_seen: bool,
+    pub pending_open_getting_started: bool,
+    pub pending_close_getting_started: bool,
+    // New-message notifications
+    pub notification_mailbox: String,
+    pub notification_initialized: bool,
+    pub notification_loading: bool,
+    pub notification_pending: bool,
+    pub notification_baseline_id: Option<String>,
+    pub notification_baseline_date: String,
+    pub notification_batch: Vec<MessageSummary>,
+    pub notification_seq: u64,
+    pub notification_active: bool,
 }
 
 #[derive(Clone)]
@@ -414,6 +434,19 @@ impl DesktopApp {
             pending_toast: None,
             pending_open_message: None,
             pending_scroll_log_bottom: false,
+            getting_started_dialog: DialogHandle::new(false),
+            getting_started_seen: load_local_pref("getting-started-seen").as_deref() == Some("1"),
+            pending_open_getting_started: false,
+            pending_close_getting_started: false,
+            notification_mailbox: String::new(),
+            notification_initialized: false,
+            notification_loading: false,
+            notification_pending: false,
+            notification_baseline_id: None,
+            notification_baseline_date: String::new(),
+            notification_batch: Vec::new(),
+            notification_seq: 0,
+            notification_active: false,
         };
 
         // Foreground pump for worker results. On GPUI Web, a result can arrive
@@ -457,6 +490,27 @@ impl DesktopApp {
             let folders = mailboxes_api.get_json::<Vec<String>>("/api/Messages/folders?mailboxName=Default").await.unwrap_or_default();
             Msg::Mailboxes { mailboxes, folders }
         });
+        if !app.getting_started_seen {
+            let first_api = api.clone();
+            spawn(tx.clone(), async move {
+                let sessions = first_api.get_json::<Paged<SessionSummary>>("/api/Sessions?page=1&pageSize=1").await.ok();
+                let messages = first_api.get_json::<Paged<MessageSummary>>("/api/Messages?mailboxName=Default&folderName=INBOX&page=1&pageSize=1&sortColumn=receivedDate&sortIsDescending=true").await.ok();
+                let fresh = match (sessions, messages) {
+                    (Some(s), Some(m)) => s.row_count == 0 && m.row_count == 0,
+                    _ => false,
+                };
+                Msg::FirstRunCheck { fresh }
+            });
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let response_tx = tx.clone();
+            cx.on_system_notification_response(move |response, _| {
+                if response.tag.as_ref() == NOTIFICATION_TAG {
+                    let _ = response_tx.send(Msg::NotificationActivated);
+                }
+            });
+        }
 
         // Live updates are driven exclusively by the notifications hub, like the
         // reference web UI. No periodic HTTP polling runs in either host.
@@ -542,6 +596,7 @@ impl DesktopApp {
                 self.refresh_all_mailbox_folders(cx);
                 self.refresh_messages(cx);
                 self.refresh_unread_counts(cx);
+                self.start_notification_tracking(cx);
             }
             Msg::UnreadCounts(res) => {
                 if let Ok(counts) = res {
@@ -599,26 +654,13 @@ impl DesktopApp {
                 self.messages_loading = false;
                 match res {
                     Ok(p) => {
-                        let top = p.results.first().map(|m| m.id.clone());
-                        let is_new_top = match (&self.last_top_id, &top) {
-                            (Some(old), Some(new)) => old != new,
-                            (None, Some(_)) => false,
-                            _ => false,
-                        };
-                        self.last_top_id = top.clone();
+                        self.last_top_id = p.results.first().map(|m| m.id.clone());
                         self.messages_error = None;
                         self.messages = p;
                         // Clamp an out-of-range page (for example after deleting the last item on it).
                         if self.messages.page_count > 0 && self.page > self.messages.page_count {
                             self.page = self.messages.page_count;
                             self.refresh_messages(cx);
-                        }
-                        if is_new_top && self.auto_view_new {
-                            if let Some(id) = top {
-                                if self.selected_message.is_none() {
-                                    self.open_message(id);
-                                }
-                            }
                         }
                     }
                     Err(e) => self.messages_error = Some(e),
@@ -696,6 +738,13 @@ impl DesktopApp {
             }
             Msg::HubEvent { target, args } => match target.as_str() {
                 "messageschanged" | "messagechanged" => {
+                    let mailbox = args.first().and_then(Value::as_str);
+                    if mailbox.is_none()
+                        || mailbox == Some("*")
+                        || mailbox == Some(self.notification_mailbox.as_str())
+                    {
+                        self.refresh_new_messages(cx);
+                    }
                     if self.nav == "messages" { self.refresh_messages(cx); }
                     self.refresh_unread_counts(cx);
                 }
@@ -721,8 +770,13 @@ impl DesktopApp {
                         }
                     }
                 }
-                "sessionschanged" | "sessionchanged" => {
+                "sessionschanged" | "sessionchanged" | "sessionupdated" => {
+                    if !self.getting_started_seen || self.getting_started_dialog.is_open() {
+                        self.mark_getting_started_seen();
+                        self.pending_close_getting_started = true;
+                    }
                     if self.nav == "sessions" { self.refresh_sessions(cx); }
+                    cx.notify();
                 }
                 "folderschanged" => {
                     let mailbox = args.first().and_then(Value::as_str);
@@ -819,6 +873,87 @@ impl DesktopApp {
             Msg::ComposeAttachments(items) => {
                 self.compose_attachments.extend(items);
             }
+            Msg::FirstRunCheck { fresh } => {
+                if !self.getting_started_seen && fresh {
+                    self.pending_open_getting_started = true;
+                } else if !self.getting_started_seen {
+                    self.mark_getting_started_seen();
+                }
+            }
+            Msg::NewMessages { initial, mailbox, result } => {
+                if mailbox != self.notification_mailbox {
+                    cx.notify();
+                    return;
+                }
+                self.notification_loading = false;
+                match result {
+                    Ok(messages) => {
+                        if initial {
+                            self.notification_initialized = true;
+                            if let Some(first) = messages.first() {
+                                self.notification_baseline_id = Some(first.id.clone());
+                                self.notification_baseline_date = first.received_date.clone();
+                            }
+                        } else if self.notification_initialized {
+                            let baseline_date = self.notification_baseline_date.clone();
+                            let baseline_id = self.notification_baseline_id.clone();
+                            let new_messages: Vec<MessageSummary> = messages
+                                .into_iter()
+                                .filter(|m| {
+                                    if baseline_date.is_empty() {
+                                        true
+                                    } else {
+                                        m.received_date > baseline_date
+                                            || (m.received_date == baseline_date && Some(&m.id) != baseline_id.as_ref())
+                                    }
+                                })
+                                .collect();
+                            if !new_messages.is_empty() {
+                                if let Some(first) = new_messages.first() {
+                                    self.notification_baseline_id = Some(first.id.clone());
+                                    self.notification_baseline_date = first.received_date.clone();
+                                }
+                                self.notify_new_messages(new_messages, cx);
+                            }
+                        }
+                    }
+                    Err(_) if initial => {
+                        self.notification_initialized = false;
+                    }
+                    Err(_) => {}
+                }
+                if self.notification_pending {
+                    self.notification_pending = false;
+                    if self.notification_initialized {
+                        self.refresh_new_messages(cx);
+                    } else {
+                        self.start_notification_tracking(cx);
+                    }
+                }
+            }
+            Msg::NotificationActivated => {
+                if let Some(latest) = self.notification_batch.first().cloned() {
+                    self.nav = "messages".into();
+                    if self.selected_folder != "INBOX" {
+                        self.selected_folder = "INBOX".into();
+                        self.refresh_mailbox_folders(self.selected_mailbox.clone(), cx);
+                    }
+                    self.open_message(latest.id);
+                }
+                self.notification_batch.clear();
+                self.notification_active = false;
+            }
+            Msg::NotificationClosed(seq) => {
+                if seq == self.notification_seq {
+                    self.notification_batch.clear();
+                    self.notification_active = false;
+                }
+            }
+            Msg::GettingStartedDismissed => {
+                if !self.getting_started_seen {
+                    self.mark_getting_started_seen();
+                }
+            }
         }
         cx.notify();
     }
@@ -900,6 +1035,7 @@ impl DesktopApp {
             || self.relay_dialog.is_open()
             || self.clear_dialog.is_open()
             || self.expr_dialog.is_open()
+            || self.getting_started_dialog.is_open()
     }
 
     /// Cached standalone HTML document for the real browser preview surface.
@@ -1029,6 +1165,163 @@ impl DesktopApp {
             Msg::Messages(api.get_json::<Paged<MessageSummary>>(&url).await.map_err(|e| e.to_string()))
         });
         cx.notify();
+    }
+
+    pub(crate) fn mark_getting_started_seen(&mut self) {
+        if !self.getting_started_seen {
+            self.getting_started_seen = true;
+            save_local_pref("getting-started-seen", "1");
+        }
+    }
+
+    pub(crate) fn start_notification_tracking(&mut self, cx: &mut Context<Self>) {
+        let mailbox = if self.selected_mailbox.is_empty() { "Default".to_string() } else { self.selected_mailbox.clone() };
+        if self.notification_mailbox == mailbox && (self.notification_initialized || self.notification_loading) {
+            return;
+        }
+        self.notification_mailbox = mailbox.clone();
+        self.notification_initialized = false;
+        self.notification_loading = true;
+        self.notification_pending = false;
+        self.notification_baseline_id = None;
+        self.notification_baseline_date.clear();
+        self.notification_batch.clear();
+        self.notification_active = false;
+        #[cfg(target_arch = "wasm32")]
+        request_browser_notification_permission();
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        let mb = mailbox.clone();
+        spawn(tx, async move {
+            let url = format!("/api/Messages/new?mailboxName={}&pageSize=50", encode(&mb));
+            let result = api.get_json::<Vec<MessageSummary>>(&url).await.map_err(|e| e.to_string());
+            Msg::NewMessages { initial: true, mailbox: mb, result }
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn refresh_new_messages(&mut self, cx: &mut Context<Self>) {
+        let mailbox = if self.selected_mailbox.is_empty() { "Default".to_string() } else { self.selected_mailbox.clone() };
+        if self.notification_mailbox != mailbox {
+            self.start_notification_tracking(cx);
+            return;
+        }
+        if !self.notification_initialized {
+            if self.notification_loading {
+                self.notification_pending = true;
+            } else {
+                self.start_notification_tracking(cx);
+            }
+            return;
+        }
+        if self.notification_loading {
+            self.notification_pending = true;
+            return;
+        }
+        self.notification_loading = true;
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        let mb = mailbox.clone();
+        let last_seen = self.notification_baseline_id.clone().unwrap_or_default();
+        spawn(tx, async move {
+            let url = format!(
+                "/api/Messages/new?mailboxName={}&lastSeenMessageId={}&pageSize=50",
+                encode(&mb), encode(&last_seen)
+            );
+            let result = api.get_json::<Vec<MessageSummary>>(&url).await.map_err(|e| e.to_string());
+            Msg::NewMessages { initial: false, mailbox: mb, result }
+        });
+        cx.notify();
+    }
+
+    fn notify_new_messages(&mut self, messages: Vec<MessageSummary>, cx: &mut Context<Self>) {
+        for message in messages.into_iter().rev() {
+            if !self.notification_batch.iter().any(|m| m.id == message.id) {
+                self.notification_batch.insert(0, message);
+            }
+        }
+        if self.notification_batch.is_empty() {
+            return;
+        }
+        let count = self.notification_batch.len();
+        let title = format!("smtp4dev: {count} new message(s) received.");
+        let mut lines: Vec<String> = self
+            .notification_batch
+            .iter()
+            .take(5)
+            .map(|m| format!("From: {} - {}", m.from.clone().unwrap_or_default(), m.subject.clone().unwrap_or_default()))
+            .collect();
+        if count > 5 {
+            lines.push("...".into());
+        }
+        let body = lines.join("\n");
+        self.notification_seq = self.notification_seq.wrapping_add(1);
+        let seq = self.notification_seq;
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.show_browser_notification(&title, &body, seq);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            cx.show_system_notification(gpui_fluent_ui::SystemNotification {
+                tag: NOTIFICATION_TAG.into(),
+                title: title.into(),
+                body: body.into(),
+                actions: Vec::new(),
+            });
+            let timer_tx = self.tx.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(10));
+                let _ = timer_tx.send(Msg::NotificationClosed(seq));
+            });
+        }
+        if self.auto_view_new {
+            if let Some(latest) = self.notification_batch.first().cloned() {
+                self.nav = "messages".into();
+                if self.selected_folder != "INBOX" {
+                    self.selected_folder = "INBOX".into();
+                    self.refresh_mailbox_folders(self.selected_mailbox.clone(), cx);
+                }
+                self.open_message(latest.id);
+            }
+        }
+        cx.notify();
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn show_browser_notification(&mut self, title: &str, body: &str, seq: u64) {
+        use wasm_bindgen::JsCast as _;
+        if web_sys::Notification::permission() != web_sys::NotificationPermission::Granted {
+            return;
+        }
+        let options = web_sys::NotificationOptions::new();
+        options.set_body(body);
+        options.set_tag("newmessages");
+        options.set_silent(Some(self.notification_active));
+        let Ok(notification) = web_sys::Notification::new_with_options(title, &options) else {
+            return;
+        };
+        self.notification_active = true;
+        CURRENT_NOTIFICATION.with(|current| {
+            *current.borrow_mut() = Some(notification.clone());
+        });
+        let click_tx = self.tx.clone();
+        let click = wasm_bindgen::closure::Closure::once_into_js(move |_: web_sys::Event| {
+            let _ = click_tx.send(Msg::NotificationActivated);
+        });
+        notification.set_onclick(Some(click.unchecked_ref()));
+        let close_tx = self.tx.clone();
+        let close = wasm_bindgen::closure::Closure::once_into_js(move |_: web_sys::Event| {
+            let _ = close_tx.send(Msg::NotificationClosed(seq));
+        });
+        notification.set_onclose(Some(close.unchecked_ref()));
+        let timeout_notification = notification.clone();
+        let timeout = wasm_bindgen::closure::Closure::once_into_js(move || {
+            timeout_notification.close();
+        });
+        if let Some(window) = web_sys::window() {
+            let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(timeout.unchecked_ref(), 10_000);
+        }
     }
 
     pub(crate) fn open_message(&mut self, id: String) {
@@ -1635,6 +1928,18 @@ impl DesktopApp {
     // Pending UI synchronisation (needs a Window)
     // ---------------------------------------------------------------------
     pub(crate) fn apply_pending(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pending_close_getting_started {
+            self.pending_close_getting_started = false;
+            if self.getting_started_dialog.is_open() {
+                self.getting_started_dialog.close(window, cx);
+            }
+        }
+        if self.pending_open_getting_started {
+            self.pending_open_getting_started = false;
+            if !self.getting_started_seen && !self.getting_started_dialog.is_open() {
+                self.getting_started_dialog.open(window, cx);
+            }
+        }
         if let Some(v) = self.pending_settings.take() {
             settings::fill_settings_inputs(self, &v, window, cx);
         }
@@ -1676,6 +1981,7 @@ impl DesktopApp {
                     self.refresh_mailbox_folders(mailbox.to_string(), cx);
                 }
                 self.refresh_messages(cx);
+                self.start_notification_tracking(cx);
                 cx.notify();
                 return;
             }
@@ -1972,6 +2278,7 @@ impl DesktopApp {
             .child(self.render_relay_dialog(cx))
             .child(self.render_clear_dialog(cx))
             .child(self.render_expression_dialog(cx))
+            .child(self.render_getting_started_dialog(cx))
             .child(Toaster::new(&self.toaster))
     }
 }
@@ -1996,7 +2303,7 @@ pub(crate) fn upstream_icon(data: &'static [u8], color: Hsla) -> impl IntoElemen
         .text_color(color)
 }
 
-fn app_logo() -> std::sync::Arc<gpui_fluent_ui::RenderImage> {
+pub(crate) fn app_logo() -> std::sync::Arc<gpui_fluent_ui::RenderImage> {
     static LOGO: std::sync::OnceLock<std::sync::Arc<gpui_fluent_ui::RenderImage>> =
         std::sync::OnceLock::new();
     LOGO.get_or_init(|| {
@@ -2365,6 +2672,20 @@ mod signalr_frame_tests {
 // ---------------------------------------------------------------------------
 // List/detail split preferences (reference localStorage keys)
 // ---------------------------------------------------------------------------
+
+pub(crate) const NOTIFICATION_TAG: &str = "smtp4dev-newmessages";
+#[cfg(target_arch = "wasm32")]
+thread_local! {
+    static CURRENT_NOTIFICATION: std::cell::RefCell<Option<web_sys::Notification>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(target_arch = "wasm32")]
+fn request_browser_notification_permission() {
+    if web_sys::Notification::permission() == web_sys::NotificationPermission::Default {
+        let _ = web_sys::Notification::request_permission();
+    }
+}
 
 pub(crate) const MESSAGE_LIST_PANESIZE_KEY: &str = "messagelist-panelsize";
 pub(crate) const SESSION_LIST_PANESIZE_KEY: &str = "sessionlist-panelsize";

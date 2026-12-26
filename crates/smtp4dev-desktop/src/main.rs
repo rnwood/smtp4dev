@@ -48,6 +48,7 @@ fn main() {
                 cx.quit();
                 return;
             }
+            cx.set_app_identity("Rnwood.Smtp4dev", "smtp4dev");
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
                     cx.quit();
