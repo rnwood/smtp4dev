@@ -482,10 +482,11 @@ impl DesktopApp {
                     empty_preview("This message does not have an HTML body.", colors.neutral_foreground_3)
                 } else if let Some(doc) = self.html_doc.clone() {
                     // Compute the pane width using the same split contract as the
-                    // message split view (nav 220, left pane max(440, 54%)).
+                    // message split view (nav 220 when expanded, left pane max(440, 54%)).
                     let total_w = f32::from(window.viewport_size().width);
                     let total_h = f32::from(window.viewport_size().height);
-                    let shell_w = (total_w - 220.0).max(0.0);
+                    let nav_w = if self.nav_collapsed { 0.0 } else { 220.0 };
+                    let shell_w = (total_w - nav_w).max(0.0);
                     let left_w = (shell_w * 0.54).max(440.0);
                     let detail_w = (shell_w - left_w).max(320.0);
                     let preview_w = (detail_w - 32.0).max(240.0);

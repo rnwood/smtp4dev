@@ -19,7 +19,7 @@ use gpui_fluent_ui::base::{h_flex, v_flex};
 use gpui_fluent_ui::component::{
     Badge, BadgeColor, Button, DataGridCell, DataGridColumn, DataGridRowActivation,
     DataGridSort, DataGridSortDirection, DataGridState, Dialog, DialogHandle, DropdownState, Icon, Input,
-    InputState, ListboxOption, MessageBar, MessageBarIntent, Nav, NavCategory, NavDivider,
+    InputState, ListboxOption, Menu, MenuItem, MessageBar, MessageBarIntent, Nav, NavCategory, NavDivider,
     NavEntry, NavItem, NavSectionHeader, NavSubItem, ProgressBar, ProgressBarColor, SearchBox, Select,
     Sizable as _, Spinner, Switch,
     Tab, TabList, Textarea, TextareaState, TitleBar, Toast, ToastIntent, Toaster, ToasterState,
@@ -92,6 +92,7 @@ pub struct DesktopApp {
     pub grid: Entity<DataGridState>,
     pub session_grid: Entity<DataGridState>,
     pub nav: SharedString,
+    pub nav_collapsed: bool,
     pub hub_connected: bool,
     pub version: VersionInfo,
     pub server: Value,
@@ -282,6 +283,7 @@ impl DesktopApp {
             grid: cx.new(DataGridState::new),
             session_grid: cx.new(DataGridState::new),
             nav: "messages".into(),
+            nav_collapsed: false,
             hub_connected: false,
             version: VersionInfo::default(),
             server: Value::Null,
@@ -1778,7 +1780,46 @@ impl DesktopApp {
         };
         let dark_mode = self.client_dark_mode.as_ref() == "dark";
         let theme_icon = if dark_mode { IconName::WeatherSunny } else { IconName::WeatherMoon };
+        let nav_toggle_icon = if self.nav_collapsed { IconName::ChevronRight } else { IconName::ChevronLeft };
+        let nav_toggle_label = if self.nav_collapsed { "Expand navigation" } else { "Collapse navigation" };
+        let api_url = format!("{}/api", self.api.base_url().trim_end_matches('/'));
+        let help_url = "https://github.com/smtp4dev/smtp4dev/blob/master/docs/README.md".to_string();
+        let issues_url = "https://github.com/smtp4dev/smtp4dev/issues".to_string();
+        let more_menu = Menu::new("header-more-menu")
+            .trigger(
+                Button::new("header-more")
+                    .small()
+                    .subtle()
+                    .icon(IconName::MoreHorizontal)
+                    .accessibility_label("More"),
+            )
+            .item(
+                MenuItem::new("menu-api", "API")
+                    .icon(Icon::from_path("upstream-icons/connection.svg").with_color(colors.neutral_foreground_1))
+                    .on_click(move |_, _, cx| cx.open_url(&api_url)),
+            )
+            .item(
+                MenuItem::new("menu-help", "Help")
+                    .icon(Icon::from_path("upstream-icons/question-filled.svg").with_color(colors.neutral_foreground_1))
+                    .on_click(move |_, _, cx| cx.open_url(&help_url)),
+            )
+            .item(
+                MenuItem::new("menu-issues", "Issues")
+                    .icon(Icon::from_path("upstream-icons/service.svg").with_color(colors.neutral_foreground_1))
+                    .on_click(move |_, _, cx| cx.open_url(&issues_url)),
+            );
         let title_children = h_flex().gap_2().items_center()
+            .child(
+                Button::new("nav-toggle")
+                    .small()
+                    .subtle()
+                    .icon(nav_toggle_icon)
+                    .accessibility_label(nav_toggle_label)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.nav_collapsed = !this.nav_collapsed;
+                        cx.notify();
+                    })),
+            )
             .child(
                 div()
                     .w(px(112.))
@@ -1796,7 +1837,8 @@ impl DesktopApp {
                 cx.notify();
             })))
             .when_some(hub_status, |el, badge| el.child(badge))
-            .child(server_status);
+            .child(server_status)
+            .child(more_menu);
 
         let nav_icon_color = colors.neutral_foreground_1;
         let section_label = |label: &'static str| {
@@ -1915,17 +1957,17 @@ impl DesktopApp {
             _ => self.render_messages(window, cx).into_any_element(),
         };
 
+        let mut body = h_flex().flex_1().min_h(px(0.));
+        if !self.nav_collapsed {
+            body = body.child(nav);
+        }
         v_flex()
             .size_full()
             .bg(colors.neutral_background_2)
             .text_color(colors.neutral_foreground_1)
             .child(TitleBar::new().tall().child(title_children))
             .child(
-                h_flex()
-                    .flex_1()
-                    .min_h(px(0.))
-                    .child(nav)
-                    .child(v_flex().flex_1().min_w(px(0.)).h_full().min_h(px(0.)).child(content)),
+                body.child(v_flex().flex_1().min_w(px(0.)).h_full().min_h(px(0.)).child(content)),
             )
             .child(self.render_compose_dialog(cx))
             .child(self.render_relay_dialog(cx))
