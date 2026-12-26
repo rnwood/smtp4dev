@@ -83,53 +83,6 @@ impl DesktopApp {
     // ---------------------------------------------------------------------
     pub(crate) fn render_messages(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let colors = cx.fluent().colors;
-        let mut mailbox_options: Vec<ListboxOption> = self
-            .mailboxes
-            .iter()
-            .filter_map(|m| m.name.clone())
-            .map(|n| ListboxOption::new(n.clone(), n))
-            .collect();
-        if mailbox_options.is_empty() {
-            mailbox_options.push(ListboxOption::new("Default", "Default"));
-        }
-        let mut folder_options: Vec<ListboxOption> = self.folders.iter().map(|f| ListboxOption::new(f.clone(), f.clone())).collect();
-        if folder_options.is_empty() {
-            folder_options.push(ListboxOption::new("INBOX", "INBOX"));
-        }
-        let folder_list_for_select = folder_options.clone();
-        let mailbox_values: Vec<String> = mailbox_options.iter().map(|o| o.value().to_string()).collect();
-        let folder_values: Vec<String> = folder_list_for_select.iter().map(|o| o.value().to_string()).collect();
-
-        let mailbox_select = Select::new("mailbox-select", &self.mailbox_select)
-            .accessibility_label("Mailbox")
-            .small()
-            .w(px(150.))
-            .options(mailbox_options)
-            .selected_value(self.selected_mailbox.clone())
-            .on_change(cx.listener(move |this, value: &SharedString, _, cx| {
-                this.selected_mailbox = value.to_string();
-                this.page = 1;
-                this.selected_message = None;
-                this.detail = None;
-                this.refresh_folders(cx);
-                this.refresh_messages(cx);
-            }));
-
-        let folder_select = Select::new("folder-select", &self.folder_select)
-            .accessibility_label("Folder")
-            .small()
-            .w(px(150.))
-            .options(folder_list_for_select)
-            .selected_value(self.selected_folder.clone())
-            .on_change(cx.listener(move |this, value: &SharedString, _, cx| {
-                this.selected_folder = value.to_string();
-                this.page = 1;
-                this.selected_message = None;
-                this.detail = None;
-                this.refresh_messages(cx);
-            }));
-        let _ = (mailbox_values, folder_values);
-
         let sort_dir = if self.sort_desc { DataGridSortDirection::Descending } else { DataGridSortDirection::Ascending };
         let row_count = self.messages.results.len();
         let warning_icon_color = colors.status_warning_foreground_1;
@@ -315,8 +268,6 @@ impl DesktopApp {
                     )
                     .child(
                         h_flex().gap_2().items_center()
-                            .child(h_flex().gap_1().items_center().child(Icon::new(IconName::Folder)).child(mailbox_select))
-                            .child(h_flex().gap_1().items_center().child(Icon::new(IconName::Document)).child(folder_select))
                             .child(SearchBox::new(&self.search).accessibility_label("Search messages").small().flex_1().on_change(
                                 cx.listener(|this, text: &SharedString, _, cx| {
                                     if this.search_text == text.as_ref() { return; }
