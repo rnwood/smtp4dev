@@ -538,10 +538,19 @@ impl DesktopApp {
                             this.preview_zoom = value.clone();
                             cx.notify();
                         }));
-                    let mut toolbar = h_flex().gap_2().items_center().flex_wrap().w_full()
-                        .child(viewport_select)
-                        .child(scheme_select)
+                    let viewport_control = h_flex().items_center().gap_1()
+                        .child(upstream_icon(include_bytes!("../../../assets/icons/monitor.svg"), colors.neutral_foreground_2))
+                        .child(viewport_select);
+                    let scheme_control = h_flex().items_center().gap_1()
+                        .child(Icon::new(IconName::DarkTheme).text_color(colors.neutral_foreground_2))
+                        .child(scheme_select);
+                    let zoom_control = h_flex().items_center().gap_1()
+                        .child(upstream_icon(include_bytes!("../../../assets/icons/zoom-out.svg"), colors.neutral_foreground_2))
                         .child(zoom_select);
+                    let mut toolbar = h_flex().gap_2().items_center().flex_wrap().w_full()
+                        .child(viewport_control)
+                        .child(scheme_control)
+                        .child(zoom_control);
                     if dark_forced {
                         toolbar = toolbar.child(div().text_xs().font_weight(FontWeight::SEMIBOLD).child("Dark mode forced"));
                     }

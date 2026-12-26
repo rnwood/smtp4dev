@@ -47,6 +47,7 @@ impl gpui_fluent_ui::AssetSource for AppAssets {
                 "upload.svg" => Some(include_bytes!("../../../assets/icons/upload.svg")),
                 "view.svg" => Some(include_bytes!("../../../assets/icons/view.svg")),
                 "warning.svg" => Some(include_bytes!("../../../assets/icons/warning.svg")),
+                "zoom-out.svg" => Some(include_bytes!("../../../assets/icons/zoom-out.svg")),
                 _ => None,
             };
             return match bytes {
@@ -67,6 +68,7 @@ impl gpui_fluent_ui::AssetSource for AppAssets {
                 "info-filled.svg", "memo.svg", "message-box.svg", "message.svg", "monitor.svg",
                 "moon.svg", "more.svg", "question-filled.svg", "refresh.svg", "search.svg",
                 "service.svg", "setting.svg", "sunny.svg", "upload.svg", "view.svg", "warning.svg",
+                "zoom-out.svg",
             ];
             return Ok(names.iter()
                 .map(|n| format!("upstream-icons/{n}"))
