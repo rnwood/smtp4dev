@@ -13,10 +13,98 @@ use tokio_rustls::client::TlsStream;
 use tokio_rustls::TlsConnector;
 use uuid::Uuid;
 
+const RELAY_IO_TIMEOUT: Duration = Duration::from_secs(30);
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RelayedRecipient {
     pub email: String,
     pub relay_date: chrono::DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutgoingAddress {
+    pub formatted: String,
+    pub address: String,
+}
+
+/// Reject CR/LF/control characters in values that are emitted as MIME headers
+/// or SMTP envelope paths. This is the guard against header and SMTP command
+/// injection from API query/form parameters and script results.
+pub fn validate_single_line(value: &str, what: &str) -> Result<()> {
+    if value.chars().any(|c| c == '\r' || c == '\n' || c == '\0' || (c.is_control() && c != '\t')) {
+        bail!("Invalid {what}: contains a line break or control character");
+    }
+    Ok(())
+}
+
+pub fn sanitize_header_value(value: &str) -> String {
+    value
+        .chars()
+        .map(|c| if c == '\r' || c == '\n' || c == '\0' || (c.is_control() && c != '\t') { ' ' } else { c })
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+pub fn validate_envelope_address(address: &str) -> Result<()> {
+    let address = address.trim();
+    if address.is_empty() {
+        bail!("Invalid email address: empty address");
+    }
+    if address.chars().any(|c| c.is_control() || c.is_whitespace() || matches!(c, '<' | '>' | ',' | ';' | '"')) {
+        bail!("Invalid email address: {address}");
+    }
+    Ok(())
+}
+
+fn format_single_address(info: &mailparse::SingleInfo) -> String {
+    let name = sanitize_header_value(info.display_name.as_deref().unwrap_or("").trim());
+    let addr = crate::mime::decode_punycode(info.addr.trim());
+    if name.is_empty() {
+        addr
+    } else {
+        let escaped = name.replace('\\', "\\\\").replace('"', "\\\"");
+        format!("\"{escaped}\" <{addr}>")
+    }
+}
+
+fn push_parsed_address(out: &mut Vec<OutgoingAddress>, info: &mailparse::SingleInfo) -> Result<()> {
+    validate_single_line(info.addr.as_str(), "email address")?;
+    validate_single_line(info.display_name.as_deref().unwrap_or(""), "display name")?;
+    validate_envelope_address(info.addr.trim())?;
+    out.push(OutgoingAddress {
+        formatted: format_single_address(info),
+        address: info.addr.trim().to_string(),
+    });
+    Ok(())
+}
+
+pub fn parse_outgoing_addresses(raw: &str) -> Result<Vec<OutgoingAddress>> {
+    if raw.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    validate_single_line(raw, "address list")?;
+    let list = mailparse::addrparse(raw.trim()).map_err(|e| anyhow!("Invalid email address list: {e}"))?;
+    let mut out = Vec::new();
+    for addr in list.iter() {
+        match addr {
+            mailparse::MailAddr::Single(info) => push_parsed_address(&mut out, info)?,
+            mailparse::MailAddr::Group(group) => {
+                for info in &group.addrs {
+                    push_parsed_address(&mut out, info)?;
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+pub fn parse_outgoing_address(raw: &str) -> Result<OutgoingAddress> {
+    let mut list = parse_outgoing_addresses(raw)?;
+    if list.len() != 1 {
+        bail!("Invalid email address: expected exactly one address");
+    }
+    Ok(list.remove(0))
 }
 
 enum RelayStream {
@@ -30,8 +118,8 @@ impl RelayStream {
         loop {
             let mut b = [0u8; 1];
             let n = match self {
-                RelayStream::Plain(s) => s.read(&mut b).await?,
-                RelayStream::Tls(s) => s.read(&mut b).await?,
+                RelayStream::Plain(s) => tokio::time::timeout(RELAY_IO_TIMEOUT, s.read(&mut b)).await.map_err(|_| anyhow!("Timed out reading from relay server"))??,
+                RelayStream::Tls(s) => tokio::time::timeout(RELAY_IO_TIMEOUT, s.read(&mut b)).await.map_err(|_| anyhow!("Timed out reading from relay server"))??,
             };
             if n == 0 {
                 if buf.is_empty() { bail!("Connection closed by relay server"); }
@@ -45,8 +133,8 @@ impl RelayStream {
 
     async fn write_all(&mut self, data: &[u8]) -> Result<()> {
         match self {
-            RelayStream::Plain(s) => s.write_all(data).await?,
-            RelayStream::Tls(s) => s.write_all(data).await?,
+            RelayStream::Plain(s) => tokio::time::timeout(RELAY_IO_TIMEOUT, s.write_all(data)).await.map_err(|_| anyhow!("Timed out writing to relay server"))??,
+            RelayStream::Tls(s) => tokio::time::timeout(RELAY_IO_TIMEOUT, s.write_all(data)).await.map_err(|_| anyhow!("Timed out writing to relay server"))??,
         }
         Ok(())
     }
@@ -72,11 +160,40 @@ async fn command(stream: &mut RelayStream, cmd: &str, expected: &[u16]) -> Resul
     Ok(line)
 }
 
-async fn upgrade_tls(stream: RelayStream, hostname: &str) -> Result<RelayStream> {
+fn normalize_cipher_suite_name(name: &str) -> String {
+    let mut normalized = name.trim().to_ascii_uppercase().replace('-', "_");
+    if let Some(rest) = normalized.strip_prefix("TLS13_") {
+        normalized = format!("TLS_{rest}");
+    }
+    normalized
+}
+
+async fn upgrade_tls(stream: RelayStream, hostname: &str, options: &RelayOptions) -> Result<RelayStream> {
     let RelayStream::Plain(tcp) = stream else { bail!("Connection is already TLS"); };
     let mut roots = RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    let config = rustls::ClientConfig::builder().with_root_certificates(roots).with_no_client_auth();
+    let provider = rustls::crypto::ring::default_provider();
+    let provider = if options.ssl_cipher_suites_policy.is_empty() {
+        provider
+    } else {
+        let wanted: Vec<String> = options.ssl_cipher_suites_policy.iter().map(|s| normalize_cipher_suite_name(s)).collect();
+        let suites: Vec<_> = provider
+            .cipher_suites
+            .iter()
+            .copied()
+            .filter(|suite| wanted.iter().any(|name| name == &normalize_cipher_suite_name(&format!("{:?}", suite.suite()))))
+            .collect();
+        if suites.is_empty() {
+            bail!("No supported relay TLS cipher suites matched RelayOptions.SslCipherSuitesPolicy");
+        }
+        rustls::crypto::CryptoProvider { cipher_suites: suites, ..provider }
+    };
+    // Note: rustls 0.23/webpki verifies the certificate chain but does not perform
+    // online CRL/OCSP fetching, so CheckCertificateRevocation is currently a no-op.
+    let config = rustls::ClientConfig::builder_with_provider(Arc::new(provider))
+        .with_safe_default_protocol_versions()?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
     let connector = TlsConnector::from(Arc::new(config));
     let server_name = ServerName::try_from(hostname.to_string()).map_err(|_| anyhow!("Invalid relay server name '{hostname}'"))?;
     let tls = connector.connect(server_name, tcp).await?;
@@ -106,22 +223,28 @@ async fn do_ehlo(stream: &mut RelayStream) -> Result<String> {
 
 async fn relay_send_raw_to(options: &RelayOptions, sender: &str, recipients: &[String], data: &[u8]) -> Result<()> {
     if !options.is_enabled() { bail!("Relay SMTP server must be configued to send messages."); }
+    validate_envelope_address(sender)?;
+    if recipients.is_empty() { bail!("No recipients specified"); }
+    for recipient in recipients {
+        validate_envelope_address(recipient)?;
+    }
     let host = &options.smtp_server;
     let addr = format!("{host}:{}", options.smtp_port);
     let tcp = tokio::time::timeout(Duration::from_secs(30), TcpStream::connect(&addr)).await??;
     let mut stream = RelayStream::Plain(tcp);
-    if options.tls_mode.eq_ignore_ascii_case("SslOnConnect") {
-        stream = upgrade_tls(stream, host).await?;
+    let mode = options.tls_mode.to_ascii_lowercase();
+    let implicit_tls = mode == "sslonconnect" || (mode == "auto" && matches!(options.smtp_port, 465 | 994));
+    if implicit_tls {
+        stream = upgrade_tls(stream, host, options).await?;
     }
     let (code, line) = read_response(&mut stream).await?;
     if code != 220 { bail!("Relay server rejected connection: {line}"); }
     let mut caps = do_ehlo(&mut stream).await?;
-    let mode = options.tls_mode.to_ascii_lowercase();
     let wants_starttls = matches!(mode.as_str(), "auto" | "starttls" | "starttlswhenavailable");
     if wants_starttls {
         if caps.contains("STARTTLS") {
             let _ = command(&mut stream, "STARTTLS", &[220]).await?;
-            stream = upgrade_tls(stream, host).await?;
+            stream = upgrade_tls(stream, host, options).await?;
             caps = do_ehlo(&mut stream).await?;
         } else if mode == "starttls" {
             bail!("Relay server does not support STARTTLS");
@@ -226,17 +349,29 @@ fn mimekit_text_body(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\r', "\n").replace('\n', "\r\n")
 }
 
+fn escape_mime_filename(value: &str) -> String {
+    sanitize_header_value(value).replace('\\', "\\\\").replace('"', "\\\"")
+}
+
 pub fn build_outgoing_eml(msg: &OutgoingMessage, hostname: &str) -> Vec<u8> {
-    let message_id = format!("<{}@{}>", Uuid::new_v4(), hostname);
+    let message_id = format!("<{}@{}>", Uuid::new_v4(), sanitize_header_value(hostname));
     let mut out = String::new();
-    out.push_str(&format!("From: {}\r\n", msg.from));
+    out.push_str(&format!("From: {}\r\n", sanitize_header_value(&msg.from)));
     out.push_str(&format!("Date: {}\r\n", Utc::now().to_rfc2822()));
-    out.push_str(&format!("Subject: {}\r\n", msg.subject));
+    out.push_str(&format!("Subject: {}\r\n", sanitize_header_value(&msg.subject)));
     out.push_str(&format!("Message-Id: {}\r\n", message_id));
-    if !msg.to.is_empty() { out.push_str(&format!("To: {}\r\n", msg.to.join(", "))); }
-    if !msg.cc.is_empty() { out.push_str(&format!("Cc: {}\r\n", msg.cc.join(", "))); }
+    if !msg.to.is_empty() {
+        let to: Vec<String> = msg.to.iter().map(|v| sanitize_header_value(v)).filter(|v| !v.is_empty()).collect();
+        if !to.is_empty() { out.push_str(&format!("To: {}\r\n", to.join(", "))); }
+    }
+    if !msg.cc.is_empty() {
+        let cc: Vec<String> = msg.cc.iter().map(|v| sanitize_header_value(v)).filter(|v| !v.is_empty()).collect();
+        if !cc.is_empty() { out.push_str(&format!("Cc: {}\r\n", cc.join(", "))); }
+    }
     for (k, v) in &msg.headers {
-        out.push_str(&format!("{k}: {v}\r\n"));
+        let key = sanitize_header_value(k).chars().filter(|c| *c != ':' && !c.is_whitespace()).collect::<String>();
+        if key.is_empty() { continue; }
+        out.push_str(&format!("{}: {}\r\n", key, sanitize_header_value(v)));
     }
     out.push_str("MIME-Version: 1.0\r\n");
     let html_body = mimekit_text_body(&msg.body_html);
@@ -250,7 +385,9 @@ pub fn build_outgoing_eml(msg: &OutgoingMessage, hostname: &str) -> Vec<u8> {
         body.push_str(&format!("--{mixed_boundary}\r\nContent-Type: text/html; charset=utf-8\r\n\r\n"));
         body.push_str(&html_body);
         for att in &msg.attachments {
-            body.push_str(&format!("\r\n--{mixed_boundary}\r\nContent-Type: {}; name=\"{}\"\r\nContent-Disposition: attachment; filename=\"{}\"\r\nContent-Transfer-Encoding: base64\r\n\r\n", if att.content_type.is_empty() { "application/octet-stream" } else { &att.content_type }, att.file_name, att.file_name));
+            let content_type = if att.content_type.trim().is_empty() { "application/octet-stream".to_string() } else { sanitize_header_value(&att.content_type) };
+            let file_name = escape_mime_filename(&att.file_name);
+            body.push_str(&format!("\r\n--{mixed_boundary}\r\nContent-Type: {content_type}; name=\"{file_name}\"\r\nContent-Disposition: attachment; filename=\"{file_name}\"\r\nContent-Transfer-Encoding: base64\r\n\r\n"));
             body.push_str(&base64_wrapped(&att.data));
         }
         body.push_str(&format!("\r\n--{mixed_boundary}--\r\n"));
@@ -304,6 +441,7 @@ fn extract_from_header(raw: &[u8]) -> Option<String> {
 }
 
 fn replace_from_header(raw: &[u8], sender: &str) -> Vec<u8> {
+    let sender = sanitize_header_value(sender);
     let text = String::from_utf8_lossy(raw);
     let (head, body) = match text.find("\r\n\r\n") {
         Some(i) => (&text[..i], &text[i + 4..]),

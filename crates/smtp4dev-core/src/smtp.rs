@@ -169,14 +169,29 @@ fn load_or_generate_certificate(opts: &ServerOptions) -> Result<crate::certstore
             }
         }
     }
-    // Also accept a PEM self-signed pair written by earlier Rust builds.
+    // Also accept DER/PEM self-signed certificate pairs written by earlier Rust builds.
     let cer = data_dir.join("selfsigned-certificate.cer");
     let keyfile = data_dir.join("selfsigned-certificate.key");
     if cer.is_file() && keyfile.is_file() {
         if let (Ok(cert_bytes), Ok(key_bytes)) = (std::fs::read(&cer), std::fs::read(&keyfile)) {
-            if let Ok(loaded) = crate::certstore::load_pem(&cert_bytes, Some(&key_bytes)) {
+            let loaded = if cert_bytes.starts_with(b"-----BEGIN") {
+                crate::certstore::load_pem(&cert_bytes, Some(&key_bytes))
+            } else {
+                rustls_pemfile::private_key(&mut Cursor::new(&key_bytes))
+                    .ok()
+                    .flatten()
+                    .map(|key| crate::certstore::LoadedCertificate { certs: vec![CertificateDer::from(cert_bytes.clone())], key })
+                    .ok_or_else(|| anyhow!("Self-signed private key file contains no private key"))
+            };
+            if let Ok(loaded) = loaded {
                 if let Some(first) = loaded.certs.first() {
                     if self_signed_matches(first.as_ref(), &hostname) {
+                        if !pfx.exists() {
+                            let key_der = loaded.key.secret_der().to_vec();
+                            if let Ok(pfx_bytes) = crate::certstore::write_pfx(first.as_ref(), &key_der) {
+                                let _ = std::fs::write(&pfx, pfx_bytes);
+                            }
+                        }
                         return Ok(loaded);
                     }
                 }
@@ -186,8 +201,12 @@ fn load_or_generate_certificate(opts: &ServerOptions) -> Result<crate::certstore
     let certified = rcgen::generate_simple_self_signed(vec![hostname.clone()]).map_err(|e| anyhow!("Generating self-signed certificate failed: {e}"))?;
     let cert_der: CertificateDer<'static> = certified.cert.der().clone();
     let key_der = certified.signing_key.serialize_der();
+    let key_pem = certified.signing_key.serialize_pem();
     let _ = std::fs::write(&cer, certified.cert.der().as_ref());
-    let _ = std::fs::write(&keyfile, certified.signing_key.serialize_pem());
+    let _ = std::fs::write(&keyfile, key_pem);
+    if let Ok(pfx_bytes) = crate::certstore::write_pfx(cert_der.as_ref(), &key_der) {
+        let _ = std::fs::write(&pfx, pfx_bytes);
+    }
     let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key_der));
     Ok(crate::certstore::LoadedCertificate { certs: vec![cert_der], key })
 }
@@ -414,7 +433,7 @@ async fn connection_task(stream: TcpStream, peer: SocketAddr, inner: Arc<SmtpInn
             }
             Err(e) => {
                 state.log.warn("Rnwood.Smtp4dev.Server.Smtp4devServer", format!("SMTP implicit TLS handshake failed: {e}"));
-                finalize_session(&state, &mut session, Some(e.to_string()), Some(1)).await;
+                finalize_session(&state, &mut session, Some(e.to_string()), Some(1), keep_sessions).await;
                 return Ok(());
             }
         }
@@ -423,7 +442,7 @@ async fn connection_task(stream: TcpStream, peer: SocketAddr, inner: Arc<SmtpInn
     let mut conn = Conn { wire, inner, state: state.clone(), session, message: None, bad_commands: 0, closed: false };
     let greeting = format!("{} smtp4dev ready", conn.inner.opts.host_name);
     if let Err(e) = conn.write_response(220, &greeting).await {
-        finalize_session(&conn.state, &mut conn.session, Some(e.to_string()), Some(1)).await;
+        finalize_session(&conn.state, &mut conn.session, Some(e.to_string()), Some(1), keep_sessions).await;
         return Ok(());
     }
     if conn.inner.opts.tls_mode == TlsMode::ImplicitTls { conn.session.secure = true; }
@@ -499,11 +518,11 @@ async fn connection_task(stream: TcpStream, peer: SocketAddr, inner: Arc<SmtpInn
         Some((m, t)) => (Some(m), Some(t)),
         None => (conn.session.db.session_error.clone(), conn.session.db.session_error_type),
     };
-    finalize_session(&state, &mut conn.session, err, err_type).await;
+    finalize_session(&state, &mut conn.session, err, err_type, keep_sessions).await;
     Ok(())
 }
 
-async fn finalize_session(state: &AppState, session: &mut SessionState, error: Option<String>, error_type: Option<i32>) {
+async fn finalize_session(state: &AppState, session: &mut SessionState, error: Option<String>, error_type: Option<i32>, keep_sessions: i32) {
     session.db.client_name = session.client_name.clone();
     session.db.log = Some(session.log.clone());
     session.db.end_date = Some(Utc::now());
@@ -513,6 +532,7 @@ async fn finalize_session(state: &AppState, session: &mut SessionState, error: O
     session.db.session_error_type = Some(error_type.unwrap_or(0));
     session.db.has_bare_line_feed = false;
     let _ = state.db.update_session(&session.db);
+    let _ = state.db.trim_sessions(keep_sessions);
     let client = session.db.client_address.clone().unwrap_or_default();
     let now = Utc::now();
     let duration_ms = (now - session.db.start_date).num_microseconds().unwrap_or(0) as f64 / 1000.0;

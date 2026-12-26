@@ -47,7 +47,7 @@ pub(crate) enum Msg {
     PartBundle { id: String, part_id: String, result: Result<Box<PartBundle>, String> },
     Analysis { id: String, result: Result<AnalysisDetails, String> },
     HubConnected(bool),
-    HubEvent(String),
+    HubEvent { target: String, args: Vec<Value> },
     Tick,
     Sessions(Result<Paged<SessionSummary>, String>),
     SessionDetail { id: String, detail: Result<SessionDetail, String>, log: Result<String, String> },
@@ -148,7 +148,6 @@ pub struct DesktopApp {
     pub analysis: Option<AnalysisDetails>,
     pub analysis_error: Option<String>,
     pub analysis_tab: SharedString,
-    pub analysis_pending_since: Option<std::time::Instant>,
     // Compose / reply
     pub compose_dialog: DialogHandle,
     pub compose_to: Entity<InputState>,
@@ -341,7 +340,6 @@ impl DesktopApp {
             analysis: None,
             analysis_error: None,
             analysis_tab: "spam".into(),
-            analysis_pending_since: None,
             compose_dialog: DialogHandle::new(false),
             compose_to: cx.new(|cx| InputState::new(window, cx).placeholder("recipient@example.com")),
             compose_cc: cx.new(|cx| InputState::new(window, cx).placeholder("cc@example.com")),
@@ -455,41 +453,19 @@ impl DesktopApp {
             Msg::Mailboxes { mailboxes, folders }
         });
 
-        // Live notifications and polling belong to the native host adapter.
-        // The browser/WASM host will supply WebSocket/fetch-based equivalents.
+        // Live updates are driven exclusively by the notifications hub, like the
+        // reference web UI. No periodic HTTP polling runs in either host.
+        let hub_url = format!("{}/hubs/notifications", base_url.replace("http://", "ws://").replace("https://", "wss://"));
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let hub_url = format!("{}/hubs/notifications", base_url.replace("http://", "ws://").replace("https://", "wss://"));
             let hub_tx = tx.clone();
             std::thread::spawn(move || {
                 hub_loop(hub_url, hub_tx);
             });
-
-            let tick_tx = tx.clone();
-            std::thread::spawn(move || loop {
-                std::thread::sleep(std::time::Duration::from_secs(2));
-                if tick_tx.send(Msg::Tick).is_err() {
-                    break;
-                }
-            });
         }
         #[cfg(target_arch = "wasm32")]
         {
-            let hub_url = format!("{}/hubs/notifications", base_url.replace("http://", "ws://").replace("https://", "wss://"));
             connect_web_hub(hub_url, tx.clone());
-
-            // Poll as a fallback and keep pages fresh if a proxy blocks
-            // WebSockets; the hub still provides the normal immediate events.
-            let tick_tx = tx.clone();
-            let timer = cx.background_executor().clone();
-            cx.background_spawn(async move {
-                loop {
-                    timer.timer(std::time::Duration::from_secs(2)).await;
-                    if tick_tx.send(Msg::Tick).is_err() {
-                        break;
-                    }
-                }
-            }).detach();
         }
 
         // Native Windows tray icon: starts enabled like the .NET desktop app,
@@ -639,7 +615,6 @@ impl DesktopApp {
                                 }
                             }
                         }
-                        self.refresh_unread_counts(cx);
                     }
                     Err(e) => self.messages_error = Some(e),
                 }
@@ -659,7 +634,6 @@ impl DesktopApp {
                         self.raw_source = bundle.source;
                         self.detail = Some(bundle.detail);
                         if let Some(a) = bundle.analysis {
-                            self.analysis_pending_since = None;
                             self.analysis = Some(a);
                         }
                         self.rebuild_html_preview(cx);
@@ -697,34 +671,66 @@ impl DesktopApp {
                 if self.selected_message.as_deref() != Some(id.as_str()) { return; }
                 match result {
                     Ok(a) => {
-                        let done = a.status != "pending" && a.status != "notAnalyzed";
-                        if done {
-                            self.analysis_pending_since = None;
-                        } else if self.analysis_pending_since.is_none() {
-                            self.analysis_pending_since = Some(std::time::Instant::now());
-                        }
                         self.analysis = Some(a);
                         self.analysis_error = None;
                     }
                     Err(e) => self.analysis_error = Some(e),
                 }
             }
-            Msg::HubConnected(v) => self.hub_connected = v,
-            Msg::HubEvent(target) => match target.as_str() {
+            Msg::HubConnected(v) => {
+                let reconnected = v && !self.hub_connected;
+                self.hub_connected = v;
+                if reconnected {
+                    self.refresh_folders(cx);
+                    self.refresh_messages(cx);
+                    self.refresh_unread_counts(cx);
+                    let api = self.api.clone();
+                    let tx = self.tx.clone();
+                    spawn(tx, async move { Msg::Server(api.get_value("/api/Server").await.unwrap_or(Value::Null)) });
+                }
+            }
+            Msg::HubEvent { target, args } => match target.as_str() {
                 "messageschanged" | "messagechanged" => {
                     if self.nav == "messages" { self.refresh_messages(cx); }
                     self.refresh_unread_counts(cx);
+                }
+                "messageanalysischanged" => {
+                    let payload = args.first().cloned().unwrap_or(Value::Null);
+                    if let Some(id) = payload.get("messageId").and_then(Value::as_str) {
+                        let analysis = payload.get("analysis").cloned().unwrap_or(Value::Null);
+                        for summary in &mut self.messages.results {
+                            if summary.id == id {
+                                if let Some(status) = analysis.get("status").and_then(Value::as_str) {
+                                    summary.analysis_status = status.to_string();
+                                }
+                                if let Some(count) = analysis.get("warningCount").and_then(Value::as_i64) {
+                                    summary.warning_count = count as i32;
+                                    summary.has_warnings = count > 0;
+                                }
+                                summary.analysis = analysis.clone();
+                                break;
+                            }
+                        }
+                        if self.selected_message.as_deref() == Some(id) {
+                            self.fetch_analysis(id.to_string());
+                        }
+                    }
                 }
                 "sessionschanged" | "sessionchanged" => {
                     if self.nav == "sessions" { self.refresh_sessions(cx); }
                 }
                 "folderschanged" => {
-                    self.refresh_folders(cx);
+                    let mailbox = args.first().and_then(Value::as_str);
+                    if mailbox.is_none() || mailbox == Some(self.selected_mailbox.as_str()) {
+                        self.refresh_folders(cx);
+                    }
                 }
                 "serverchanged" => {
                     let api = self.api.clone();
                     let tx = self.tx.clone();
                     spawn(tx, async move { Msg::Server(api.get_value("/api/Server").await.unwrap_or(Value::Null)) });
+                    if self.nav == "messages" { self.refresh_messages(cx); }
+                    self.refresh_unread_counts(cx);
                 }
                 "mailboxeschanged" => {
                     let api = self.api.clone();
@@ -740,15 +746,10 @@ impl DesktopApp {
                 _ => {}
             },
             Msg::Tick => {
+                // One-shot refresh requested by local mutations; periodic polling is never scheduled.
                 match self.nav.as_ref() {
                     "messages" => {
                         if !self.messages_loading { self.refresh_messages(cx); }
-                        if let (Some(id), Some(since)) = (self.selected_message.clone(), self.analysis_pending_since) {
-                            if since.elapsed().as_secs() >= 2 {
-                                self.analysis_pending_since = Some(std::time::Instant::now());
-                                self.fetch_analysis(id);
-                            }
-                        }
                     }
                     "sessions" => {
                         if !self.sessions_loading { self.refresh_sessions(cx); }
@@ -1023,7 +1024,6 @@ impl DesktopApp {
         self.message_error = None;
         self.analysis = None;
         self.analysis_error = None;
-        self.analysis_pending_since = None;
         self.detail_tab = "view".into();
         self.preview_tab = if self.html_body.is_empty() { "html".into() } else { "html".into() };
         self.html_body.clear();
@@ -2042,7 +2042,8 @@ fn hub_loop(url: String, tx: UnboundedSender<Msg>) {
                                             if let Ok(v) = serde_json::from_str::<Value>(frame) {
                                                 if v.get("type").and_then(Value::as_i64) == Some(1) {
                                                     if let Some(target) = v.get("target").and_then(Value::as_str) {
-                                                        let _ = tx.send(Msg::HubEvent(target.to_string()));
+                                                        let args = v.get("arguments").and_then(Value::as_array).cloned().unwrap_or_default();
+                                                        let _ = tx.send(Msg::HubEvent { target: target.to_string(), args });
                                                     }
                                                 }
                                             }
@@ -2117,8 +2118,8 @@ fn connect_web_hub(url: String, tx: UnboundedSender<Msg>) {
                         let _ = ws.close();
                     }
                 }
-                SignalRFrameAction::Event(target) => {
-                    let _ = message_tx.send(Msg::HubEvent(target));
+                SignalRFrameAction::Event(target, args) => {
+                    let _ = message_tx.send(Msg::HubEvent { target, args });
                 }
                 SignalRFrameAction::Ignored => {}
             }
@@ -2215,7 +2216,7 @@ fn schedule_web_hub_reconnect(
 enum SignalRFrameAction {
     HandshakeComplete,
     HandshakeFailed,
-    Event(String),
+    Event(String, Vec<Value>),
     Ignored,
 }
 
@@ -2232,7 +2233,8 @@ fn process_signalr_json_frame(frame: &str, handshake_complete: &mut bool) -> Sig
     }
     if value.get("type").and_then(Value::as_i64) == Some(1) {
         if let Some(target) = value.get("target").and_then(Value::as_str) {
-            return SignalRFrameAction::Event(target.to_string());
+            let args = value.get("arguments").and_then(Value::as_array).cloned().unwrap_or_default();
+            return SignalRFrameAction::Event(target.to_string(), args);
         }
     }
     SignalRFrameAction::Ignored
@@ -2265,7 +2267,7 @@ mod signalr_frame_tests {
         let _ = process_signalr_json_frame("{}", &mut complete);
         assert_eq!(
             process_signalr_json_frame(r#"{"type":1,"target":"messageschanged","arguments":["Default"]}"#, &mut complete),
-            SignalRFrameAction::Event("messageschanged".into())
+            SignalRFrameAction::Event("messageschanged".into(), vec![serde_json::json!("Default")])
         );
     }
 }

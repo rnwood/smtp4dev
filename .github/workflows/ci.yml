@@ -162,12 +162,12 @@ jobs:
           CARGO_TARGET_DIR: ${{ github.workspace }}/target-wasm
         run: ./scripts/build-gpui-wasm.ps1 -Profile release
 
-      - name: Upload GPUI web assets
-        uses: actions/upload-artifact@v4
-        with:
-          name: gpui-web
-          path: wwwroot/assets/gpui-web
-          if-no-files-found: error
+      - name: Verify GPUI web assets
+        shell: bash
+        run: |
+          test -s wwwroot/assets/gpui-web/smtp4dev_gpui_web.js
+          test -s wwwroot/assets/gpui-web/smtp4dev_gpui_web_bg.wasm
+          test "$(stat -c%s wwwroot/assets/gpui-web/smtp4dev_gpui_web_bg.wasm)" -gt 1048576
 
   test_workspace:
     name: Test - Rust workspace
@@ -294,12 +294,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Download GPUI web assets
-        uses: actions/download-artifact@v4
-        with:
-          name: gpui-web
-          path: wasm/assets/gpui-web
-
       - name: Install Linux cross toolchain
         if: matrix.apt != ''
         shell: bash
@@ -345,9 +339,7 @@ jobs:
             -Tag "${{ needs.init.outputs.tag }}" `
             -Platform "${{ matrix.name }}" `
             -OutputDir "${{ github.workspace }}/release-artifacts/${{ matrix.name }}" `
-            -Smtp4devExe $exe `
-            -WwwRootDir "${{ github.workspace }}/wasm" `
-            -NativeOutDir "${{ github.workspace }}/release-artifacts/native/${{ matrix.rid }}"
+            -Smtp4devExe $exe
 
       - name: Smoke test packaged archive
         if: matrix.smoke == true
@@ -357,37 +349,97 @@ jobs:
           if (-not $archive) { throw "Packaged archive not found for ${{ matrix.name }}" }
           ./scripts/smoke-test-archive.ps1 -ArchivePath $archive.FullName -Platform "${{ matrix.name }}"
 
-      - name: Upload release archive and native runtime
+      - name: Upload release archive
         uses: actions/upload-artifact@v4
         with:
-          name: server-${{ matrix.name }}
-          path: release-artifacts
+          name: ${{ matrix.name }}
+          path: release-artifacts/${{ matrix.name }}
           if-no-files-found: error
 
   build_desktop:
-    name: Build - Desktop
+    name: Build - Desktop (${{ matrix.name }})
     needs:
       - init
       - build_wasm
-    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: win-x64
+            artifact: win-x64-desktop
+            platform: desktop-win-x64
+            os: windows-2022
+            target: x86_64-pc-windows-msvc
+            exe: smtp4dev-desktop.exe
+            fxc: true
+            apt: ''
+            smoke: true
+          - name: win-arm64
+            artifact: win-arm64-desktop
+            platform: desktop-win-arm64
+            os: windows-2022
+            target: aarch64-pc-windows-msvc
+            exe: smtp4dev-desktop.exe
+            fxc: true
+            apt: ''
+            smoke: true
+          - name: linux-x64
+            artifact: linux-x64-desktop
+            platform: desktop-linux-x64
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            exe: smtp4dev-desktop
+            fxc: false
+            apt: 'pkg-config libssl-dev libgtk-3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libx11-dev libx11-xcb-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig1-dev libfreetype6-dev libvulkan-dev libegl1-mesa-dev libgl1-mesa-dev libxdo-dev'
+            smoke: true
+          - name: linux-arm64
+            artifact: linux-arm64-desktop
+            platform: desktop-linux-arm64
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            exe: smtp4dev-desktop
+            fxc: false
+            apt: 'pkg-config libssl-dev libgtk-3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libx11-dev libx11-xcb-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig1-dev libfreetype6-dev libvulkan-dev libegl1-mesa-dev libgl1-mesa-dev libxdo-dev'
+            smoke: true
+          - name: macos-x64
+            artifact: macos-x64-desktop
+            platform: desktop-macos-x64
+            os: macos-15-intel
+            target: x86_64-apple-darwin
+            exe: smtp4dev-desktop
+            fxc: false
+            apt: ''
+            smoke: true
+          - name: macos-arm64
+            artifact: macos-arm64-desktop
+            platform: desktop-macos-arm64
+            os: macos-15
+            target: aarch64-apple-darwin
+            exe: smtp4dev-desktop
+            fxc: false
+            apt: ''
+            smoke: true
+    runs-on: ${{ matrix.os }}
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Download GPUI web assets
-        uses: actions/download-artifact@v4
-        with:
-          name: gpui-web
-          path: wasm/assets/gpui-web
+      - name: Install Linux desktop build dependencies
+        if: matrix.apt != ''
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ${{ matrix.apt }}
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: x86_64-pc-windows-msvc
+          targets: ${{ matrix.target }}
 
       - name: Configure Windows SDK FXC for GPUI
+        if: matrix.fxc == true
         shell: pwsh
         run: |
           $fxc = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter fxc.exe -ErrorAction SilentlyContinue |
@@ -399,24 +451,31 @@ jobs:
               Write-Host "Using FXC: $($fxc.FullName)"
           }
 
-      - name: Build Windows desktop app
-        run: cargo build --locked --release -p smtp4dev-desktop --bin smtp4dev-desktop --target x86_64-pc-windows-msvc
+      - name: Build desktop app
+        run: cargo build --locked --release -p smtp4dev-desktop --bin smtp4dev-desktop --target ${{ matrix.target }}
 
       - name: Stage desktop release archive
         shell: pwsh
         run: |
           ./scripts/package-release.ps1 `
             -Tag "${{ needs.init.outputs.tag }}" `
-            -Platform desktop-win-x64 `
-            -OutputDir "${{ github.workspace }}/release-artifacts/desktop-win-x64" `
-            -DesktopExe "${{ github.workspace }}/target/x86_64-pc-windows-msvc/release/smtp4dev-desktop.exe" `
-            -WwwRootDir "${{ github.workspace }}/wasm"
+            -Platform "${{ matrix.platform }}" `
+            -OutputDir "${{ github.workspace }}/release-artifacts/${{ matrix.artifact }}" `
+            -DesktopExe "${{ github.workspace }}/target/${{ matrix.target }}/release/${{ matrix.exe }}"
+
+      - name: Smoke test packaged archive
+        if: matrix.smoke == true
+        shell: pwsh
+        run: |
+          $archive = Get-ChildItem "${{ github.workspace }}/release-artifacts/${{ matrix.artifact }}" -File -Filter "Rnwood.Smtp4dev.Desktop-${{ matrix.name }}-*.zip" | Select-Object -First 1
+          if (-not $archive) { throw "Packaged desktop archive not found for ${{ matrix.name }}" }
+          ./scripts/smoke-test-archive.ps1 -ArchivePath $archive.FullName -Platform "${{ matrix.platform }}"
 
       - name: Upload desktop release archive
         uses: actions/upload-artifact@v4
         with:
-          name: desktop-win-x64
-          path: release-artifacts/desktop-win-x64
+          name: ${{ matrix.artifact }}
+          path: release-artifacts/${{ matrix.artifact }}
           if-no-files-found: error
 
   build_global_tool:
@@ -435,18 +494,41 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
-      - name: Download GPUI web assets
+      - name: Download platform release archives
         uses: actions/download-artifact@v4
         with:
-          name: gpui-web
-          path: wasm/assets/gpui-web
-
-      - name: Download native server runtimes
-        uses: actions/download-artifact@v4
-        with:
-          pattern: server-*
           path: release-artifacts
-          merge-multiple: true
+
+      - name: Extract native server runtimes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $map = @{
+            'win-x64' = @('win-x64', 'smtp4dev.exe')
+            'win-arm64' = @('win-arm64', 'smtp4dev.exe')
+            'linux-x64' = @('linux-x64', 'smtp4dev')
+            'linux-arm64' = @('linux-arm64', 'smtp4dev')
+            'linux-arm' = @('linux-arm', 'smtp4dev')
+            'linux-musl-x64' = @('linux-musl-x64', 'smtp4dev')
+            'macos-x64' = @('osx-x64', 'smtp4dev')
+            'macos-arm64' = @('osx-arm64', 'smtp4dev')
+          }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          foreach ($platform in $map.Keys) {
+            $rid, $exeName = $map[$platform]
+            $zip = Get-ChildItem "${{ github.workspace }}/release-artifacts/$platform" -Recurse -File -Filter "Rnwood.Smtp4dev-$platform-*.zip" | Select-Object -First 1
+            if (-not $zip) { throw "Missing $platform archive artifact" }
+            $dest = "${{ github.workspace }}/release-artifacts/native/$rid"
+            New-Item -ItemType Directory -Path $dest -Force | Out-Null
+            $archive = [System.IO.Compression.ZipFile]::OpenRead($zip.FullName)
+            try {
+              $entry = $archive.Entries | Where-Object { $_.FullName -eq $exeName } | Select-Object -First 1
+              if (-not $entry) { throw "$($zip.Name) does not contain $exeName" }
+              [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path $dest $exeName), $true)
+            } finally {
+              $archive.Dispose()
+            }
+          }
 
       - name: Package NuGet global-tool payload
         shell: pwsh
@@ -454,9 +536,8 @@ jobs:
           ./scripts/package-release.ps1 `
             -Tag "${{ needs.init.outputs.tag }}" `
             -Platform tool-payload `
-            -OutputDir "${{ github.workspace }}/release-artifacts/dotnetglobaltool" `
-            -NativeRootDir "${{ github.workspace }}/release-artifacts/native" `
-            -WwwRootDir "${{ github.workspace }}/wasm"
+            -OutputDir "${{ github.workspace }}/release-artifacts/tool-payload" `
+            -NativeRootDir "${{ github.workspace }}/release-artifacts/native"
 
       - name: Publish legacy launcher
         run: dotnet publish compat/legacy-tool/Smtp4dev.LegacyLauncher.csproj -c Release -p:Version=${{ needs.init.outputs.version }} -p:UseAppHost=false -o release-artifacts/launcher
@@ -467,7 +548,7 @@ jobs:
           dotnet pack compat/legacy-tool/Smtp4dev.LegacyLauncher.csproj \
             -c Release \
             -p:Version=${{ needs.init.outputs.version }} \
-            -p:PayloadZip="${{ github.workspace }}/release-artifacts/dotnetglobaltool/payload.zip" \
+            -p:PayloadZip="${{ github.workspace }}/release-artifacts/tool-payload/payload.zip" \
             -o "${{ github.workspace }}/release-artifacts/dotnetglobaltool"
 
       - name: Package architecture-independent noruntime archive
@@ -476,10 +557,9 @@ jobs:
           ./scripts/package-release.ps1 `
             -Tag "${{ needs.init.outputs.tag }}" `
             -Platform noruntime `
-            -OutputDir "${{ github.workspace }}/release-artifacts/dotnetglobaltool" `
+            -OutputDir "${{ github.workspace }}/release-artifacts/noruntime" `
             -LauncherDir "${{ github.workspace }}/release-artifacts/launcher" `
-            -NativeRootDir "${{ github.workspace }}/release-artifacts/native" `
-            -WwwRootDir "${{ github.workspace }}/wasm"
+            -NativeRootDir "${{ github.workspace }}/release-artifacts/native"
 
       - name: Upload .NET tool artifacts
         uses: actions/upload-artifact@v4
@@ -488,10 +568,18 @@ jobs:
           path: release-artifacts/dotnetglobaltool
           if-no-files-found: error
 
+      - name: Upload noruntime artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: noruntime
+          path: release-artifacts/noruntime
+          if-no-files-found: error
+
   docker_build_linux:
     name: DockerBuild - Linux amd64
     needs:
       - init
+      - test_workspace
       - build_server
     runs-on: ubuntu-22.04
     steps:
@@ -501,7 +589,7 @@ jobs:
       - name: Download linux-x64 archive
         uses: actions/download-artifact@v4
         with:
-          name: server-linux-x64
+          name: linux-x64
           path: downloaded/linux-x64
 
       - name: Extract publish output
@@ -552,6 +640,7 @@ jobs:
     name: DockerBuild - Linux arm64
     needs:
       - init
+      - test_workspace
       - build_server
     runs-on: ubuntu-22.04
     steps:
@@ -561,7 +650,7 @@ jobs:
       - name: Download linux-arm64 archive
         uses: actions/download-artifact@v4
         with:
-          name: server-linux-arm64
+          name: linux-arm64
           path: downloaded/linux-arm64
 
       - name: Extract publish output
@@ -598,6 +687,7 @@ jobs:
     name: DockerBuild - Windows
     needs:
       - init
+      - test_workspace
       - build_server
     runs-on: windows-2022
     steps:
@@ -607,7 +697,7 @@ jobs:
       - name: Download win-x64 archive
         uses: actions/download-artifact@v4
         with:
-          name: server-win-x64
+          name: win-x64
           path: downloaded/win-x64
 
       - name: Extract publish output
@@ -702,25 +792,10 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
-      - name: Download server and macOS artifacts
+      - name: Download pipeline artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: server-*
           path: release-artifacts
-          merge-multiple: true
-
-      - name: Download desktop artifacts
-        uses: actions/download-artifact@v4
-        with:
-          pattern: desktop-*
-          path: release-artifacts
-          merge-multiple: true
-
-      - name: Download .NET tool artifacts
-        uses: actions/download-artifact@v4
-        with:
-          name: dotnetglobaltool
-          path: release-artifacts/dotnetglobaltool
 
       - name: Create or update GitHub release
         shell: pwsh
@@ -738,6 +813,11 @@ jobs:
           | [Winget package](https://winget.run/pkg/rnwood/smtp4dev) | Rnwood.Smtp4dev Winget package (Win10/11) |
           | [Rnwood.Smtp4dev-win-x64-$(tag).zip](../../releases/download/$(tag)/Rnwood.Smtp4dev-win-x64-$(tag).zip) | Windows x64 binary standalone - Server edition |
           | [Rnwood.Smtp4dev.Desktop-win-x64-$(tag).zip](../../releases/download/$(tag)/Rnwood.Smtp4dev.Desktop-win-x64-$(tag).zip) | Windows x64 binary standalone - Desktop app edition |
+          | [Rnwood.Smtp4dev.Desktop-win-arm64-$(tag).zip](../../releases/download/$(tag)/Rnwood.Smtp4dev.Desktop-win-arm64-$(tag).zip) | Windows ARM 64-bit binary standalone - Desktop app edition |
+          | [Rnwood.Smtp4dev.Desktop-linux-x64-$(tag).zip](../../releases/download/$(tag)/Rnwood.Smtp4dev.Desktop-linux-x64-$(tag).zip) | Linux x64 (Intel 64 bit) binary standalone - Desktop app edition |
+          | [Rnwood.Smtp4dev.Desktop-linux-arm64-$(tag).zip](../../releases/download/$(tag)/Rnwood.Smtp4dev.Desktop-linux-arm64-$(tag).zip) | Linux ARM 64-bit binary standalone - Desktop app edition |
+          | [Rnwood.Smtp4dev.Desktop-macos-x64-$(tag).zip](../../releases/download/$(tag)/Rnwood.Smtp4dev.Desktop-macos-x64-$(tag).zip) | macOS Intel 64-bit binary standalone - Desktop app edition |
+          | [Rnwood.Smtp4dev.Desktop-macos-arm64-$(tag).zip](../../releases/download/$(tag)/Rnwood.Smtp4dev.Desktop-macos-arm64-$(tag).zip) | macOS Apple Silicon binary standalone - Desktop app edition |
           | [Rnwood.Smtp4dev-win-arm64-$(tag).zip](../../releases/download/$(tag)/Rnwood.Smtp4dev-win-arm64-$(tag).zip) | Windows ARM 64-bit binary standalone |
           | [Rnwood.Smtp4dev-linux-x64-$(tag).zip](../../releases/download/$(tag)/Rnwood.Smtp4dev-linux-x64-$(tag).zip) | Linux x64 (Intel 64 bit) binary standalone |
           | [Rnwood.Smtp4dev-linux-arm64-$(tag).zip](../../releases/download/$(tag)/Rnwood.Smtp4dev-linux-arm64-$(tag).zip) | Linux ARM 64-bit binary standalone |
@@ -864,9 +944,10 @@ jobs:
     name: Docker Release
     needs:
       - init
+      - test_workspace
       - docker_release_tag_linux
     if: ${{ success() && (needs.init.outputs.is_release_build == 'true' || needs.init.outputs.is_ci_build == 'true') }}
-    runs-on: windows-2022
+    runs-on: ubuntu-22.04
     env:
       DOCKER_CLI_EXPERIMENTAL: enabled
     steps:
@@ -897,12 +978,8 @@ jobs:
               $dockertags = "v${major}-prerelease"
           }
           foreach ($arch in @("windows-ltsc2019-amd64", "windows-ltsc2022-amd64")) {
-              docker pull "${repo}:${arch}-${tag}"
-              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
               foreach ($moving in ($dockertags.Split(" ", [StringSplitOptions]::RemoveEmptyEntries))) {
-                  docker tag "${repo}:${arch}-${tag}" "${repo}:${arch}-${moving}"
-                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-                  docker push "${repo}:${arch}-${moving}"
+                  docker buildx imagetools create -t "${repo}:${arch}-${moving}" "${repo}:${arch}-${tag}"
                   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
               }
           }

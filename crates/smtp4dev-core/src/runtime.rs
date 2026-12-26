@@ -182,6 +182,15 @@ impl AppState {
                 }
             }
         }
+        if let Ok(deleted) = self.db.delete_mailboxes_not_named(&names) {
+            for name in deleted {
+                self.log.info_detailed(
+                    "Rnwood.Smtp4dev.Server.Smtp4devServer",
+                    format!("Deleting mailbox \"{name}\""),
+                    format!("Deleting mailbox {name}"),
+                );
+            }
+        }
         // Trim messages/sessions according to retention.
         let keep_msgs = settings.number_of_messages_to_keep;
         let keep_sessions = settings.number_of_sessions_to_keep;

@@ -11,7 +11,7 @@ smtp4dev v4 is a feature-matched, drop-in Rust rewrite of the original .NET impl
 
 Why the move to Rust:
 - **Fast and lightweight:** native binaries start quickly and use less memory, with no .NET runtime needed for standalone downloads.
-- **One UI for desktop and browser:** the shared Fluent 2 interface is written once in Rust and runs both as a native Windows desktop app and in the browser via WebAssembly.
+- **One UI for desktop and browser:** the shared Fluent 2 interface is written once in Rust and runs both as a native desktop app (Windows, Linux and macOS) and in the browser via WebAssembly.
 - **Same behaviour, fewer moving parts:** SMTP, IMAP, POP3, TLS, scripting, spam/grammar/HTML analysis and the REST/SignalR APIs live in one self-contained Rust workspace, released through the same WinGet, Docker Hub, GitHub Releases and NuGet channels.
 
 See [RELEASING.md](RELEASING.md) for release channels and upgrade details, and [tests/parity/README.md](tests/parity/README.md) for parity coverage and known limitations.

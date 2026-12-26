@@ -9,7 +9,7 @@ settings files or database files.
 
 | Channel | Identity kept from .NET 3.x | What the Rust pipeline publishes |
 | --- | --- | --- |
-| GitHub Releases | Release assets `Rnwood.Smtp4dev-win-x64-<tag>.zip`, `Rnwood.Smtp4dev-win-arm64-<tag>.zip`, `Rnwood.Smtp4dev.Desktop-win-x64-<tag>.zip`, `Rnwood.Smtp4dev-linux-x64-<tag>.zip`, `Rnwood.Smtp4dev-linux-arm64-<tag>.zip`, `Rnwood.Smtp4dev-linux-arm-<tag>.zip`, `Rnwood.Smtp4dev-linux-musl-x64-<tag>.zip`, `Rnwood.Smtp4dev-noruntime-<tag>.zip` | Same names/contents from the Rust workspace plus extra native macOS standalone archives and `SHA256SUMS.txt`. Archives contain `smtp4dev(.exe)`, legacy `Rnwood.Smtp4dev` shims, `appsettings.json`, `wwwroot/`, `harper-wasi/`, `rspamd-wasi/` and `LICENSE.md`. |
+| GitHub Releases | Release assets `Rnwood.Smtp4dev-win-x64-<tag>.zip`, `Rnwood.Smtp4dev-win-arm64-<tag>.zip`, `Rnwood.Smtp4dev.Desktop-win-x64-<tag>.zip`, `Rnwood.Smtp4dev.Desktop-win-arm64-<tag>.zip`, `Rnwood.Smtp4dev.Desktop-linux-x64-<tag>.zip`, `Rnwood.Smtp4dev.Desktop-linux-arm64-<tag>.zip`, `Rnwood.Smtp4dev.Desktop-macos-x64-<tag>.zip`, `Rnwood.Smtp4dev.Desktop-macos-arm64-<tag>.zip`, `Rnwood.Smtp4dev-linux-x64-<tag>.zip`, `Rnwood.Smtp4dev-linux-arm64-<tag>.zip`, `Rnwood.Smtp4dev-linux-arm-<tag>.zip`, `Rnwood.Smtp4dev-linux-musl-x64-<tag>.zip`, `Rnwood.Smtp4dev-noruntime-<tag>.zip`, `Rnwood.Smtp4dev-macos-x64-<tag>.zip`, `Rnwood.Smtp4dev-macos-arm64-<tag>.zip` | Same names/contents from the Rust workspace plus native macOS and cross-platform desktop archives and `SHA256SUMS.txt`. Archives contain `smtp4dev(.exe)`, legacy `Rnwood.Smtp4dev`/`Rnwood.Smtp4dev.Desktop` shims, `appsettings.json`, `wwwroot/`, `harper-wasi/`, `rspamd-wasi/` and `LICENSE.md`. |
 | WinGet | `Rnwood.Smtp4dev` (console/server) and `Rnwood.Smtp4dev.Desktop` (Windows x64 desktop) | `.github/workflows/winget-stable.yml` updates the existing identifiers with version `4.x`. Both zips keep `smtp4dev.exe` at the archive root (the desktop archive is assembled with the desktop binary under that name) and include the legacy `.cmd` shims. `winget upgrade` moves users from 3.x to 4.x. |
 | Docker Hub | Image repository `rnwood/smtp4dev`; stable moving tags `latest`, `v<major>`, `v<major>.<minor>`; Rust branch pre-release moving tag `v4-prerelease` (kept separate from the old .NET `prerelease` tag); architecture tags `linux-amd64-<tag>`, `linux-arm64-<tag>`, `windows-ltsc2019-amd64-<tag>`, `windows-ltsc2022-amd64-<tag>` | Multi-architecture OCI manifests built from the Rust Linux/Windows binaries. Linux image keeps `/smtp4dev` as a volume with `XDG_CONFIG_HOME=/`, exposes 80/25/143/110 and sets `SERVEROPTIONS__URLS=http://*:80`. Windows images use nanoserver ltsc2019/ltsc2022 and `c:\smtp4dev` volume. |
 | NuGet / .NET global tool | Package `Rnwood.Smtp4dev`, command `smtp4dev` | `compat/legacy-tool` is a .NET 10 compatibility launcher packed under the same package ID and command name. It carries a compressed payload containing all native Rust runtimes plus shared web/runtime assets, extracts it to the user cache, forwards arguments/stdio/exit code and supplies `--installpath` so `wwwroot`/WASI assets are found. `dotnet tool update -g Rnwood.Smtp4dev` upgrades in place. |
@@ -37,10 +37,15 @@ settings files or database files.
    `dotnet tool update -g Rnwood.Smtp4dev`, `docker pull rnwood/smtp4dev:latest`
    (or change a pinned `:v3` compose file to `:v4` while keeping the same
    `smtp4dev-data:/smtp4dev` volume), or download the new GitHub asset.
-5. **Desktop archive name** — the Rust desktop binary is staged as
-   `smtp4dev.exe` inside `Rnwood.Smtp4dev.Desktop-win-x64-<tag>.zip`, exactly as
-   WinGet's existing `NestedInstallerFiles` manifest expects. The old
-   `Rnwood.Smtp4dev.Desktop.cmd` entry point is included.
+5. **Desktop archives** - the Rust desktop binary is staged as
+   `smtp4dev.exe` inside `Rnwood.Smtp4dev.Desktop-win-x64-<tag>.zip` (and the
+   Windows ARM64 archive), exactly as WinGet's existing `NestedInstallerFiles`
+   manifest expects. The old `Rnwood.Smtp4dev.Desktop.cmd` entry point is
+   included. Linux and macOS desktop archives (`desktop-linux-x64`,
+   `desktop-linux-arm64`, `desktop-macos-x64`, `desktop-macos-arm64`) stage the
+   binary as `smtp4dev` at the archive root plus an executable
+   `Rnwood.Smtp4dev.Desktop` shim, matching the server archives' entrypoint
+   layout.
 
 ## Version/tag rules
 
@@ -185,6 +190,8 @@ dotnet tool install --tool-path out/tool-install --add-source out/nuget Rnwood.S
 out/tool-install/smtp4dev.exe --help
 ```
 
-The CI workflow builds all server RIDs, the WASM bundle, the desktop archive,
-the NuGet/noruntime payloads and Docker images, then publishes the GitHub
-release, WinGet updates, NuGet package and Docker moving tags.
+The CI workflow builds all server RIDs, the WASM bundle, all desktop archives
+(Windows x64/ARM64, Linux x64/ARM64, macOS Intel/Apple Silicon), the
+NuGet/noruntime payloads and Docker images, then publishes the GitHub release,
+WinGet updates (currently disabled in the Rust workflow), NuGet package and
+Docker moving tags.

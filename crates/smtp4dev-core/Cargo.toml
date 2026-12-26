@@ -20,6 +20,7 @@ html-escape = "0.2"
 idna = "1"
 json5 = "0.4"
 mailparse.workspace = true
+p12-keystore = "0.4.3"
 parking_lot.workspace = true
 rand.workspace = true
 ring = "0.17"
@@ -42,6 +43,3 @@ x509-parser = "0.18"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
-
-[target.'cfg(not(windows))'.dependencies]
-p12-keystore = "0.4.3"

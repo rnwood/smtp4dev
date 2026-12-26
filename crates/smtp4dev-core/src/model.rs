@@ -405,8 +405,8 @@ impl Serialize for MailboxOptions {
 }
 
 /// ApiModel.Server returned by GET/POST /api/Server.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase", default)]
 pub struct ServerDto {
     pub settings_are_editable: bool,
     pub locked_settings: std::collections::BTreeMap<String, String>,

@@ -470,6 +470,28 @@ impl Database {
         Ok(out)
     }
 
+    /// Deletes database mailboxes that are no longer present in configuration,
+    /// matching the reference server's `DoCleanup` mailbox cleanup.
+    pub fn delete_mailboxes_not_named(&self, keep_names: &[String]) -> Result<Vec<String>> {
+        let conn = self.conn.lock();
+        let rows: Vec<(String, Option<String>)> = {
+            let mut stmt = conn.prepare("SELECT \"Id\", \"Name\" FROM \"Mailboxes\"")?;
+            let mapped = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)))?;
+            let mut out = Vec::new();
+            for r in mapped { out.push(r?); }
+            out
+        };
+        let mut deleted = Vec::new();
+        for (id, name) in rows {
+            let name_value = name.unwrap_or_default();
+            if !keep_names.iter().any(|keep| keep.eq_ignore_ascii_case(&name_value)) {
+                conn.execute("DELETE FROM \"Mailboxes\" WHERE \"Id\" = ?1", params![id])?;
+                deleted.push(name_value);
+            }
+        }
+        Ok(deleted)
+    }
+
     pub fn ensure_folder(&self, mailbox_name: &str, folder_name: &str) -> Result<MailboxFolderRecord> {
         let mb = self.ensure_mailbox_and_folders(mailbox_name)?;
         if let Some(f) = mb.folders.iter().find(|f| f.name.as_deref().map(|n| n.eq_ignore_ascii_case(folder_name)).unwrap_or(false)) {
@@ -588,10 +610,11 @@ impl Database {
         let page = q.page.max(1);
         let size = q.page_size.max(1);
         let offset = (page - 1) * size;
+        let summary_select = message_summary_select();
         let messages: Vec<MessageDb> = if has_search {
             let sql = format!(
                 "{} {filter_sql} ORDER BY {sort_col} {dir}, m.\"ImapUid\" {dir} LIMIT ?4 OFFSET ?5",
-                MESSAGE_SELECT
+                summary_select
             );
             let mut stmt = conn.prepare(&sql)?;
             let rows = stmt.query_map(params![q.mailbox_name, q.folder_name, search_term, size, offset], map_message_row)?;
@@ -601,7 +624,7 @@ impl Database {
         } else {
             let sql = format!(
                 "{} {filter_sql} ORDER BY {sort_col} {dir}, m.\"ImapUid\" {dir} LIMIT ?3 OFFSET ?4",
-                MESSAGE_SELECT
+                summary_select
             );
             let mut stmt = conn.prepare(&sql)?;
             let rows = stmt.query_map(params![q.mailbox_name, q.folder_name, size, offset], map_message_row)?;
@@ -614,24 +637,40 @@ impl Database {
 
     pub fn new_messages(&self, mailbox: &str, last_seen: Option<Uuid>, page_size: i32) -> Result<Vec<MessageDb>> {
         let conn = self.conn.lock();
-        let cutoff: Option<String> = if let Some(id) = last_seen {
-            conn.query_row("SELECT \"ReceivedDate\" FROM \"Messages\" WHERE \"Id\" = ?1", params![guid_to_db(id)], |r| r.get(0)).optional()?
-        } else { None };
-        let limit = page_size.max(1);
-        let mut out = Vec::new();
-        if let Some(cut) = cutoff {
-            // New messages after last seen: use ImapUid monotonic ordering combined with date.
-            let mut stmt = conn.prepare(&format!(
-                "{} WHERE mb.\"Name\" = ?1 AND m.\"MailboxFolderId\" = (SELECT \"Id\" FROM \"MailboxFolders\" f JOIN \"Mailboxes\" x ON x.\"Id\"=f.\"MailboxId\" WHERE x.\"Name\"=?1 AND f.\"Name\"='INBOX') AND m.\"ReceivedDate\" > ?2 ORDER BY m.\"ReceivedDate\" DESC LIMIT ?3",
-                MESSAGE_SELECT
-            ))?;
-            let rows = stmt.query_map(params![mailbox, cut, limit], map_message_row)?;
-            for r in rows { out.push(r??); }
+        let limit = page_size.max(0) as i64;
+        if limit == 0 { return Ok(Vec::new()); }
+        let summary_select = message_summary_select();
+        let inbox_clause = "mb.\"Name\" = ?1 AND m.\"MailboxFolderId\" = (SELECT f.\"Id\" FROM \"MailboxFolders\" f JOIN \"Mailboxes\" x ON x.\"Id\"=f.\"MailboxId\" WHERE x.\"Name\"=?1 AND f.\"Name\"='INBOX')";
+        let cutoff: Option<(String, i64)> = if let Some(id) = last_seen {
+            conn.query_row(
+                "SELECT \"ReceivedDate\", \"ImapUid\" FROM \"Messages\" WHERE \"Id\" = ?1",
+                params![guid_to_db(id)],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            ).optional()?
         } else {
-            let mut stmt = conn.prepare(&format!(
-                "{} WHERE mb.\"Name\" = ?1 AND m.\"MailboxFolderId\" = (SELECT \"Id\" FROM \"MailboxFolders\" f JOIN \"Mailboxes\" x ON x.\"Id\"=f.\"MailboxId\" WHERE x.\"Name\"=?1 AND f.\"Name\"='INBOX') ORDER BY m.\"ReceivedDate\" DESC LIMIT ?2",
-                MESSAGE_SELECT
-            ))?;
+            None
+        };
+        let mut out = Vec::new();
+        if let Some((cut_date, cut_uid)) = cutoff {
+            // Fetch only rows at/after the last-seen position, newest first, and
+            // stop at the last-seen row, matching the reference TakeWhile.
+            let sql = format!(
+                "{} WHERE {inbox_clause} AND (m.\"ReceivedDate\" > ?2 OR (m.\"ReceivedDate\" = ?2 AND m.\"ImapUid\" >= ?3)) ORDER BY m.\"ReceivedDate\" DESC, m.\"ImapUid\" DESC LIMIT ?4",
+                summary_select
+            );
+            let mut stmt = conn.prepare(&sql)?;
+            let rows = stmt.query_map(params![mailbox, cut_date, cut_uid, limit], map_message_row)?;
+            for r in rows {
+                let m = r??;
+                if Some(m.id) == last_seen { break; }
+                out.push(m);
+            }
+        } else {
+            let sql = format!(
+                "{} WHERE {inbox_clause} ORDER BY m.\"ReceivedDate\" DESC, m.\"ImapUid\" DESC LIMIT ?2",
+                summary_select
+            );
+            let mut stmt = conn.prepare(&sql)?;
             let rows = stmt.query_map(params![mailbox, limit], map_message_row)?;
             for r in rows { out.push(r??); }
         }
@@ -766,7 +805,7 @@ impl Database {
         )?;
         if keep > 0 {
             let ids: Vec<String> = {
-                let mut stmt = tx.prepare("SELECT \"Id\" FROM \"Sessions\" ORDER BY \"StartDate\" DESC LIMIT -1 OFFSET ?1")?;
+                let mut stmt = tx.prepare("SELECT \"Id\" FROM \"Sessions\" WHERE \"EndDate\" IS NOT NULL ORDER BY \"EndDate\" DESC LIMIT -1 OFFSET ?1")?;
                 let rows = stmt.query_map(params![keep], |r| r.get::<_, String>(0))?;
                 rows.collect::<rusqlite::Result<Vec<_>>>()?
             };
@@ -775,6 +814,20 @@ impl Database {
             }
         }
         tx.commit()?;
+        Ok(())
+    }
+
+    pub fn trim_sessions(&self, keep: i32) -> Result<()> {
+        if keep <= 0 { return Ok(()); }
+        let conn = self.conn.lock();
+        let old: Vec<String> = {
+            let mut stmt = conn.prepare("SELECT \"Id\" FROM \"Sessions\" WHERE \"EndDate\" IS NOT NULL ORDER BY \"EndDate\" DESC LIMIT -1 OFFSET ?1")?;
+            let rows = stmt.query_map(params![keep], |r| r.get::<_, String>(0))?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        for id in old {
+            conn.execute("DELETE FROM \"Sessions\" WHERE \"Id\" = ?1", params![id])?;
+        }
         Ok(())
     }
 
@@ -1062,6 +1115,12 @@ pub struct MailboxFolderRecord {
 }
 
 const MESSAGE_SELECT: &str = r#"SELECT m."Id", m."ImapUid", m."From", m."To", m."ReceivedDate", m."Subject", m."Data", m."MimeParseError", m."SessionEncoding", m."SessionId", m."MailboxId", mb."Name", m."MailboxFolderId", mf."Name", m."AttachmentCount", m."IsUnread", m."RelayError", m."SecureConnection", m."EightBitTransport", m."HasBareLineFeed", m."DeliveredTo", m."MimeMetadata", m."BodyText", m."SpamScore", m."SpamThreshold", m."SpamIsSpam", m."SpamAction", m."SpamRules", m."SpamSymbols", m."SpamThresholds", m."AnalysisStatus", m."AnalysisWarningCount", m."AnalysisSummaryJson", m."AnalysisResultsJson", (SELECT COUNT(*) FROM "MessageRelays" r WHERE r."MessageId" = m."Id") FROM "Messages" m LEFT JOIN "Mailboxes" mb ON mb."Id" = m."MailboxId" LEFT JOIN "MailboxFolders" mf ON mf."Id" = m."MailboxFolderId""#;
+
+/// Summary/list queries do not need the raw EML blob; selecting NULL for Data
+/// keeps the column layout while avoiding loading potentially huge bodies.
+fn message_summary_select() -> String {
+    MESSAGE_SELECT.replacen("m.\"Data\"", "NULL AS \"Data\"", 1)
+}
 
 fn map_message_row(row: &Row<'_>) -> rusqlite::Result<Result<MessageDb>> {
     macro_rules! get_uuid {

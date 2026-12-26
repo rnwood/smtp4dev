@@ -154,13 +154,14 @@ fn ctype_param(parsed: &ParsedMail<'_>, key: &str) -> Option<String> {
     parsed.ctype.params.get(key).cloned().filter(|s| !s.is_empty())
 }
 
-fn disposition(parsed: &ParsedMail<'_>) -> String {
-    let raw = parsed.headers.get_first_value("Content-Disposition").unwrap_or_default();
-    let lower = raw.trim().to_ascii_lowercase();
-    if lower.starts_with("attachment") { "attachment".into() }
-    else if lower.starts_with("inline") { "inline".into() }
-    else if lower.is_empty() { "inline".into() }
-    else { lower.split(';').next().unwrap_or("inline").trim().to_string() }
+fn disposition(parsed: &ParsedMail<'_>) -> Option<String> {
+    let raw = parsed.headers.get_first_value("Content-Disposition")?;
+    let trimmed = raw.trim();
+    if trimmed.is_empty() { return None; }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("attachment") { Some("attachment".into()) }
+    else if lower.starts_with("inline") { Some("inline".into()) }
+    else { Some(lower.split(';').next().unwrap_or("").trim().to_string()) }
 }
 
 fn file_name(parsed: &ParsedMail<'_>) -> Option<String> {
@@ -179,7 +180,8 @@ fn content_id(parsed: &ParsedMail<'_>) -> Option<String> {
 
 fn is_attachment(parsed: &ParsedMail<'_>, fname: &Option<String>) -> bool {
     let disp = disposition(parsed);
-    (disp != "inline" && fname.as_ref().map(|s| !s.is_empty()).unwrap_or(false)) || disp == "attachment"
+    let has_filename = fname.as_ref().map(|s| !s.is_empty()).unwrap_or(false);
+    (disp.as_deref() != Some("inline") && has_filename) || disp.as_deref() == Some("attachment")
 }
 
 /// Returns first non-attachment text/plain body and first HTML body.
@@ -437,7 +439,7 @@ fn build_entity(p: &ParsedMail<'_>, message_id: Uuid, index: &mut usize) -> Mess
         let sub_fname = file_name(sub);
         let sub_cid = content_id(sub);
         if child.is_attachment {
-            if disposition(sub) != "attachment" {
+            if disposition(sub).as_deref() != Some("attachment") {
                 warnings.push(MessageWarning { details: format!("Attachment '{}' should have \"Content-Disposition: attachment\" header.", sub_fname.as_deref().unwrap_or("")) });
             }
             if sub_fname.as_deref().unwrap_or("").is_empty() {
@@ -467,8 +469,10 @@ fn build_entity(p: &ParsedMail<'_>, message_id: Uuid, index: &mut usize) -> Mess
 }
 
 /// MailKit `InternetAddressList.ToString()` formatting: non-empty display names
-/// are always quoted (`"Name" <addr>`), matching the detail DTO.
-fn mailkit_address_list(parsed: &ParsedMail<'_>, header: &str) -> Option<String> {
+/// are always quoted (`"Name" <addr>`), matching the detail DTO. Returns one
+/// formatted item per parsed address/group so display names containing commas
+/// are not split later.
+fn mailkit_address_list_items(parsed: &ParsedMail<'_>, header: &str) -> Option<Vec<String>> {
     let h = parsed.headers.iter().find(|h| h.get_key().eq_ignore_ascii_case(header))?;
     let list = mailparse::addrparse_header(h).ok()?;
     let mut out: Vec<String> = Vec::new();
@@ -493,7 +497,11 @@ fn mailkit_address_list(parsed: &ParsedMail<'_>, header: &str) -> Option<String>
             }
         }
     }
-    if out.is_empty() { None } else { Some(out.join(", ")) }
+    if out.is_empty() { None } else { Some(out) }
+}
+
+fn mailkit_address_list(parsed: &ParsedMail<'_>, header: &str) -> Option<String> {
+    mailkit_address_list_items(parsed, header).map(|items| items.join(", "))
 }
 
 fn raw_header_body_split(data: &[u8]) -> Option<(usize, usize)> {
@@ -596,8 +604,8 @@ pub fn build_message_dto(db: &MessageDb) -> Message {
                     from = Some(mailkit_address_list(&parsed, "From").unwrap_or_else(|| mime_from.join(", ")));
                 }
                 let db_to = split_trimmed(db.to.as_deref().unwrap_or(""));
-                to = mailkit_address_list(&parsed, "To").map(|s| s.split(", ").map(|x| x.to_string()).collect()).unwrap_or_else(|| addresses(&parsed, "To"));
-                cc = mailkit_address_list(&parsed, "Cc").map(|s| s.split(", ").map(|x| x.to_string()).collect()).unwrap_or_else(|| addresses(&parsed, "Cc"));
+                to = mailkit_address_list_items(&parsed, "To").unwrap_or_else(|| addresses(&parsed, "To"));
+                cc = mailkit_address_list_items(&parsed, "Cc").unwrap_or_else(|| addresses(&parsed, "Cc"));
                 // Remaining raw recipients not listed in To/Cc become Bcc.
                 let mut remaining = db_to;
                 for email in address_emails(&parsed, "To").into_iter().chain(address_emails(&parsed, "Cc")) {

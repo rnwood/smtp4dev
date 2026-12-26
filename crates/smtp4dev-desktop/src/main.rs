@@ -1,4 +1,4 @@
-//! smtp4dev Desktop - native Windows application built with gpui-fluent-ui.
+//! smtp4dev Desktop - native cross-platform application built with gpui-fluent-ui.
 //!
 //! Runs the complete smtp4dev Rust backend (SMTP, IMAP, POP3, REST API,
 //! analysis workers and settings) in-process on an ephemeral loopback URL and
@@ -10,26 +10,13 @@ use smtp4dev_desktop::app;
 use gpui_fluent_ui::*;
 use smtp4dev_cli::{start_app, stop_app, StartArgs};
 
-#[cfg(not(windows))]
 fn main() {
-    eprintln!("smtp4dev Desktop is only supported on Windows.");
-    std::process::exit(1);
-}
-
-#[cfg(windows)]
-fn main() {
-    windows_main();
-}
-
-#[cfg(windows)]
-fn windows_main() {
-    use std::env;
-
-    if env::var("SMTP4DEV_SHOW_CONSOLE").ok().as_deref() != Some("1") {
+    #[cfg(windows)]
+    if std::env::var("SMTP4DEV_SHOW_CONSOLE").ok().as_deref() != Some("1") {
         hide_console();
     }
 
-    let args: Vec<String> = env::args().skip(1).collect();
+    let args: Vec<String> = std::env::args().skip(1).collect();
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime");
     let running = match rt.block_on(start_app(StartArgs {
         is_desktop: true,
@@ -43,15 +30,16 @@ fn windows_main() {
                 show_message("smtp4dev - Command Line Help", rest);
             } else if let Some(rest) = msg.strip_prefix("__CLI_ERROR__:") {
                 show_message("smtp4dev - Command Line Error", rest);
+                std::process::exit(1);
             } else {
                 show_message("smtp4dev - Fatal Error", &msg);
+                std::process::exit(1);
             }
             return;
         }
     };
 
     let base_url = running.base_url.clone();
-    let _ = gpui_fluent_ui::init;
     gpui_fluent_ui::application()
         .with_assets(smtp4dev_desktop::AppAssets)
         .run(move |cx| {
@@ -104,6 +92,15 @@ fn show_message(title: &str, message: &str) {
     let m = wide(message);
     unsafe {
         MessageBoxW(std::ptr::null_mut(), m.as_ptr(), t.as_ptr(), MB_OK | MB_ICONERROR);
+    }
+}
+
+#[cfg(not(windows))]
+fn show_message(title: &str, message: &str) {
+    if title.ends_with("Command Line Help") {
+        println!("{message}");
+    } else {
+        eprintln!("{title}\n\n{message}");
     }
 }
 

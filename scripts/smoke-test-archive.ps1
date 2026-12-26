@@ -3,21 +3,23 @@ param(
     [string]$ArchivePath,
 
     [Parameter(Mandatory = $true)]
-    [ValidateSet("win-x64", "win-arm64", "linux-x64", "linux-arm64", "linux-arm", "linux-musl-x64", "macos-x64", "macos-arm64", "desktop-win-x64")]
+    [ValidateSet("win-x64", "win-arm64", "linux-x64", "linux-arm64", "linux-arm", "linux-musl-x64", "macos-x64", "macos-arm64", "desktop-win-x64", "desktop-win-arm64", "desktop-linux-x64", "desktop-linux-arm64", "desktop-macos-x64", "desktop-macos-arm64")]
     [string]$Platform
 )
 
 $ErrorActionPreference = "Stop"
 $isWindowsHost = ($env:OS -eq "Windows_NT") -or ($IsWindows -eq $true)
-$isDesktop = $Platform -eq "desktop-win-x64"
+$isDesktop = $Platform -like "desktop-*"
+$isWindowsPlatform = ($Platform -like "win-*") -or ($Platform -like "desktop-win-*")
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 if (-not (Test-Path -LiteralPath $ArchivePath)) {
     throw "Release archive not found: $ArchivePath"
 }
 
+$exeName = if ($isWindowsPlatform) { "smtp4dev.exe" } else { "smtp4dev" }
 $required = @(
-    "smtp4dev.exe",
+    $exeName,
     "appsettings.json",
     "wwwroot/assets/gpui-web/smtp4dev_gpui_web.js",
     "wwwroot/assets/gpui-web/smtp4dev_gpui_web_bg.wasm",
@@ -25,11 +27,10 @@ $required = @(
     "rspamd-wasi/runtime/usr/local/etc/rspamd/rspamd.conf",
     "harper-wasi/harper-wasi-scan.wasm"
 )
-if (-not $isWindowsHost) {
-    $required = @($required | ForEach-Object { if ($_ -eq "smtp4dev.exe") { "smtp4dev" } else { $_ } })
-}
-if ($isWindowsHost) {
-    $shim = if ($isDesktop) { "Rnwood.Smtp4dev.Desktop.cmd" } else { "Rnwood.Smtp4dev.cmd" }
+if ($isDesktop) {
+    $shim = if ($isWindowsPlatform) { "Rnwood.Smtp4dev.Desktop.cmd" } else { "Rnwood.Smtp4dev.Desktop" }
+} elseif ($isWindowsPlatform) {
+    $shim = "Rnwood.Smtp4dev.cmd"
 } else {
     $shim = "Rnwood.Smtp4dev"
 }
@@ -48,7 +49,7 @@ try {
 }
 Write-Host "Archive layout verified: $([System.IO.Path]::GetFileName($ArchivePath)) ($($required.Count) required entries)"
 
-if ($isDesktop) {
+if ($isDesktop -and $isWindowsPlatform) {
     Write-Host "Desktop archive layout verified; launch smoke test is covered by the native preview suite."
     exit 0
 }
@@ -57,6 +58,33 @@ $workRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("smtp4dev-smoke-" + $Pl
 $extractDir = Join-Path $workRoot "app"
 $dataDir = Join-Path $workRoot "data"
 New-Item -ItemType Directory -Path $extractDir, $dataDir -Force | Out-Null
+
+if ($isDesktop) {
+    $helpExe = Join-Path $extractDir $exeName
+    $helpOut = Join-Path $workRoot "help-stdout.log"
+    $helpErr = Join-Path $workRoot "help-stderr.log"
+    try {
+        [System.IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path -LiteralPath $ArchivePath).Path, $extractDir)
+        & chmod +x $helpExe
+        if ($LASTEXITCODE -ne 0) { throw "chmod +x failed for $helpExe" }
+        $helpProcess = Start-Process -FilePath $helpExe -ArgumentList @("--help") -WorkingDirectory $extractDir -PassThru -RedirectStandardOutput $helpOut -RedirectStandardError $helpErr
+        if (-not $helpProcess.WaitForExit(30000)) {
+            try { $helpProcess.Kill($true) } catch { try { $helpProcess.Kill() } catch { } }
+            throw "Desktop archive executable did not exit for --help"
+        }
+        $combined = (Get-Content $helpOut -Raw -ErrorAction SilentlyContinue) + "`n" + (Get-Content $helpErr -Raw -ErrorAction SilentlyContinue)
+        if ($helpProcess.ExitCode -ne 0) {
+            throw "Desktop archive --help failed with exit code $($helpProcess.ExitCode): $combined"
+        }
+        if ($combined -notmatch 'For information about default values') {
+            throw "Desktop archive --help did not print the expected help text: $combined"
+        }
+        Write-Host "Desktop archive launch smoke test passed (--help)"
+    } finally {
+        Remove-Item -Recurse -Force $workRoot -ErrorAction SilentlyContinue
+    }
+    exit 0
+}
 
 $script:usedPorts = [System.Collections.Generic.HashSet[int]]::new()
 function Get-FreePort {
@@ -85,10 +113,9 @@ function Read-SmtpReply($reader) {
 
 $process = $null
 try {
-    $exeName = if ($isWindowsHost) { "smtp4dev.exe" } else { "smtp4dev" }
     $exe = Join-Path $extractDir $exeName
     [System.IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path -LiteralPath $ArchivePath).Path, $extractDir)
-    if (-not $isWindowsHost) {
+    if (-not $isWindowsPlatform) {
         & chmod +x $exe
         if ($LASTEXITCODE -ne 0) { throw "chmod +x failed for $exe" }
     }

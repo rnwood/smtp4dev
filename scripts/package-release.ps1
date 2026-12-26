@@ -3,7 +3,7 @@ param(
     [string]$Tag,
 
     [Parameter(Mandatory = $true)]
-    [ValidateSet("win-x64", "win-arm64", "linux-x64", "linux-arm64", "linux-arm", "linux-musl-x64", "macos-x64", "macos-arm64", "desktop-win-x64", "noruntime", "tool-payload")]
+    [ValidateSet("win-x64", "win-arm64", "linux-x64", "linux-arm64", "linux-arm", "linux-musl-x64", "macos-x64", "macos-arm64", "desktop-win-x64", "desktop-win-arm64", "desktop-linux-x64", "desktop-linux-arm64", "desktop-macos-x64", "desktop-macos-arm64", "noruntime", "tool-payload")]
     [string]$Platform,
 
     [Parameter(Mandatory = $true)]
@@ -125,7 +125,7 @@ function New-ReleaseZip([string]$Stage, [string]$FileName) {
             $entry = [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
                 $zip, $file.FullName, $relative, [System.IO.Compression.CompressionLevel]::Optimal)
             $unixName = $relative.Split('/')[-1]
-            $isExecutable = $unixName -eq 'smtp4dev' -or $unixName -eq 'Rnwood.Smtp4dev'
+            $isExecutable = $unixName -eq 'smtp4dev' -or $unixName -eq 'Rnwood.Smtp4dev' -or $unixName -eq 'Rnwood.Smtp4dev.Desktop'
             if ($relative -match '^native/.*/smtp4dev$') { $isExecutable = $true }
             $unixMode = if ($isExecutable) { [uint32]0x81ED } else { [uint32]0x81A4 }  # 0100755 or 0100644
             $entry.ExternalAttributes = [System.BitConverter]::ToInt32([System.BitConverter]::GetBytes([uint32]($unixMode -shl 16)), 0)
@@ -141,21 +141,14 @@ New-Item -ItemType Directory -Path $stage -Force | Out-Null
 
 try {
     switch ($Platform) {
-        "desktop-win-x64" {
-            if (-not $DesktopExe) { $DesktopExe = Join-Path $workspaceRoot "target/release/smtp4dev-desktop.exe" }
-            Assert-Path $DesktopExe "desktop executable"
-            Copy-Item -LiteralPath $DesktopExe -Destination (Join-Path $stage "smtp4dev.exe") -Force
-            Write-WindowsCmd (Join-Path $stage "Rnwood.Smtp4dev.Desktop.cmd") "smtp4dev.exe"
-            Copy-CommonContent $stage
-            New-ReleaseZip $stage "Rnwood.Smtp4dev.Desktop-win-x64-$Tag.zip"
-        }
         "noruntime" {
             Assert-Path $LauncherDir "legacy .NET launcher publish directory"
             Assert-Path $NativeRootDir "native runtime staging directory"
             Copy-Item -Path (Join-Path $LauncherDir "*") -Destination $stage -Recurse -Force
             Copy-CommonContent $stage
             Copy-Tree $NativeRootDir (Join-Path $stage "native")
-            Write-WindowsCmd (Join-Path $stage "Rnwood.Smtp4dev.cmd") "dotnet `"%~dp0smtp4dev.dll`" %*"
+            $legacyCmd = "@echo off`r`ndotnet `"%~dp0smtp4dev.dll`" %*`r`n"
+            [System.IO.File]::WriteAllText((Join-Path $stage "Rnwood.Smtp4dev.cmd"), $legacyCmd, [System.Text.Encoding]::ASCII)
             Write-UnixShim (Join-Path $stage "Rnwood.Smtp4dev") 'exec dotnet "$script_dir/smtp4dev.dll" "$@"'
             Write-IisWebConfig $stage "dotnet" ".\smtp4dev.dll"
             New-ReleaseZip $stage "Rnwood.Smtp4dev-noruntime-$Tag.zip"
@@ -167,31 +160,53 @@ try {
             New-ReleaseZip $stage "payload.zip"
         }
         default {
-            if (-not $Smtp4devExe) {
-                $candidate = Join-Path $workspaceRoot "target/release/smtp4dev"
-                if ($isWindowsHost) { $candidate += ".exe" }
-                $Smtp4devExe = $candidate
-            }
-            Assert-Path $Smtp4devExe "server executable"
+            if ($Platform -like "desktop-*") {
+                $desktopSuffix = $Platform.Substring("desktop-".Length)
+                if (-not $DesktopExe) {
+                    $candidate = Join-Path $workspaceRoot "target/release/smtp4dev-desktop"
+                    if ($Platform -like "desktop-win-*") { $candidate += ".exe" }
+                    $DesktopExe = $candidate
+                }
+                Assert-Path $DesktopExe "desktop executable"
 
-            $isWindowsPlatform = $Platform -like "win-*"
-            if ($isWindowsPlatform) {
-                Copy-Item -LiteralPath $Smtp4devExe -Destination (Join-Path $stage "smtp4dev.exe") -Force
-                Write-WindowsCmd (Join-Path $stage "Rnwood.Smtp4dev.cmd") "smtp4dev.exe"
-                Write-IisWebConfig $stage ".\smtp4dev.exe"
+                if ($Platform -like "desktop-win-*") {
+                    Copy-Item -LiteralPath $DesktopExe -Destination (Join-Path $stage "smtp4dev.exe") -Force
+                    Write-WindowsCmd (Join-Path $stage "Rnwood.Smtp4dev.Desktop.cmd") "smtp4dev.exe"
+                    Write-IisWebConfig $stage ".\smtp4dev.exe"
+                } else {
+                    Copy-Item -LiteralPath $DesktopExe -Destination (Join-Path $stage "smtp4dev") -Force
+                    Set-Executable (Join-Path $stage "smtp4dev")
+                    Write-UnixShim (Join-Path $stage "Rnwood.Smtp4dev.Desktop") 'exec "$script_dir/smtp4dev" "$@"'
+                }
+                Copy-CommonContent $stage
+                New-ReleaseZip $stage "Rnwood.Smtp4dev.Desktop-$desktopSuffix-$Tag.zip"
             } else {
-                Copy-Item -LiteralPath $Smtp4devExe -Destination (Join-Path $stage "smtp4dev") -Force
-                Set-Executable (Join-Path $stage "smtp4dev")
-                Write-UnixShim (Join-Path $stage "Rnwood.Smtp4dev") 'exec "$script_dir/smtp4dev" "$@"'
-            }
+                if (-not $Smtp4devExe) {
+                    $candidate = Join-Path $workspaceRoot "target/release/smtp4dev"
+                    if ($isWindowsHost) { $candidate += ".exe" }
+                    $Smtp4devExe = $candidate
+                }
+                Assert-Path $Smtp4devExe "server executable"
 
-            Copy-CommonContent $stage
-            New-ReleaseZip $stage "Rnwood.Smtp4dev-$Platform-$Tag.zip"
+                $isWindowsPlatform = $Platform -like "win-*"
+                if ($isWindowsPlatform) {
+                    Copy-Item -LiteralPath $Smtp4devExe -Destination (Join-Path $stage "smtp4dev.exe") -Force
+                    Write-WindowsCmd (Join-Path $stage "Rnwood.Smtp4dev.cmd") "smtp4dev.exe"
+                    Write-IisWebConfig $stage ".\smtp4dev.exe"
+                } else {
+                    Copy-Item -LiteralPath $Smtp4devExe -Destination (Join-Path $stage "smtp4dev") -Force
+                    Set-Executable (Join-Path $stage "smtp4dev")
+                    Write-UnixShim (Join-Path $stage "Rnwood.Smtp4dev") 'exec "$script_dir/smtp4dev" "$@"'
+                }
 
-            if ($NativeOutDir) {
-                New-Item -ItemType Directory -Path $NativeOutDir -Force | Out-Null
-                $nativeName = if ($isWindowsPlatform) { "smtp4dev.exe" } else { "smtp4dev" }
-                Copy-Item -LiteralPath $Smtp4devExe -Destination (Join-Path $NativeOutDir $nativeName) -Force
+                Copy-CommonContent $stage
+                New-ReleaseZip $stage "Rnwood.Smtp4dev-$Platform-$Tag.zip"
+
+                if ($NativeOutDir) {
+                    New-Item -ItemType Directory -Path $NativeOutDir -Force | Out-Null
+                    $nativeName = if ($isWindowsPlatform) { "smtp4dev.exe" } else { "smtp4dev" }
+                    Copy-Item -LiteralPath $Smtp4devExe -Destination (Join-Path $NativeOutDir $nativeName) -Force
+                }
             }
         }
     }

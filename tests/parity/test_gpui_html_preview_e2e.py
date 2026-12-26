@@ -229,7 +229,9 @@ def main():
         check("Browser preview iframe is positioned over the GPUI preview pane", wrap.get("w", 0) > 100 and frame.get("w", 0) > 100 and abs(frame.get("x", 0) - wrap.get("x", 0)) <= 1 and abs(frame.get("y", 0) - wrap.get("y", 0)) <= 1, f"wrap={wrap} frame={frame}")
 
         # Switching to the plain-text tab must hide the browser iframe.
-        page.click(910, 370)
+        # The attachment bar (logo.png has a filename without Content-Disposition)
+        # sits above the preview tabs, so the tab row is at y=427.
+        page.click(910, 427)
         time.sleep(0.8)
         hidden_display = page.evaluate("document.querySelector('#smtp4dev-browser-preview')?.style.display")
         check("Browser preview iframe hides on the plain-text tab", hidden_display == "none", repr(hidden_display))

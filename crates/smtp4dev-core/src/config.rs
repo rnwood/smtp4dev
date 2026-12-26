@@ -1345,7 +1345,6 @@ pub fn persist_settings(settings: &Settings, server: &ServerDto) -> Result<()> {
     put("Mailboxes", serde_json::to_value(&server.mailboxes)?);
     put("WebAuthenticationRequired", json!(server.web_authentication_required));
     put("DeliverMessagesToUsersDefaultMailbox", json!(server.deliver_messages_to_users_default_mailbox));
-    put("DesktopOptions", json!({"MinimiseToTrayIcon": server.desktop_minimise_to_tray_icon}));
     put("SmtpAllowAnyCredentials", json!(server.smtp_allow_any_credentials));
     put("SmtpEnabledAuthTypesWhenSecureConnection", json!(server.smtp_enabled_auth_types_when_secure_connection.join(",")));
     put("SmtpEnabledAuthTypesWhenNotSecureConnection", json!(server.smtp_enabled_auth_types_when_not_secure_connection.join(",")));

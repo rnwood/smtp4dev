@@ -280,7 +280,7 @@ impl Pop3Session {
         let plain = match self.io.take() { Stream::Plain(s) => s, _ => unreachable!() };
         match TlsAcceptor::from(tls).accept(plain).await {
             Ok(s) => { self.io.set(Stream::Tls(Box::new(s))); self.is_secure = true; Ok(()) }
-            Err(_) => { self.io.write(b"-ERR TLS handshake failed\r\n").await }
+            Err(e) => Err(anyhow!("POP3 TLS handshake failed: {e}")),
         }
     }
 }

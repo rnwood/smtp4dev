@@ -177,21 +177,12 @@ pub async fn messages_new(State(state): State<Arc<AppState>>, Query(q): Query<Ha
         Some(s) if !s.trim().is_empty() => match parse_uuid(s) { Ok(id) => Some(id), Err(r) => return r },
         _ => None,
     };
-    let query = MessageQuery {
-        mailbox_name: qget(&q, "mailboxName", "Default").to_string(),
-        folder_name: "INBOX".into(),
-        search_terms: None,
-        sort_column: "receivedDate".into(),
-        sort_descending: true,
-        page: 1,
-        page_size: 100000,
-    };
-    let rows = match state.db.query_messages(&query) {
-        Ok((r, _)) => r,
+    let mailbox = qget(&q, "mailboxName", "Default").to_string();
+    let page_size = qi32(&q, "pageSize", 50);
+    let taken = match state.db.new_messages(&mailbox, last_seen, page_size) {
+        Ok(r) => r,
         Err(e) => return status_text(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     };
-    let mut taken: Vec<_> = rows.into_iter().take_while(|m| Some(m.id) != last_seen).collect();
-    taken.truncate(qi32(&q, "pageSize", 50).max(0) as usize);
     let mut keys = Vec::new();
     let mut summaries = Vec::new();
     for dbm in &taken {
@@ -429,8 +420,10 @@ pub async fn message_relay(State(state): State<Arc<AppState>>, Path(id): Path<St
     let mut targets: Vec<String> = Vec::new();
     if !options.override_recipient_addresses.is_empty() {
         for a in &options.override_recipient_addresses {
-            let normalized = a.trim().trim_start_matches('<').trim_end_matches('>');
-            if !normalized.is_empty() { targets.push(normalized.to_string()); }
+            match relay::parse_outgoing_address(a) {
+                Ok(addr) => targets.push(addr.address),
+                Err(e) => return status_text(StatusCode::BAD_REQUEST, format!("Invalid override recipient address: {e}")),
+            }
         }
     } else {
         let api_message = mime::build_message_dto(&dbm);
@@ -438,10 +431,18 @@ pub async fn message_relay(State(state): State<Arc<AppState>>, Path(id): Path<St
         let sh = state.scripting_host().await;
         for r in dbm.to.as_deref().unwrap_or("").split(',') {
             let normalized = r.trim();
-            if relay_opts.automatic_emails.iter().any(|a| a.eq_ignore_ascii_case(normalized)) { targets.push(normalized.to_string()); }
+            if relay_opts.automatic_emails.iter().any(|a| a.eq_ignore_ascii_case(normalized)) {
+                match relay::parse_outgoing_address(normalized) {
+                    Ok(addr) => targets.push(addr.address),
+                    Err(e) => return status_text(StatusCode::BAD_REQUEST, format!("Invalid automatic relay recipient: {e}")),
+                }
+            }
             let api_val = serde_json::to_value(&api_message).unwrap_or(Value::Null);
             for extra in sh.get_auto_relay_recipients(api_val, r, session_json.clone()) {
-                targets.push(extra.trim().trim_start_matches('<').trim_end_matches('>').to_string());
+                match relay::parse_outgoing_address(&extra) {
+                    Ok(addr) => targets.push(addr.address),
+                    Err(e) => return status_text(StatusCode::BAD_REQUEST, format!("Invalid automatic relay recipient: {e}")),
+                }
             }
         }
     }
@@ -563,14 +564,15 @@ async fn import_eml(state: &Arc<AppState>, raw: &[u8], mailbox_name: &str) -> Re
     Ok(inserted.id)
 }
 
-fn parse_addresses(raw: &str) -> Vec<String> {
-    raw.split(',').map(|s| s.trim().trim_start_matches('<').trim_end_matches('>').to_string()).filter(|s| !s.is_empty()).collect()
-}
-
 struct SendInput {
-    to: Vec<String>, cc: Vec<String>, bcc: Vec<String>,
-    from: String, subject: String, deliver_to_all: bool,
-    body_html: String, attachments: Vec<OutgoingAttachment>,
+    to: Vec<relay::OutgoingAddress>,
+    cc: Vec<relay::OutgoingAddress>,
+    bcc: Vec<relay::OutgoingAddress>,
+    from: Option<relay::OutgoingAddress>,
+    subject: String,
+    deliver_to_all: bool,
+    body_html: String,
+    attachments: Vec<OutgoingAttachment>,
 }
 
 async fn parse_send_request(request: Request, is_reply: bool) -> std::result::Result<SendInput, (StatusCode, String)> {
@@ -620,7 +622,10 @@ async fn parse_send_request(request: Request, is_reply: bool) -> std::result::Re
                         body_html = String::from_utf8_lossy(&data).into_owned();
                     } else if name.eq_ignore_ascii_case("attachments") || file_name.is_some() {
                         if data.len() > 10 * 1024 * 1024 { return Err((StatusCode::INTERNAL_SERVER_ERROR, "Attachment exceeds maximum allowed size of 10 MB".into())); }
-                        attachments.push(OutgoingAttachment { file_name: file_name.unwrap_or_else(|| name.clone()), content_type: ctype, data: data.to_vec() });
+                        let attachment_name = file_name.unwrap_or_else(|| name.clone());
+                        relay::validate_single_line(&attachment_name, "attachment filename").map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+                        relay::validate_single_line(&ctype, "attachment content type").map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+                        attachments.push(OutgoingAttachment { file_name: attachment_name, content_type: ctype, data: data.to_vec() });
                     } else {
                         fields.insert(name.to_ascii_lowercase(), String::from_utf8_lossy(&data).into_owned());
                     }
@@ -633,12 +638,26 @@ async fn parse_send_request(request: Request, is_reply: bool) -> std::result::Re
     let _ = is_reply;
     let getf = |k: &str| fields.iter().find(|(n, _)| n.eq_ignore_ascii_case(k)).map(|(_, v)| v.clone()).unwrap_or_default();
     let deliver_to_all = matches!(getf("deliverToAll").to_ascii_lowercase().as_str(), "true" | "on" | "1");
+    let parse_list = |raw: &str, what: &str| -> std::result::Result<Vec<relay::OutgoingAddress>, (StatusCode, String)> {
+        relay::parse_outgoing_addresses(raw).map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid {what}: {e}")))
+    };
+    let to = parse_list(&getf("to"), "to addresses")?;
+    let cc = parse_list(&getf("cc"), "cc addresses")?;
+    let bcc = parse_list(&getf("bcc"), "bcc addresses")?;
+    let from_raw = getf("from");
+    let from = if from_raw.trim().is_empty() {
+        None
+    } else {
+        Some(relay::parse_outgoing_address(&from_raw).map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid from address: {e}")))?)
+    };
+    let subject = getf("subject");
+    relay::validate_single_line(&subject, "subject").map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
     Ok(SendInput {
-        to: parse_addresses(&getf("to")),
-        cc: parse_addresses(&getf("cc")),
-        bcc: parse_addresses(&getf("bcc")),
-        from: getf("from"),
-        subject: getf("subject"),
+        to,
+        cc,
+        bcc,
+        from,
+        subject,
         deliver_to_all,
         body_html,
         attachments,
@@ -648,29 +667,33 @@ async fn parse_send_request(request: Request, is_reply: bool) -> std::result::Re
 async fn relay_outgoing(state: &Arc<AppState>, input: SendInput, extra_headers: Vec<(String, String)>, to_envelope_all: bool) -> std::result::Result<(), (StatusCode, String)> {
     let relay_opts = state.relay_options().await;
     if !relay_opts.is_enabled() { return Err((StatusCode::INTERNAL_SERVER_ERROR, "Relay SMTP server must be configued to send messages.".into())); }
-    let from = if input.from.trim().is_empty() { input.to.first().cloned().unwrap_or_default() } else { input.from.clone() };
+    let from = match input.from.clone().or_else(|| input.to.first().cloned()) {
+        Some(addr) => addr,
+        None => return Err((StatusCode::INTERNAL_SERVER_ERROR, "No recipients specified".into())),
+    };
     let out = OutgoingMessage {
-        from: from.clone(),
-        to: input.to.clone(),
-        cc: input.cc.clone(),
+        from: from.formatted.clone(),
+        to: input.to.iter().map(|a| a.formatted.clone()).collect(),
+        cc: input.cc.iter().map(|a| a.formatted.clone()).collect(),
         subject: input.subject.clone(),
         body_html: input.body_html.clone(),
         attachments: input.attachments.clone(),
         headers: extra_headers,
     };
     let eml = relay::build_outgoing_eml(&out, &state.server_options().await.host_name);
-    let mut envelope: Vec<String> = input.to.clone();
+    let mut envelope: Vec<relay::OutgoingAddress> = input.to.clone();
     if to_envelope_all || input.deliver_to_all {
         envelope.extend(input.cc.clone());
         envelope.extend(input.bcc.clone());
     }
     // .NET `envelopeRecipients.Distinct()` preserves first-seen order.
-    let mut distinct: Vec<String> = Vec::new();
+    let mut distinct: Vec<relay::OutgoingAddress> = Vec::new();
     for rcpt in envelope {
-        if !distinct.contains(&rcpt) { distinct.push(rcpt); }
+        if !distinct.iter().any(|r| r.address == rcpt.address) { distinct.push(rcpt); }
     }
     if distinct.is_empty() { return Err((StatusCode::INTERNAL_SERVER_ERROR, "No recipients specified".into())); }
-    if let Err(e) = relay::relay_send_raw_multi(&relay_opts, &from, &distinct, &eml).await {
+    let envelope_addresses: Vec<String> = distinct.into_iter().map(|r| r.address).collect();
+    if let Err(e) = relay::relay_send_raw_multi(&relay_opts, &from.address, &envelope_addresses, &eml).await {
         return Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string()));
     }
     Ok(())
@@ -694,8 +717,12 @@ pub async fn message_reply(State(state): State<Arc<AppState>>, Path(id): Path<St
     let input = match parse_send_request(request, true).await { Ok(v) => v, Err((s, m)) => return send_request_error(s, m) };
     let mut extra = Vec::new();
     if let Ok(parsed) = mailparse::parse_mail(&original.data) {
-        let msg_id = parsed.headers.iter().find(|h| h.get_key().eq_ignore_ascii_case("Message-ID")).map(|h| h.get_value()).unwrap_or_default();
-        let refs = parsed.headers.iter().find(|h| h.get_key().eq_ignore_ascii_case("References")).map(|h| h.get_value()).unwrap_or_default();
+        let msg_id = relay::sanitize_header_value(
+            &parsed.headers.iter().find(|h| h.get_key().eq_ignore_ascii_case("Message-ID")).map(|h| h.get_value()).unwrap_or_default(),
+        );
+        let refs = relay::sanitize_header_value(
+            &parsed.headers.iter().find(|h| h.get_key().eq_ignore_ascii_case("References")).map(|h| h.get_value()).unwrap_or_default(),
+        );
         let combined = format!("{msg_id} {refs}").trim().to_string();
         if !combined.is_empty() { extra.push(("References".into(), combined)); }
         if !msg_id.trim().is_empty() { extra.push(("In-Reply-To".into(), msg_id.trim().to_string())); }

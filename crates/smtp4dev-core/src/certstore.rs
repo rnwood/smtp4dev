@@ -34,6 +34,27 @@ pub fn load_pem(cert_bytes: &[u8], key_bytes: Option<&[u8]>) -> Result<LoadedCer
     Ok(LoadedCertificate { certs, key })
 }
 
+/// Writes a passwordless PKCS#12/PFX container compatible with the reference
+/// .NET `CertificateHelper` self-signed certificate files.
+pub fn write_pfx(cert_der: &[u8], key_pkcs8: &[u8]) -> Result<Vec<u8>> {
+    use p12_keystore::{Certificate, KeyStore, KeyStoreEntry, LocalKeyId, PrivateKey, PrivateKeyChain};
+
+    let cert = Certificate::from_der(cert_der).map_err(|e| anyhow!("Encoding self-signed certificate in PFX: {e}"))?;
+    let key = PrivateKey::from_der(key_pkcs8).map_err(|e| anyhow!("Encoding self-signed private key in PFX: {e}"))?;
+    let chain = PrivateKeyChain::new(LocalKeyId(vec![1, 2, 3, 4]), key, [cert]);
+    let mut keystore = KeyStore::new();
+    keystore.add_entry("smtp4dev", KeyStoreEntry::PrivateKeyChain(chain));
+    // Use the legacy PKCS#12 algorithms so Windows CryptoAPI imports the key
+    // into the exportable legacy provider (matching .NET's PFX output).
+    use p12_keystore::{EncryptionAlgorithm, MacAlgorithm};
+    keystore
+        .writer("")
+        .encryption_algorithm(EncryptionAlgorithm::PbeWithShaAnd3KeyTripleDesCbc)
+        .mac_algorithm(MacAlgorithm::HmacSha1)
+        .write()
+        .map_err(|e| anyhow!("Writing self-signed PFX: {e}"))
+}
+
 fn sha1_thumbprint_hex(thumbprint: &str) -> Result<Vec<u8>> {
     let cleaned: String = thumbprint.chars().filter(|c| c.is_ascii_hexdigit()).collect();
     if cleaned.is_empty() || cleaned.len() % 2 != 0 {
@@ -347,17 +368,11 @@ mod win {
 }
 
 #[cfg(windows)]
-pub fn load_pfx(pfx: &[u8], password: &str) -> Result<LoadedCertificate> {
-    crate::certstore::win::load_pfx(pfx, password)
-}
-
-#[cfg(windows)]
 pub fn load_store(thumbprint: Option<&str>, subject: Option<&str>, store_name: &str, location: &str) -> Result<LoadedCertificate> {
     crate::certstore::win::load_store(thumbprint, subject, store_name, location)
 }
 
-#[cfg(not(windows))]
-pub fn load_pfx(pfx: &[u8], password: &str) -> Result<LoadedCertificate> {
+fn load_pfx_p12(pfx: &[u8], password: &str) -> Result<LoadedCertificate> {
     use p12_keystore::Pkcs12Archive;
 
     let archive = Pkcs12Archive::from_pkcs12(pfx, password)
@@ -400,6 +415,27 @@ pub fn load_pfx(pfx: &[u8], password: &str) -> Result<LoadedCertificate> {
         .collect();
     let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key_bag.key.as_der().to_vec()));
     Ok(LoadedCertificate { certs, key })
+}
+
+/// Parses PKCS#12/PFX in pure Rust first (supports legacy and PBES2 encryption),
+/// with the Windows CryptoAPI importer retained as a fallback for PFX files
+/// that only the platform provider can decode.
+pub fn load_pfx(pfx: &[u8], password: &str) -> Result<LoadedCertificate> {
+    match load_pfx_p12(pfx, password) {
+        Ok(loaded) => Ok(loaded),
+        Err(p12_err) => {
+            #[cfg(windows)]
+            {
+                crate::certstore::win::load_pfx(pfx, password).map_err(|win_err| {
+                    anyhow!("Failed to open PFX/PKCS#12 certificate: {p12_err}; Windows CryptoAPI fallback failed: {win_err}")
+                })
+            }
+            #[cfg(not(windows))]
+            {
+                Err(p12_err)
+            }
+        }
+    }
 }
 
 #[cfg(not(windows))]
