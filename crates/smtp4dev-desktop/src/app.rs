@@ -53,6 +53,7 @@ pub(crate) enum Msg {
     SessionDetail { id: String, detail: Result<SessionDetail, String>, log: Result<String, String> },
     Logs { entries: Result<Vec<LogEntry>, String>, levels: Vec<String>, sources: Vec<String> },
     SettingsSaved(Result<Value, String>),
+    ServerRunning(Result<Value, String>),
     ActionDone { ok: bool, title: String, body: String },
     ComposeAttachments(Vec<ComposeAttachment>),
 }
@@ -799,6 +800,15 @@ impl DesktopApp {
                     Err(e) => self.settings_error = Some(e),
                 }
             }
+            Msg::ServerRunning(res) => match res {
+                Ok(v) => {
+                    self.apply_server_dto(&v);
+                    self.server = v;
+                }
+                Err(e) => {
+                    self.pending_toast = Some((false, "Server update failed".into(), e));
+                }
+            },
             Msg::ActionDone { ok, title, body } => {
                 self.pending_toast = Some((ok, title, body));
             }
@@ -1116,6 +1126,22 @@ impl DesktopApp {
         let api = self.api.clone();
         let tx = self.tx.clone();
         spawn(tx, async move { Msg::Server(api.get_value("/api/Server").await.unwrap_or(Value::Null)) });
+        cx.notify();
+    }
+
+    fn set_server_running(&mut self, running: bool, cx: &mut Context<Self>) {
+        if !self.settings_editable || !self.server.is_object() { return; }
+        let mut payload = self.server.clone();
+        payload["isRunning"] = json!(running);
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        spawn(tx, async move {
+            let result = match api.post_json("/api/Server", &payload).await {
+                Ok(_) => api.get_value("/api/Server").await,
+                Err(e) => Err(e),
+            };
+            Msg::ServerRunning(result)
+        });
         cx.notify();
     }
 
@@ -1724,9 +1750,38 @@ impl DesktopApp {
     fn render_shell(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = cx.fluent().colors;
         let version = if self.version.info_version.is_empty() { "3.21.0".to_string() } else { self.version.info_version.clone() };
-        let live_color = if self.hub_connected { BadgeColor::Success } else { BadgeColor::Subtle };
-        let live_label = if self.hub_connected { "Live" } else { "Connecting" };
-        let compose_handle = self.compose_dialog.clone();
+        let hub_status = if self.hub_connected {
+            None
+        } else {
+            Some(Badge::new("hub-status").label("Connecting...").with_color(BadgeColor::Warning).small())
+        };
+        let server_loaded = self.server.is_object();
+        let server_running = self.server.get("isRunning").and_then(Value::as_bool).unwrap_or(false);
+        let server_exception = self.server.get("exception").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        let server_port = self.server.get("port").and_then(Value::as_i64).unwrap_or(0);
+        let server_editable = self.settings_editable;
+        let server_status: AnyElement = if server_loaded {
+            let (icon, label) = if server_running {
+                (IconName::CheckmarkCircle, format!("SMTP server listening on port {server_port}"))
+            } else if server_exception.is_empty() {
+                (IconName::DismissCircle, "SMTP server stopped".to_string())
+            } else {
+                (IconName::ErrorCircle, format!("SMTP server error: {server_exception}"))
+            };
+            let target_running = !server_running;
+            Button::new("server-status")
+                .small()
+                .subtle()
+                .icon(icon)
+                .label(label)
+                .disabled(!server_editable)
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_server_running(target_running, cx)))
+                .into_any_element()
+        } else {
+            div().into_any_element()
+        };
+        let dark_mode = self.client_dark_mode.as_ref() == "dark";
+        let theme_icon = if dark_mode { IconName::WeatherSunny } else { IconName::WeatherMoon };
         let title_children = h_flex().gap_2().items_center()
             .child(
                 div()
@@ -1737,18 +1792,15 @@ impl DesktopApp {
                     .child(img(app_logo()).w(px(108.)).h(px(40.))),
             )
             .child(Badge::new("version-badge").label(format!("Version {version}")).with_color(BadgeColor::Informative).small())
-            .child(Badge::new("live-badge").label(live_label).with_color(live_color).small())
-            .child(Button::new("title-compose").small().primary().icon(IconName::Edit).label("Compose").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                this.compose_is_reply = false;
-                this.compose_reply_id = None;
-                this.compose_error = None;
-                this.compose_attachments.clear();
-                this.pending_compose = Some(ComposePrefill { to: String::new(), cc: String::new(), from: String::new(), subject: String::new(), body: String::new() });
-                this.compose_dialog = compose_handle.clone();
-                this.compose_dialog.open(window, cx);
+            .child(Button::new("title-theme").small().subtle().icon(theme_icon).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                let next = if this.client_dark_mode.as_ref() == "dark" { "light" } else { "dark" };
+                this.client_dark_mode = next.into();
+                save_client_preferences(this.page_size, this.auto_view_new, next);
+                this.apply_client_dark_mode(cx);
                 cx.notify();
             })))
-            .child(Button::new("title-refresh").small().subtle().icon(IconName::ArrowClockwise24).label("Refresh").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.refresh_all(cx))));
+            .when_some(hub_status, |el, badge| el.child(badge))
+            .child(server_status);
 
         let nav_icon_color = colors.neutral_foreground_1;
         let section_label = |label: &'static str| {

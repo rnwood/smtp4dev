@@ -132,6 +132,7 @@ impl DesktopApp {
 
         let sort_dir = if self.sort_desc { DataGridSortDirection::Descending } else { DataGridSortDirection::Ascending };
         let row_count = self.messages.results.len();
+        let warning_icon_color = colors.status_warning_foreground_1;
         let messages_grid = DataGrid::new("messages-grid", &self.grid)
             .accessibility_label("Messages")
             .small()
@@ -145,7 +146,7 @@ impl DesktopApp {
                 DataGridColumn::new("warnings", "Warnings").with_width(px(74.)),
             ])
             .row_count(row_count)
-            .cell(cx.processor(|this, cell: DataGridCell, _, _| {
+            .cell(cx.processor(move |this, cell: DataGridCell, _, _| {
                 let Some(m) = this.messages.results.get(cell.row()).cloned() else {
                     return cell.layout("").into_any_element();
                 };
@@ -167,6 +168,7 @@ impl DesktopApp {
                             let color = if m.is_spam == Some(true) { BadgeColor::Danger } else { BadgeColor::Warning };
                             let label = if m.warning_count > 0 { m.warning_count.to_string() } else { "!".into() };
                             h_flex().gap_1().items_center()
+                                .child(Icon::new(IconName::Warning12Filled).text_color(warning_icon_color))
                                 .child(Badge::new(format!("warn-{}", cell.row())).with_color(color).label(label).small())
                                 .into_any_element()
                         } else {
@@ -335,24 +337,28 @@ impl DesktopApp {
         let subject = d.subject.clone().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "(no subject)".into());
         let warning_count = d.warning_count;
         let is_spam = d.is_spam == Some(true);
-        let analysis_label = if warning_count > 0 { format!("Analysis ({warning_count})") } else { "Analysis".to_string() };
         let detail_tab_val = self.detail_tab.clone();
-        let on_tab = cx.listener(|this, value: &SharedString, _, cx| {
-            this.detail_tab = value.clone();
-            if value.as_ref() == "analysis" {
-                if let Some(id) = this.selected_message.clone() { this.fetch_analysis(id); }
-            }
-            cx.notify();
-        });
-        let tab_list = TabList::new("detail-tabs")
-            .small()
-            .selected_value(detail_tab_val)
-            .on_select(on_tab)
-            .tab(Tab::new("view").icon(upstream_tab_icon("view.svg", colors.neutral_foreground_1)).label("View"))
-            .tab(Tab::new("headers").icon(upstream_tab_icon("memo.svg", colors.neutral_foreground_1)).label("Headers"))
-            .tab(Tab::new("parts").icon(upstream_tab_icon("document-copy.svg", colors.neutral_foreground_1)).label("Parts"))
-            .tab(Tab::new("analysis").icon(upstream_tab_icon("first-aid-kit.svg", colors.neutral_foreground_1)).label(analysis_label))
-            .tab(Tab::new("source").icon(upstream_tab_icon("document.svg", colors.neutral_foreground_1)).label("Source"));
+        let tab_list = render_ui_tabs(
+            vec![
+                UiTab::new("view", "View").icon(upstream_tab_icon("view.svg", colors.neutral_foreground_1)),
+                UiTab::new("headers", "Headers").icon(upstream_tab_icon("memo.svg", colors.neutral_foreground_1)),
+                UiTab::new("parts", "Parts").icon(upstream_tab_icon("document-copy.svg", colors.neutral_foreground_1)),
+                UiTab::new("analysis", "Analysis")
+                    .icon(upstream_tab_icon("first-aid-kit.svg", colors.neutral_foreground_1))
+                    .badge(warning_count as i64),
+                UiTab::new("source", "Source").icon(upstream_tab_icon("document.svg", colors.neutral_foreground_1)),
+            ],
+            detail_tab_val.as_ref(),
+            colors,
+            cx,
+            |this, value, cx| {
+                this.detail_tab = value.to_string().into();
+                if value == "analysis" {
+                    if let Some(id) = this.selected_message.clone() { this.fetch_analysis(id); }
+                }
+                cx.notify();
+            },
+        );
 
         let body: AnyElement = match self.detail_tab.as_ref() {
             "headers" => {
@@ -1033,6 +1039,68 @@ fn upstream_tab_icon(name: &str, color: gpui_fluent_ui::Hsla) -> Icon {
         .with_edge(px(16.))
 }
 
+struct UiTab {
+    value: &'static str,
+    label: &'static str,
+    icon: Option<AnyElement>,
+    badge: i64,
+}
+
+impl UiTab {
+    fn new(value: &'static str, label: &'static str) -> Self {
+        Self { value, label, icon: None, badge: 0 }
+    }
+
+    fn icon(mut self, icon: impl IntoElement) -> Self {
+        self.icon = Some(icon.into_any_element());
+        self
+    }
+
+    fn badge(mut self, count: i64) -> Self {
+        self.badge = count;
+        self
+    }
+}
+
+fn render_ui_tabs(
+    tabs: Vec<UiTab>,
+    selected: &str,
+    colors: gpui_fluent_ui::tokens::ColorTokens,
+    cx: &mut Context<DesktopApp>,
+    on_select: impl Fn(&mut DesktopApp, &str, &mut Context<DesktopApp>) + Clone + 'static,
+) -> AnyElement {
+    let mut row = h_flex().items_center().gap_4().h(px(32.));
+    for tab in tabs {
+        let is_selected = selected == tab.value;
+        let value = tab.value;
+        let handler = on_select.clone();
+        let mut item = h_flex()
+            .id(SharedString::from(format!("ui-tab-{}", tab.value)))
+            .items_center().gap_1().h_full().px(px(2.)).cursor_pointer()
+            .border_b_2()
+            .border_color(if is_selected { colors.brand_background } else { gpui_fluent_ui::transparent_black() })
+            .text_sm()
+            .when(is_selected, |el| el.font_weight(FontWeight::SEMIBOLD).text_color(colors.neutral_foreground_1))
+            .when(!is_selected, |el| el.text_color(colors.neutral_foreground_2))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| handler(this, value, cx)));
+        if let Some(icon) = tab.icon {
+            item = item.child(icon);
+        }
+        item = item.child(div().child(tab.label));
+        if tab.badge > 0 {
+            item = item.child(
+                Badge::new(format!("ui-tab-badge-{}", tab.value))
+                    .label(tab.badge.to_string())
+                    .with_color(BadgeColor::Warning)
+                    .icon(IconName::Warning12Filled)
+                    .small(),
+            );
+        }
+        row = row.child(item);
+    }
+    row.into_any_element()
+}
+
 fn detail_line(label: &'static str, value: String, muted: impl Into<gpui_fluent_ui::Hsla>) -> AnyElement {
     h_flex().items_start().gap_2()
         .child(div().w(px(84.)).flex_none().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(muted).child(label))
@@ -1139,17 +1207,21 @@ fn render_analysis(app: &mut DesktopApp, cx: &mut Context<DesktopApp>) -> AnyEle
     let status = a.status.clone();
 
     let current = app.analysis_tab.clone();
-    let tabs = TabList::new("analysis-tabs")
-        .small()
-        .selected_value(current.clone())
-        .on_select(cx.listener(|this, value: &SharedString, _, cx| {
-            this.analysis_tab = value.clone();
+    let tabs = render_ui_tabs(
+        vec![
+            UiTab::new("spam", "Spam").badge(spam_count),
+            UiTab::new("grammar", "Grammar").badge(grammar_count),
+            UiTab::new("compat", "HTML Compatibility").badge(compat_count),
+            UiTab::new("validation", "HTML Validation").badge(valid_count),
+        ],
+        current.as_ref(),
+        colors,
+        cx,
+        |this, value, cx| {
+            this.analysis_tab = value.to_string().into();
             cx.notify();
-        }))
-        .tab(Tab::new("spam").label(if spam_count > 0 { format!("Spam ({spam_count})") } else { "Spam".into() }))
-        .tab(Tab::new("grammar").label(if grammar_count > 0 { format!("Grammar ({grammar_count})") } else { "Grammar".into() }))
-        .tab(Tab::new("compat").label(if compat_count > 0 { format!("HTML Compatibility ({compat_count})") } else { "HTML Compatibility".into() }))
-        .tab(Tab::new("validation").label(if valid_count > 0 { format!("HTML Validation ({valid_count})") } else { "HTML Validation".into() }));
+        },
+    );
 
     let checks = &a.checks;
     let content: AnyElement = match current.as_ref() {
