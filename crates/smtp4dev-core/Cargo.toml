@@ -1,0 +1,45 @@
+[package]
+name = "smtp4dev-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+boa_engine = { version = "0.22", default-features = false }
+md-5 = "0.10"
+socket2.workspace = true
+wasmtime = "52"
+wasmtime-wasi = "52"
+base64.workspace = true
+chrono.workspace = true
+encoding_rs = "0.8"
+globset.workspace = true
+hmac.workspace = true
+html-escape = "0.2"
+idna = "1"
+json5 = "0.4"
+mailparse.workspace = true
+p12-keystore = "0.4.3"
+parking_lot.workspace = true
+rand.workspace = true
+ring = "0.17"
+rcgen.workspace = true
+rustls.workspace = true
+rustls-pemfile.workspace = true
+tokio-rustls.workspace = true
+webpki-roots.workspace = true
+regex.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+ureq = { version = "2", features = ["json"] }
+uuid.workspace = true
+x509-parser = "0.18"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }

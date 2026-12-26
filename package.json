@@ -1,5 +1,1 @@
-{
-  "devDependencies": {
-    "playwright": "^1.55.0"
-  }
-}
+{ "private": true, "scripts": { "build:css": "tailwindcss -i ./style-src/tailwind.css -o ./wwwroot/assets/app.css --minify" }, "devDependencies": { "tailwindcss": "^4.3.5", "@tailwindcss/cli": "^4.3.5", "tw-animate-css": "^1.5.0" } }

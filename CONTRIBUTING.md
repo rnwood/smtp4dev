@@ -67,7 +67,7 @@ type(optional-scope): description
 
 ## Development Setup
 
-Please refer to the [Development Guide](docs/dev/development-guide.md) for architecture, build, run and test instructions, and to [docs/dev/README.md](docs/dev/README.md) for maintainer/release documentation. AI coding agents should follow [AGENTS.md](AGENTS.md).
+See the [Rust port README](README.md) for architecture, build, run and parity/upgrade test instructions.
 
 ## Questions?
 

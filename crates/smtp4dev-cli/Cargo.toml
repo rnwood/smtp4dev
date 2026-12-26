@@ -1,0 +1,33 @@
+[package]
+name = "smtp4dev-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+chrono.workspace = true
+rustls.workspace = true
+rustls-pemfile.workspace = true
+serde_json.workspace = true
+smtp4dev-core = { path = "../smtp4dev-core" }
+smtp4dev-web = { path = "../smtp4dev-web" }
+socket2.workspace = true
+tokio.workspace = true
+tokio-rustls.workspace = true
+url.workspace = true
+uuid.workspace = true
+x509-parser = "0.18"
+unicode-width = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_UI_Input_KeyboardAndMouse"] }
+windows-service = "0.8"
+
+[target.'cfg(not(windows))'.dependencies]
+crossterm = { version = "0.29", default-features = false, features = ["events"] }
+
+[[bin]]
+name = "smtp4dev"
+path = "src/main.rs"
