@@ -5,6 +5,7 @@ on:
     branches:
       - master
       - main
+      - rust-port
     tags:
       - '*.*.*'
       - '*.*.*.*'
@@ -54,24 +55,41 @@ jobs:
               "$Name=$Value" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           }
 
-          # Derive the pre-release version prefix automatically from the latest full release tag.
-          $latestRelease = $null
-          $latestReleaseText = $null
-          foreach ($tagName in (git tag --list)) {
-              if ($tagName -match '^v?(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?$') {
-                  $candidate = [version]::new([int]$Matches[1], [int]$Matches[2], [int]$Matches[3])
-                  if ($null -eq $latestRelease -or $candidate -gt $latestRelease) {
-                      $latestRelease = $candidate
-                      $latestReleaseText = $tagName
+          # Prefer the Rust workspace version when Cargo.toml is present (4.x line),
+          # otherwise derive the .NET line pre-release prefix from the latest stable tag.
+          $cargoVersion = $null
+          if (Test-Path 'Cargo.toml') {
+              foreach ($line in (Get-Content 'Cargo.toml')) {
+                  if ($line -match '^\s*version\s*=\s*"([^"]+)"') {
+                      if ($Matches[1] -match '^(\d+\.\d+\.\d+)') {
+                          $cargoVersion = $Matches[1]
+                      }
+                      break
                   }
               }
           }
-          if ($null -ne $latestRelease) {
-              $nextVersion = '{0}.{1}.0' -f $latestRelease.Major, ($latestRelease.Minor + 1)
-              Write-Host "Latest full release tag: $latestReleaseText -> next pre-release version prefix: $nextVersion-ci"
+          if ($null -ne $cargoVersion) {
+              $nextVersion = $cargoVersion
+              Write-Host "Rust workspace version: $cargoVersion -> pre-release version prefix: $nextVersion-ci"
           } else {
-              $nextVersion = '4.0.0'
-              Write-Host "No full release tags found -> using pre-release version prefix: $nextVersion-ci"
+              $latestRelease = $null
+              $latestReleaseText = $null
+              foreach ($tagName in (git tag --list)) {
+                  if ($tagName -match '^v?(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?$') {
+                      $candidate = [version]::new([int]$Matches[1], [int]$Matches[2], [int]$Matches[3])
+                      if ($null -eq $latestRelease -or $candidate -gt $latestRelease) {
+                          $latestRelease = $candidate
+                          $latestReleaseText = $tagName
+                      }
+                  }
+              }
+              if ($null -ne $latestRelease) {
+                  $nextVersion = '{0}.{1}.0' -f $latestRelease.Major, ($latestRelease.Minor + 1)
+                  Write-Host "Latest full release tag: $latestReleaseText -> next pre-release version prefix: $nextVersion-ci"
+              } else {
+                  $nextVersion = '0.1.0'
+                  Write-Host "No full release tags found -> using pre-release version prefix: $nextVersion-ci"
+              }
           }
           $ciVersionPrefix = "$nextVersion-ci"
 
@@ -85,7 +103,7 @@ jobs:
           $isRelease = $false
           $isPr = $false
 
-          if ($ref -eq 'refs/heads/master' -or $ref -eq 'refs/heads/main') {
+          if ($ref -eq 'refs/heads/master' -or $ref -eq 'refs/heads/main' -or $ref -eq 'refs/heads/rust-port') {
               $isCi = $true
               $tag = $buildVersion
               $version = $buildVersion
@@ -776,14 +794,9 @@ jobs:
           $cleanupPayload | gh api "repos/$($env:GH_REPO)/dispatches" --method POST --input -
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          if ($env:IS_RELEASE_BUILD -eq 'true' -and $env:TAG -notmatch '-ci') {
-              $wingetPayload = @{
-                  event_type = 'winget-stable'
-                  client_payload = @{ version = $env:TAG }
-              } | ConvertTo-Json -Depth 5 -Compress
-              $wingetPayload | gh api "repos/$($env:GH_REPO)/dispatches" --method POST --input -
-              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
+          # WinGet publication is intentionally disabled for now. Branch
+          # prereleases never touch WinGet, and stable Rust releases can
+          # re-enable this dispatch explicitly once needed.
 
       - name: NuGet login (OIDC -> temporary API key)
         id: nuget_login
@@ -831,7 +844,8 @@ jobs:
               $version = [version] "$env:VERSION"
               $dockertags = "latest v$($version.Major) v$($version.Major).$($version.Minor)"
           } elseif ([bool]::Parse($env:IS_CI_BUILD)) {
-              $dockertags = "prerelease"
+              $major = ($env:VERSION -split '\.')[0]
+              $dockertags = "v${major}-prerelease"
           } else {
               $dockertags = ""
           }
@@ -879,7 +893,8 @@ jobs:
               $version = [version] "$env:VERSION"
               $dockertags = "latest v$($version.Major) v$($version.Major).$($version.Minor)"
           } else {
-              $dockertags = "prerelease"
+              $major = ($env:VERSION -split '\.')[0]
+              $dockertags = "v${major}-prerelease"
           }
           foreach ($arch in @("windows-ltsc2019-amd64", "windows-ltsc2022-amd64")) {
               docker pull "${repo}:${arch}-${tag}"
