@@ -1780,7 +1780,6 @@ impl DesktopApp {
         };
         let dark_mode = self.client_dark_mode.as_ref() == "dark";
         let theme_icon = if dark_mode { IconName::WeatherSunny } else { IconName::WeatherMoon };
-        let nav_toggle_icon = if self.nav_collapsed { IconName::ChevronRight } else { IconName::ChevronLeft };
         let nav_toggle_label = if self.nav_collapsed { "Expand navigation" } else { "Collapse navigation" };
         let api_url = format!("{}/api", self.api.base_url().trim_end_matches('/'));
         let help_url = "https://github.com/smtp4dev/smtp4dev/blob/master/docs/README.md".to_string();
@@ -1813,7 +1812,7 @@ impl DesktopApp {
                 Button::new("nav-toggle")
                     .small()
                     .subtle()
-                    .icon(nav_toggle_icon)
+                    .icon(IconName::Navigation)
                     .accessibility_label(nav_toggle_label)
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.nav_collapsed = !this.nav_collapsed;
